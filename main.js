@@ -797,6 +797,7 @@ document.addEventListener('fullscreenchange', () => {
 // ---------- Input ----------
 const keys = {};
 const virtualInput = { forward: 0, turn: 0 };
+const virtualCameraInput = { horizontal: 0, vertical: 0 };
 let cameraDragging = false;
 let cameraYaw = 0;
 let cameraPitch = 0.3;
@@ -848,6 +849,43 @@ joystick.addEventListener('pointermove', (event) => {
 });
 joystick.addEventListener('pointerup', resetJoystick);
 joystick.addEventListener('pointercancel', resetJoystick);
+
+const cameraJoystick = document.getElementById('cameraJoystick');
+const cameraJoystickKnob = document.getElementById('cameraJoystickKnob');
+let cameraJoystickPointerId = null;
+
+function updateCameraJoystick(clientX, clientY) {
+  const bounds = cameraJoystick.getBoundingClientRect();
+  const centerX = bounds.left + bounds.width / 2;
+  const centerY = bounds.top + bounds.height / 2;
+  const offsetX = clientX - centerX;
+  const offsetY = clientY - centerY;
+  const length = Math.hypot(offsetX, offsetY);
+  const scale = length > joystickRadius ? joystickRadius / length : 1;
+  const x = offsetX * scale;
+  const y = offsetY * scale;
+  cameraJoystickKnob.style.transform = `translate(${x}px, ${y}px)`;
+  virtualCameraInput.horizontal = THREE.MathUtils.clamp(x / joystickRadius, -1, 1);
+  virtualCameraInput.vertical = THREE.MathUtils.clamp(-y / joystickRadius, -1, 1);
+}
+
+function resetCameraJoystick() {
+  cameraJoystickPointerId = null;
+  cameraJoystickKnob.style.transform = 'translate(0, 0)';
+  virtualCameraInput.horizontal = 0;
+  virtualCameraInput.vertical = 0;
+}
+
+cameraJoystick.addEventListener('pointerdown', (event) => {
+  cameraJoystickPointerId = event.pointerId;
+  cameraJoystick.setPointerCapture(event.pointerId);
+  updateCameraJoystick(event.clientX, event.clientY);
+});
+cameraJoystick.addEventListener('pointermove', (event) => {
+  if (event.pointerId === cameraJoystickPointerId) updateCameraJoystick(event.clientX, event.clientY);
+});
+cameraJoystick.addEventListener('pointerup', resetCameraJoystick);
+cameraJoystick.addEventListener('pointercancel', resetCameraJoystick);
 window.addEventListener('pointerdown', (e) => {
   if (e.button !== 2) return;
   cameraDragging = true;
@@ -1201,7 +1239,14 @@ function updateHUD() {
   document.getElementById('radarFill').style.width = pct + '%';
 }
 
-function updateCamera() {
+function updateCamera(dt) {
+  const cameraControlSpeed = 1.8;
+  cameraYaw += virtualCameraInput.horizontal * cameraControlSpeed * dt;
+  cameraPitch = THREE.MathUtils.clamp(
+    cameraPitch + virtualCameraInput.vertical * cameraControlSpeed * dt,
+    -0.5,
+    1.15
+  );
   const cameraAngle = vehicle.heading + cameraYaw;
   const cameraDistance = 11;
   const horizontalDistance = Math.cos(cameraPitch) * cameraDistance;
@@ -1242,7 +1287,7 @@ function animate() {
   updateWeather(dt);
   updateProbes(dt);
   updateHUD();
-  updateCamera();
+  updateCamera(dt);
 
   renderer.render(scene, camera);
 }
