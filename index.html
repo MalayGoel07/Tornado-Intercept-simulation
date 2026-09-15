@@ -15,6 +15,9 @@
   </script>
 </head>
 <body>
+  <button id="menuToggle" class="iconButton" type="button" aria-label="Hide menu" aria-expanded="true">☰</button>
+  <button id="fullscreenButton" class="iconButton" type="button" aria-label="Enter fullscreen">⛶</button>
+
   <div id="hud">
     <div id="stats">
       <div>Coins: <span id="coinCount">1000</span></div>
@@ -40,6 +43,13 @@
       <button id="probeShopButton" type="button">Probe Shop</button>
     </div>
     <div id="hint">WASD/Arrows: Drive · SPACE: Drop Probe · B: Garage · P: Probe Shop</div>
+  </div>
+
+  <div id="touchControls" aria-label="Touch controls">
+    <div id="joystick" aria-label="Move joystick">
+      <div id="joystickKnob"></div>
+    </div>
+    <button id="probeButton" class="actionButton" type="button">DROP<br />PROBE</button>
   </div>
 
   <div id="garage" class="hidden">

@@ -769,8 +769,34 @@ document.getElementById('probeShopButton').addEventListener('click', toggleProbe
 document.getElementById('garageClose').addEventListener('click', toggleGarage);
 document.getElementById('probeShopClose').addEventListener('click', toggleProbeShop);
 
+const menuToggle = document.getElementById('menuToggle');
+const hud = document.getElementById('hud');
+menuToggle.addEventListener('click', () => {
+  const hidden = hud.classList.toggle('collapsed');
+  menuToggle.setAttribute('aria-expanded', String(!hidden));
+  menuToggle.setAttribute('aria-label', hidden ? 'Show menu' : 'Hide menu');
+  menuToggle.textContent = hidden ? '☰' : '×';
+});
+
+const fullscreenButton = document.getElementById('fullscreenButton');
+fullscreenButton.addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+    } else {
+      await document.documentElement.requestFullscreen();
+    }
+  } catch (error) {
+    console.warn('Fullscreen is unavailable:', error);
+  }
+});
+document.addEventListener('fullscreenchange', () => {
+  fullscreenButton.setAttribute('aria-label', document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen');
+});
+
 // ---------- Input ----------
 const keys = {};
+const virtualInput = { forward: 0, turn: 0 };
 let cameraDragging = false;
 let cameraYaw = 0;
 let cameraPitch = 0.3;
@@ -783,6 +809,45 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyP') toggleProbeShop();
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+document.getElementById('probeButton').addEventListener('click', tryDropProbe);
+
+const joystick = document.getElementById('joystick');
+const joystickKnob = document.getElementById('joystickKnob');
+let joystickPointerId = null;
+const joystickRadius = 45;
+
+function updateJoystick(clientX, clientY) {
+  const bounds = joystick.getBoundingClientRect();
+  const centerX = bounds.left + bounds.width / 2;
+  const centerY = bounds.top + bounds.height / 2;
+  const offsetX = clientX - centerX;
+  const offsetY = clientY - centerY;
+  const length = Math.hypot(offsetX, offsetY);
+  const scale = length > joystickRadius ? joystickRadius / length : 1;
+  const x = offsetX * scale;
+  const y = offsetY * scale;
+  joystickKnob.style.transform = `translate(${x}px, ${y}px)`;
+  virtualInput.turn = THREE.MathUtils.clamp(x / joystickRadius, -1, 1);
+  virtualInput.forward = THREE.MathUtils.clamp(-y / joystickRadius, -1, 1);
+}
+
+function resetJoystick() {
+  joystickPointerId = null;
+  joystickKnob.style.transform = 'translate(0, 0)';
+  virtualInput.forward = 0;
+  virtualInput.turn = 0;
+}
+
+joystick.addEventListener('pointerdown', (event) => {
+  joystickPointerId = event.pointerId;
+  joystick.setPointerCapture(event.pointerId);
+  updateJoystick(event.clientX, event.clientY);
+});
+joystick.addEventListener('pointermove', (event) => {
+  if (event.pointerId === joystickPointerId) updateJoystick(event.clientX, event.clientY);
+});
+joystick.addEventListener('pointerup', resetJoystick);
+joystick.addEventListener('pointercancel', resetJoystick);
 window.addEventListener('pointerdown', (e) => {
   if (e.button !== 2) return;
   cameraDragging = true;
@@ -859,9 +924,11 @@ function vortexFalloff(distance, coreRadius, outerRadius) {
 
 function updateVehicle(dt) {
   const tier = VEHICLE_TIERS[currentTierIndex];
-  const accelerating = keys['KeyW'] || keys['ArrowUp'];
-  const braking = keys['KeyS'] || keys['ArrowDown'];
-  const turn = (keys['KeyA'] || keys['ArrowLeft']) ? 1 : (keys['KeyD'] || keys['ArrowRight']) ? -1 : 0;
+  const forwardInput = virtualInput.forward;
+  const accelerating = keys['KeyW'] || keys['ArrowUp'] || forwardInput > 0.1;
+  const braking = keys['KeyS'] || keys['ArrowDown'] || forwardInput < -0.1;
+  const keyboardTurn = (keys['KeyA'] || keys['ArrowLeft']) ? 1 : (keys['KeyD'] || keys['ArrowRight']) ? -1 : 0;
+  const turn = keyboardTurn || -virtualInput.turn;
   const nearestTornado = tornadoes.reduce((nearest, tornado) => {
     const distance = vehicle.position.distanceTo(tornado.group.position);
     return !nearest || distance < nearest.distance ? { tornado, distance } : nearest;

@@ -12,23 +12,59 @@ html, body {
 
 canvas { display: block; touch-action: none; }
 
+.iconButton {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgba(127, 208, 255, 0.55);
+  border-radius: 9px;
+  color: #dff4ff;
+  background: rgba(10, 15, 25, 0.78);
+  font: 700 22px/1 'Segoe UI', sans-serif;
+  cursor: pointer;
+  pointer-events: auto;
+  z-index: 30;
+  backdrop-filter: blur(8px);
+}
+
+.iconButton:hover { background: rgba(35, 60, 82, 0.9); }
+#menuToggle { left: max(16px, env(safe-area-inset-left)); }
+#fullscreenButton { right: max(16px, env(safe-area-inset-right)); }
+
 #hud {
   position: fixed;
-  top: 16px;
-  left: 16px;
-  right: 16px;
+  top: 118px;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: 16px;
+  width: min(330px, calc(100vw - 32px));
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
   pointer-events: none;
   z-index: 10;
+  transition: transform 0.22s ease, opacity 0.22s ease;
+}
+
+#hud.collapsed {
+  transform: translateX(calc(-100% - 20px));
+  opacity: 0;
+  pointer-events: none;
 }
 
 #shopActions {
+  position: fixed;
+  top: 70px;
+  right: max(16px, env(safe-area-inset-right));
+  width: min(330px, calc(100vw - 32px));
   display: flex;
   gap: 6px;
   pointer-events: auto;
+  z-index: 31;
 }
+
+#shopActions button { flex: 1; }
 
 #shopActions button, #garageClose, #probeShopClose {
   min-height: 38px;
@@ -127,10 +163,8 @@ canvas { display: block; touch-action: none; }
 }
 
 #hint {
-  position: fixed;
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
+  position: static;
+  transform: none;
   background: rgba(10, 15, 25, 0.65);
   border: 1px solid rgba(120, 170, 255, 0.35);
   border-radius: 8px;
@@ -138,6 +172,8 @@ canvas { display: block; touch-action: none; }
   font-size: 13px;
   color: #c7d6ee;
 }
+
+#touchControls { display: none; }
 
 #garage, #probeShop {
   position: fixed;
@@ -222,12 +258,17 @@ canvas { display: block; touch-action: none; }
 
 @media (max-width: 700px) {
   #hud {
-    top: max(8px, env(safe-area-inset-top));
+    top: max(108px, calc(env(safe-area-inset-top) + 100px));
     left: max(8px, env(safe-area-inset-left));
-    right: max(8px, env(safe-area-inset-right));
+    bottom: auto;
+    width: min(290px, calc(100vw - 16px));
     gap: 6px;
-    flex-wrap: wrap;
-    align-items: flex-start;
+  }
+
+  #shopActions {
+    top: max(58px, calc(env(safe-area-inset-top) + 50px));
+    right: max(8px, env(safe-area-inset-right));
+    width: min(290px, calc(100vw - 16px));
   }
 
   #stats, #radar, #tornadoStatus {
@@ -237,9 +278,7 @@ canvas { display: block; touch-action: none; }
     line-height: 1.35;
   }
 
-  #stats { flex: 1 1 145px; min-width: 0; }
-  #radar { flex: 1 1 120px; min-width: 0; }
-  #tornadoStatus { flex: 1 1 100%; min-width: 0; }
+  #stats, #radar, #tornadoStatus { min-width: 0; }
   #tornadoStatus .statusTitle { margin-bottom: 0; }
 
   #healthBar, #speedBar, #radarBar {
@@ -251,14 +290,65 @@ canvas { display: block; touch-action: none; }
   .speedMax { font-size: 10px; }
 
   #hint {
-    bottom: max(8px, env(safe-area-inset-bottom));
-    left: 8px;
-    right: 8px;
-    transform: none;
     padding: 6px 8px;
     font-size: 10px;
     line-height: 1.25;
     text-align: center;
+  }
+
+  .iconButton {
+    top: max(10px, env(safe-area-inset-top));
+    width: 40px;
+    height: 40px;
+  }
+
+  #touchControls {
+    position: fixed;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    left: max(18px, env(safe-area-inset-left));
+    right: max(18px, env(safe-area-inset-right));
+    bottom: max(18px, env(safe-area-inset-bottom));
+    z-index: 15;
+    pointer-events: none;
+  }
+
+  #joystick {
+    position: relative;
+    width: 112px;
+    height: 112px;
+    border: 2px solid rgba(210, 235, 255, 0.55);
+    border-radius: 50%;
+    background: rgba(10, 15, 25, 0.48);
+    box-shadow: inset 0 0 0 14px rgba(127, 208, 255, 0.08);
+    pointer-events: auto;
+    touch-action: none;
+  }
+
+  #joystickKnob {
+    position: absolute;
+    width: 42px;
+    height: 42px;
+    margin: 33px;
+    border: 2px solid #dff4ff;
+    border-radius: 50%;
+    background: rgba(127, 208, 255, 0.7);
+    box-shadow: 0 0 14px rgba(127, 208, 255, 0.4);
+    pointer-events: none;
+  }
+
+  .actionButton {
+    min-width: 82px;
+    min-height: 58px;
+    padding: 6px;
+    border: 1px solid rgba(157, 255, 157, 0.7);
+    border-radius: 10px;
+    color: #102033;
+    background: rgba(157, 255, 157, 0.86);
+    font: 700 11px/1.2 'Segoe UI', sans-serif;
+    pointer-events: auto;
+    touch-action: manipulation;
   }
 
   #garage, #probeShop {
@@ -296,4 +386,91 @@ canvas { display: block; touch-action: none; }
   #stats, #radar { flex-basis: 100%; }
   .vehicleCard, .probeCard { width: 100%; }
   #hint { font-size: 9px; }
+}
+
+@media (orientation: landscape) and (max-height: 600px) {
+  #hud {
+    top: max(106px, calc(env(safe-area-inset-top) + 98px));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: min(270px, 36vw);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  #shopActions {
+    top: max(56px, calc(env(safe-area-inset-top) + 48px));
+    right: max(14px, env(safe-area-inset-right));
+    width: min(270px, 36vw);
+  }
+
+  #stats, #radar, #tornadoStatus {
+    padding: 5px 8px;
+    font-size: 10px;
+    line-height: 1.25;
+  }
+
+  #healthBar, #speedBar, #radarBar { max-width: 130px; }
+  .speedReadout { font-size: 13px; }
+  #hint { display: none; }
+
+  #touchControls {
+    position: fixed;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    bottom: max(28px, env(safe-area-inset-bottom) + 18px);
+    left: max(28px, env(safe-area-inset-left) + 18px);
+    right: max(28px, env(safe-area-inset-right) + 18px);
+    z-index: 15;
+    pointer-events: none;
+  }
+
+  #joystick {
+    position: relative;
+    width: 94px;
+    height: 94px;
+    border: 2px solid rgba(210, 235, 255, 0.55);
+    border-radius: 50%;
+    background: rgba(10, 15, 25, 0.48);
+    box-shadow: inset 0 0 0 12px rgba(127, 208, 255, 0.08);
+    pointer-events: auto;
+    touch-action: none;
+  }
+
+  #joystickKnob {
+    position: absolute;
+    width: 36px;
+    height: 36px;
+    margin: 28px;
+    border: 2px solid #dff4ff;
+    border-radius: 50%;
+    background: rgba(127, 208, 255, 0.7);
+    box-shadow: 0 0 14px rgba(127, 208, 255, 0.4);
+    pointer-events: none;
+  }
+
+  .actionButton {
+    min-width: 74px;
+    min-height: 50px;
+    padding: 6px;
+    border: 1px solid rgba(157, 255, 157, 0.7);
+    border-radius: 10px;
+    color: #102033;
+    background: rgba(157, 255, 157, 0.86);
+    font-size: 10px;
+    font-family: 'Segoe UI', sans-serif;
+    font-weight: 700;
+    line-height: 1.2;
+    pointer-events: auto;
+    touch-action: manipulation;
+  }
+
+  #garage, #probeShop {
+    padding: max(10px, env(safe-area-inset-top)) 16px max(10px, env(safe-area-inset-bottom));
+    gap: 8px;
+  }
+
+  #garage h2, #probeShop h2 { font-size: 20px; }
+  #garageList, #probeShopList { max-width: 760px; gap: 8px; }
+  .vehicleCard, .probeCard { padding: 8px; }
 }

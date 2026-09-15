@@ -16,6 +16,10 @@ ES modules need to be served over `http://`, not opened directly as a file — b
 - **W/A/S/D or Arrow keys** — drive
 - **SPACE** — drop a probe (scores big inside the green ring near the tornado, a little in the red danger ring, nothing outside it)
 - **B** — open the garage to spend coins on a faster vehicle with better radar range
+- **Mobile joystick** — drive and turn
+- **DROP PROBE** — drop the selected probe on touch devices
+- **Menu button** — collapse or show the HUD sidebar
+- **Fullscreen button** — enter or exit fullscreen; rotate mobile devices to landscape for the best view
 
 ## What's already working
 
