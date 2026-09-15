@@ -1,0 +1,299 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #000;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  color: #e8f1ff;
+}
+
+canvas { display: block; touch-action: none; }
+
+#hud {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#shopActions {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+#shopActions button, #garageClose, #probeShopClose {
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid rgba(127, 208, 255, 0.55);
+  border-radius: 7px;
+  color: #102033;
+  background: #7fd0ff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#shopActions button:hover, #garageClose:hover, #probeShopClose:hover {
+  background: #a8e0ff;
+}
+
+#stats, #radar, #tornadoStatus {
+  background: rgba(10, 15, 25, 0.65);
+  border: 1px solid rgba(120, 170, 255, 0.35);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.6;
+  backdrop-filter: blur(4px);
+}
+
+#tornadoStatus { min-width: 205px; }
+#tornadoStatus .statusTitle { color: #ff8e8e; font-weight: 600; margin-bottom: 2px; }
+#tornadoStatus span { color: #ffd873; font-weight: 600; }
+
+#coinCount { color: #ffd873; font-weight: 600; }
+#vehicleName { color: #7fd0ff; font-weight: 600; }
+#probeStatus { color: #9dff9d; font-weight: 600; }
+
+.speedReadout {
+  margin-top: 5px;
+  color: #ffcc70;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.speedMax {
+  color: #9aaecc;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+#healthBar {
+  width: 160px;
+  height: 8px;
+  background: rgba(255,255,255,0.1);
+  border-radius: 4px;
+  margin-top: 4px;
+  overflow: hidden;
+}
+
+#healthFill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #ff4d4d, #ffd23f, #4dff88);
+  transition: width 0.15s linear;
+}
+
+#speedBar {
+  width: 160px;
+  height: 6px;
+  margin-top: 3px;
+  overflow: hidden;
+  background: rgba(255,255,255,0.1);
+  border-radius: 3px;
+}
+
+#speedFill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #4dff88, #ffd23f, #ff704d);
+  transition: width 0.1s linear;
+}
+
+#radarBar {
+  width: 160px;
+  height: 8px;
+  background: rgba(255,255,255,0.1);
+  border-radius: 4px;
+  margin-top: 6px;
+  overflow: hidden;
+}
+
+#radarFill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #4dff88, #ffd23f, #ff4d4d);
+  transition: width 0.15s linear;
+}
+
+#hint {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(10, 15, 25, 0.65);
+  border: 1px solid rgba(120, 170, 255, 0.35);
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-size: 13px;
+  color: #c7d6ee;
+}
+
+#garage, #probeShop {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 8, 14, 0.92);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+#garage.hidden, #probeShop.hidden { display: none; }
+
+#garage h2, #probeShop h2 { font-size: 28px; color: #7fd0ff; }
+
+#garageList {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 800px;
+}
+
+.vehicleCard {
+  background: rgba(20, 28, 45, 0.85);
+  border: 1px solid rgba(120, 170, 255, 0.35);
+  border-radius: 12px;
+  padding: 16px;
+  width: 200px;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.vehicleCard:hover { transform: translateY(-4px); border-color: #7fd0ff; }
+.vehicleCard.locked { opacity: 0.45; cursor: not-allowed; }
+.vehicleCard.equipped { border-color: #9dff9d; box-shadow: 0 0 12px rgba(157,255,157,0.4); }
+
+.vehicleCard h3 { color: #ffd873; margin-bottom: 8px; font-size: 16px; }
+.vehicleCard p { font-size: 12px; color: #c7d6ee; margin: 2px 0; }
+
+#garageClose { font-size: 13px; }
+
+#probeShopCapacity { color: #c7d6ee; font-size: 14px; }
+
+#probeShopList {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 760px;
+}
+
+.probeCard {
+  width: 180px;
+  padding: 16px;
+  text-align: center;
+  color: #c7d6ee;
+  background: rgba(20, 28, 45, 0.85);
+  border: 1px solid rgba(120, 170, 255, 0.35);
+  border-radius: 10px;
+}
+
+.probeCard.active { border-color: #9dff9d; box-shadow: 0 0 12px rgba(157,255,157,0.35); }
+.probeCard h3 { color: #ffd873; margin-bottom: 6px; }
+.probeCard p { font-size: 13px; margin: 3px 0; }
+.probeCard button {
+  margin-top: 9px;
+  padding: 7px 12px;
+  color: #102033;
+  background: #9dff9d;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.probeCard button:disabled { background: #6e7b8c; color: #d1d8e0; cursor: not-allowed; }
+
+#probeShopClose { font-size: 13px; }
+
+@media (max-width: 700px) {
+  #hud {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  #stats, #radar, #tornadoStatus {
+    padding: 6px 8px;
+    border-radius: 8px;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  #stats { flex: 1 1 145px; min-width: 0; }
+  #radar { flex: 1 1 120px; min-width: 0; }
+  #tornadoStatus { flex: 1 1 100%; min-width: 0; }
+  #tornadoStatus .statusTitle { margin-bottom: 0; }
+
+  #healthBar, #speedBar, #radarBar {
+    width: 100%;
+    max-width: 160px;
+  }
+
+  .speedReadout { margin-top: 3px; font-size: 14px; }
+  .speedMax { font-size: 10px; }
+
+  #hint {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    left: 8px;
+    right: 8px;
+    transform: none;
+    padding: 6px 8px;
+    font-size: 10px;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  #garage, #probeShop {
+    padding: max(16px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+    justify-content: flex-start;
+    overflow-y: auto;
+    gap: 10px;
+  }
+
+  #garage h2, #probeShop h2 { font-size: 22px; }
+  #garageList, #probeShopList {
+    width: 100%;
+    max-width: 420px;
+    gap: 8px;
+  }
+
+  .vehicleCard, .probeCard {
+    width: calc(50% - 4px);
+    min-width: 0;
+    padding: 10px 7px;
+    border-radius: 8px;
+  }
+
+  .vehicleCard h3, .probeCard h3 { font-size: 14px; }
+  .vehicleCard p, .probeCard p { font-size: 11px; }
+  .probeCard button {
+    min-height: 40px;
+    width: 100%;
+    padding: 8px 5px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 380px) {
+  #stats, #radar { flex-basis: 100%; }
+  .vehicleCard, .probeCard { width: 100%; }
+  #hint { font-size: 9px; }
+}
