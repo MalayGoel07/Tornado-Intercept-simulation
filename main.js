@@ -865,8 +865,8 @@ function updateCameraJoystick(clientX, clientY) {
   const x = offsetX * scale;
   const y = offsetY * scale;
   cameraJoystickKnob.style.transform = `translate(${x}px, ${y}px)`;
-  virtualCameraInput.horizontal = THREE.MathUtils.clamp(x / joystickRadius, -1, 1);
-  virtualCameraInput.vertical = THREE.MathUtils.clamp(-y / joystickRadius, -1, 1);
+  virtualCameraInput.horizontal = THREE.MathUtils.clamp(-x / joystickRadius, -1, 1);
+  virtualCameraInput.vertical = THREE.MathUtils.clamp(y / joystickRadius, -1, 1);
 }
 
 function resetCameraJoystick() {
