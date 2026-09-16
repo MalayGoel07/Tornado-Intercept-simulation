@@ -33,6 +33,7 @@ rainAudio.volume = 0.28;
 const tornadoAudio = new Audio('tornado.mp3');
 tornadoAudio.loop = true;
 tornadoAudio.volume = 0;
+const tornadoSpawnAlert = 'alert.mp3';
 const thunderAudioSources = ['t1.wav', 'close-t2.wav'];
 const TORNADO_AUDIO_RANGE = 180;
 let audioUnlocked = false;
@@ -667,6 +668,9 @@ function chooseTornadoClass() {
 
 function createTornado(nearPosition = vehicle.position, forcedClass = null, parent = null) {
   const tornadoClass = forcedClass || chooseTornadoClass();
+  const spawnAlert = new Audio(tornadoSpawnAlert);
+  spawnAlert.volume = 0.25;
+  spawnAlert.play().catch(() => {});
   if (Math.random() < 0.5) startRain();
   const group = new THREE.Group();
   const orbitAngle = Math.random() * Math.PI * 2;
@@ -836,7 +840,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
     dangerRing,
     probeZone,
     age: 0,
-    lifetime: THREE.MathUtils.randFloat(60, 180),
+    lifetime: THREE.MathUtils.randFloat(90, 270),
     directionTimer: 0,
     speedTimer: 0,
     damageTimer: 0,
