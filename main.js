@@ -35,9 +35,23 @@ tornadoAudio.loop = true;
 tornadoAudio.volume = 0;
 const tornadoSpawnAlert = 'alert.mp3';
 const thunderAudioSources = ['t1.wav', 'close-t2.wav'];
-const TORNADO_AUDIO_RANGE = 180;
+const TORNADO_AUDIO_RANGE = 100;
 let audioUnlocked = false;
 
+// ================================
+// 🚗 VEHICLE ENGINE SOUNDS
+// ================================
+
+const ignitionSound = new Audio('car_ignition.wav');
+ignitionSound.volume = 0.7;
+
+const drivingSound = new Audio('car_driving.wav');
+drivingSound.loop = true;
+drivingSound.volume = 0.4;
+
+let engineStarted = false;
+
+let vehicleWasMoving = false;
 function unlockAudio() {
   if (audioUnlocked) return;
   audioUnlocked = true;
@@ -526,7 +540,7 @@ const VEHICLE_TIERS = [
 
 let unlockedTiers = [0];
 let currentTierIndex = 0;
-let coins = 50000;
+let coins = 2000;
 
 // Vehicle mesh
 const vehicleGroup = new THREE.Group();
@@ -605,12 +619,12 @@ const VORTEX_TANGENTIAL_SCALE = 3.4;  // how hard the swirl sweeps you sideways
 const VORTEX_RADIAL_SUCTION_SCALE = 2.4; // inward pull toward the funnel
 const VORTEX_OUTER_SUCTION_SCALE = 1.6; // long-range pull across the outer wind field
 const VORTEX_SUCTION_BY_CLASS = { EF3: 1.5, EF4: 2.25, EF5: 3.25 };
-const VORTEX_DRAG_SCALE = 2.5;         // how much forward speed bleeds off in the wind field
+const VORTEX_DRAG_SCALE = 1.5;         // how much forward speed bleeds off in the wind field
 const VORTEX_EJECTION_SCALE = 1.0;     // extra radial kick for violent (EF4/EF5) cores
 const VORTEX_LIFT_SCALE = 40;          // upward draft strength at the vortex core
 const VORTEX_LIFT_BY_CLASS_AND_TIER = {
-  EF3: [10, null, null],
-  EF4: [40, 10, null],
+  EF3: [20, null, null],
+  EF4: [40, 20, null],
   EF5: [null, 40, null],
 };
 const VEHICLE_GRAVITY = 18.8;
@@ -669,7 +683,7 @@ function chooseTornadoClass() {
 function createTornado(nearPosition = vehicle.position, forcedClass = null, parent = null) {
   const tornadoClass = forcedClass || chooseTornadoClass();
   const spawnAlert = new Audio(tornadoSpawnAlert);
-  spawnAlert.volume = 0.25;
+  spawnAlert.volume = 0.01;
   spawnAlert.play().catch(() => {});
   if (Math.random() < 0.5) startRain();
   const group = new THREE.Group();
@@ -872,7 +886,10 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
 }
 
 createTornado();
-createTornado(tornadoes[0].group.position);
+
+if (Math.random() < 0.4) {
+  createTornado(tornadoes[0].group.position);
+}
 
 // ---------- Vegetation ----------
 const TREE_CAP = 200;
@@ -897,13 +914,13 @@ const TREE_FLIGHT_SPEED_BY_CLASS = {
   EF5: 100,
 };
 const TREE_FLIGHT_LIFT_BY_CLASS = {
-  EF1: 18,
-  EF2: 22,
-  EF3: 30,
-  EF4: 45,
-  EF5: 65,
+  EF1: 20,
+  EF2: 30,
+  EF3: 40,
+  EF4: 60,
+  EF5: 80,
 };
-const TREE_FLIGHT_DURATION = 3;
+const TREE_FLIGHT_DURATION = 5;
 let vegetationRespawnTimer = 0;
 
 function isVegetationPositionClear(position) {
@@ -1033,6 +1050,15 @@ const PROBE_TYPES = [
   { id: 'dot5', name: 'Dot-5', cost: 500, payout: 900 },
   { id: 'twistX', name: 'Twist-X', cost: 2000, payout: 3500 },
 ];
+const REPAIR_TIER_COST = 25; // cost increases by this much per 10 missing HP
+
+function getRepairCost() {
+  const missingHealth = vehicle.maxHealth - vehicle.health;
+  if (missingHealth <= 0) return 0;
+  const tier = Math.ceil(missingHealth / 10); // 1-10 missing = tier 1, 11-20 = tier 2, etc.
+  return REPAIR_TIER_COST * (tier + 1); // tier1=50, tier2=75, tier3=100...
+}
+
 const probeInventory = { dot1: 0, dot5: 0, twistX: 0 };
 let activeProbeType = 'dot1';
 
@@ -1125,6 +1151,7 @@ document.getElementById('garageButton').addEventListener('click', toggleGarage);
 document.getElementById('probeShopButton').addEventListener('click', toggleProbeShop);
 document.getElementById('garageClose').addEventListener('click', toggleGarage);
 document.getElementById('probeShopClose').addEventListener('click', toggleProbeShop);
+document.getElementById('repairButton').addEventListener('click', tryRepairVehicle);
 
 const menuToggle = document.getElementById('menuToggle');
 const hud = document.getElementById('hud');
@@ -1163,8 +1190,6 @@ let lastPointerY = 0;
 window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'Space') tryDropProbe();
-  if (e.code === 'KeyB') toggleGarage();
-  if (e.code === 'KeyP') toggleProbeShop();
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 document.getElementById('probeButton').addEventListener('click', tryDropProbe);
@@ -1304,6 +1329,30 @@ function toggleGarage() {
   garageEl.classList.toggle('hidden');
   if (!garageEl.classList.contains('hidden')) renderGarage();
 }
+function tryRepairVehicle() {
+  const cost = getRepairCost();
+  if (cost <= 0) return;
+  if (coins < cost) {
+    document.getElementById('probeStatus').textContent = 'Not enough coins to repair';
+    return;
+  }
+  coins -= cost;
+  vehicle.health = vehicle.maxHealth;
+  updateCoinsUI();
+  updateRepairButton();
+}
+
+function updateRepairButton() {
+  const cost = getRepairCost();
+  const repairButton = document.getElementById('repairButton');
+  if (cost <= 0) {
+    repairButton.textContent = 'Vehicle OK';
+    repairButton.disabled = true;
+  } else {
+    repairButton.textContent = `Repair · ${cost}c`;
+    repairButton.disabled = coins < cost;
+  }
+}
 
 // ---------- Game loop ----------
 const clock = new THREE.Clock();
@@ -1378,6 +1427,42 @@ function updateVehicle(dt) {
     vehicle.velocity = Math.sign(vehicle.velocity) * Math.max(0, Math.abs(vehicle.velocity) - speedDrop);
   }
   vehicle.velocity = THREE.MathUtils.clamp(vehicle.velocity, -tier.speed * 0.5, tier.speed);
+
+// 🚗 ENGINE SOUND CONTROL
+// ================================
+
+// ================================
+// 🚗 ENGINE SOUND CONTROL
+// ================================
+
+const isMoving = Math.abs(vehicle.velocity) > 0.5;
+if (isMoving && !vehicleWasMoving) {
+  if (!engineStarted) {
+    ignitionSound.currentTime = 0;
+    ignitionSound.play().catch(() => {});
+    engineStarted = true;
+    setTimeout(() => {
+      if (Math.abs(vehicle.velocity) > 0.5 && drivingSound.paused) {
+        drivingSound.currentTime = 0;
+        drivingSound.play().catch(() => {});
+      }
+    }, 200);
+  }
+}
+if (isMoving && !braking) {
+  drivingSound.volume = 0.4;
+}
+if (braking && isMoving) {
+  drivingSound.volume = 0.15;
+}
+
+if (!isMoving && vehicleWasMoving) {
+  drivingSound.pause();
+  drivingSound.currentTime = 0;
+  drivingSound.volume = 0.4;
+  engineStarted = false;
+}
+vehicleWasMoving = isMoving;
 
   if (Math.abs(vehicle.velocity) > 0.05) {
     vehicle.heading += turn * tier.turn * dt * Math.sign(vehicle.velocity);
@@ -1462,7 +1547,7 @@ function updateVehicle(dt) {
       // If you're driving straight into the wind, it bites harder.
       const forwardDirection = new THREE.Vector3(Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
       if (vehicle.velocity > 0 && forwardDirection.dot(radialDir) < 0) {
-        vehicle.velocity *= Math.max(0, 1 - 8 * falloff * dt);
+        vehicle.velocity *= Math.max(0, 1 - 3 * falloff * dt);
       }
 
       if (distance <= tornado.probeRadius) {
@@ -1551,10 +1636,19 @@ function updateTornado(dt) {
   tornadoPopulationTimer += dt;
   if (tornadoPopulationTimer >= TORNADO_CHECK_INTERVAL) {
     tornadoPopulationTimer = 0;
-    while (tornadoes.filter((tornado) => !tornado.parent).length < MAX_TORNADOS) {
-      const referencePosition = tornadoes.find((tornado) => !tornado.parent)?.group.position || vehicle.position;
-      createTornado(referencePosition);
-    }
+    const mainTornadoCount = tornadoes.filter(
+        (tornado) => !tornado.parent
+      ).length;
+
+      if (mainTornadoCount === 0) {
+        createTornado();
+      } else if (mainTornadoCount === 1 && Math.random() < 0.4) {
+        const referencePosition = tornadoes.find(
+          (tornado) => !tornado.parent
+        ).group.position;
+      
+        createTornado(referencePosition);
+      }
   }
 
   for (let i = tornadoes.length - 1; i >= 0; i--) {
@@ -1628,10 +1722,19 @@ function updateTornado(dt) {
     }
   }
 
-  while (tornadoes.filter((tornado) => !tornado.parent).length < MAX_TORNADOS) {
-    const referencePosition = tornadoes.find((tornado) => !tornado.parent)?.group.position || vehicle.position;
-    createTornado(referencePosition);
-  }
+  const mainTornadoCount = tornadoes.filter(
+      (tornado) => !tornado.parent
+    ).length;
+    
+    if (mainTornadoCount === 0) {
+      createTornado();
+    } else if (mainTornadoCount === 1 && Math.random() < 0.4) {
+      const referencePosition = tornadoes.find(
+        (tornado) => !tornado.parent
+      ).group.position;
+    
+      createTornado(referencePosition);
+    }
 }
 
 function updateProbes(dt) {
@@ -1680,6 +1783,7 @@ function updateHUD() {
     ? THREE.MathUtils.clamp(1 - (nearestTornado.distance - nearestTornado.tornado.probeRadius) / 60, 0, 1) * 100
     : 0;
   document.getElementById('radarFill').style.width = pct + '%';
+  updateRepairButton();
 }
 
 const minimapCanvas = document.getElementById('minimap');
