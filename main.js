@@ -104,7 +104,7 @@ scene.add(grid);
 // ---------- Roads and buildings ----------
 const structures = [];
 const largeDebris = [];
-const HOUSE_CAP = 20;
+const HOUSE_CAP = 30;
 const HOUSE_RESPAWN_INTERVAL = 30;
 let houseRespawnTimer = 0;
 const roadMaterial = new THREE.MeshStandardMaterial({ color: 0x34383d, roughness: 0.95 });
@@ -114,24 +114,62 @@ const buildingMaterials = [
   new THREE.MeshStandardMaterial({ color: 0x687d8c, roughness: 0.85 }),
   new THREE.MeshStandardMaterial({ color: 0x927f67, roughness: 0.9 }),
 ];
-
 function addRoad(position, size) {
   const road = new THREE.Group();
+
   road.position.copy(position);
-  const surface = new THREE.Mesh(new THREE.BoxGeometry(size.x, 0.08, size.z), roadMaterial);
+
+  const surface = new THREE.Mesh(
+    new THREE.BoxGeometry(size.x, 0.08, size.z),
+    roadMaterial
+  );
+
   surface.position.y = 0.04;
   road.add(surface);
+
   const lineLength = Math.max(size.x, size.z) * 0.08;
   const lineWidth = Math.min(size.x, size.z) * 0.08;
+
   const line = new THREE.Mesh(
-    new THREE.BoxGeometry(size.x > size.z ? lineLength : lineWidth, 0.02, size.z > size.x ? lineLength : lineWidth),
+    new THREE.BoxGeometry(
+      size.x > size.z ? lineLength : lineWidth,
+      0.02,
+      size.z > size.x ? lineLength : lineWidth
+    ),
     roadLineMaterial
   );
+
   line.position.y = 0.1;
   road.add(line);
+
   scene.add(road);
-  structures.push({ object: road, type: 'road', destroyed: false });
+
+  structures.push({
+    object: road,
+    type: 'road',
+    destroyed: false
+  });
 }
+
+function generateRoads(count, spacing, roadLength) {
+  for (let i = -count; i <= count; i++) {
+
+    // Horizontal roads
+    addRoad(
+      new THREE.Vector3(0, 0, i * spacing),
+      new THREE.Vector3(roadLength, 1, 6)
+    );
+
+    // Vertical roads
+    addRoad(
+      new THREE.Vector3(i * spacing, 0, 0),
+      new THREE.Vector3(6, 1, roadLength)
+    );
+  }
+}
+
+// Generate road network
+generateRoads(3, 75, 600);
 
 function addBuilding(position, width, depth, height, materialIndex) {
   const building = new THREE.Group();
@@ -159,29 +197,50 @@ function addBuilding(position, width, depth, height, materialIndex) {
   structures.push({ object: building, type: 'building', destroyed: false });
 }
 
-addRoad(new THREE.Vector3(0, 0, -75), new THREE.Vector3(220, 1, 6));
-addRoad(new THREE.Vector3(0, 0, 75), new THREE.Vector3(220, 1, 6));
-addRoad(new THREE.Vector3(-75, 0, 0), new THREE.Vector3(6, 1, 220));
-addRoad(new THREE.Vector3(75, 0, 0), new THREE.Vector3(6, 1, 220));
-
 function randomHousePosition() {
   const position = new THREE.Vector3();
-  for (let attempt = 0; attempt < 40; attempt++) {
+
+  for (let attempt = 0; attempt < 60; attempt++) {
+
     position.set(
-      THREE.MathUtils.randFloatSpread(340),
+      THREE.MathUtils.randFloatSpread(580),
       0,
-      THREE.MathUtils.randFloatSpread(340)
+      THREE.MathUtils.randFloatSpread(580)
     );
-    const nearRoad = Math.abs(Math.abs(position.x) - 75) < 14
-      || Math.abs(Math.abs(position.z) - 75) < 14;
+
+    // Keep buildings away from every generated road
+    const roadSpacing = 75;
+    const roadWidth = 6;
+    const roadClearance = 12;
+
+    const nearVerticalRoad =
+      Math.abs(position.x - Math.round(position.x / roadSpacing) * roadSpacing)
+      < roadWidth / 2 + roadClearance;
+
+    const nearHorizontalRoad =
+      Math.abs(position.z - Math.round(position.z / roadSpacing) * roadSpacing)
+      < roadWidth / 2 + roadClearance;
+
+    // Keep buildings away from vehicle spawn
     const nearSpawn = position.length() < 28;
+
+    // Keep buildings separated from each other
     const nearHouse = structures.some((structure) => (
       structure.type === 'building'
       && !structure.destroyed
       && structure.object.position.distanceTo(position) < 22
     ));
-    if (!nearRoad && !nearSpawn && !nearHouse) return position.clone();
+
+    if (
+      !nearVerticalRoad &&
+      !nearHorizontalRoad &&
+      !nearSpawn &&
+      !nearHouse
+    ) {
+      return position.clone();
+    }
   }
+
   return position.clone();
 }
 
@@ -549,6 +608,40 @@ const trimMat = new THREE.MeshStandardMaterial({ color: 0x202a35, metalness: 0.7
 const glassMat = new THREE.MeshStandardMaterial({ color: 0x162f45, metalness: 0.2, roughness: 0.16 });
 const lightMat = new THREE.MeshStandardMaterial({ color: 0xffe7a3, emissive: 0xff9d24, emissiveIntensity: 1.8 });
 
+const leftHeadlight = new THREE.SpotLight(
+  0xffffff,
+  35,
+  100,
+  Math.PI / 4,
+  0.3
+);
+
+const rightHeadlight = new THREE.SpotLight(
+  0xffffff,
+  35,
+  100,
+  Math.PI / 4,
+  0.3
+);
+
+const leftHeadlightTarget = new THREE.Object3D();
+const rightHeadlightTarget = new THREE.Object3D();
+
+vehicleGroup.add(leftHeadlight);
+vehicleGroup.add(rightHeadlight);
+
+vehicleGroup.add(leftHeadlightTarget);
+vehicleGroup.add(rightHeadlightTarget);
+
+leftHeadlight.position.set(-0.65, 0.82, -2.25);
+rightHeadlight.position.set(0.65, 0.82, -2.25);
+
+leftHeadlightTarget.position.set(-0.65, 0.5, -25);
+rightHeadlightTarget.position.set(0.65, 0.5, -25);
+
+leftHeadlight.target = leftHeadlightTarget;
+rightHeadlight.target = rightHeadlightTarget;
+
 function addVehiclePart(geometry, material, position) {
   const part = new THREE.Mesh(geometry, material);
   part.position.copy(position);
@@ -575,10 +668,8 @@ for (const x of [-1.28, 1.28]) {
 const roofBar = addVehiclePart(new THREE.CylinderGeometry(0.08, 0.08, 1.8, 8), trimMat, new THREE.Vector3(0, 1.82, 0.35));
 roofBar.rotation.z = Math.PI / 2;
 addVehiclePart(new THREE.BoxGeometry(0.72, 0.12, 0.32), lightMat, new THREE.Vector3(0, 1.88, 0.35));
-const headlight = new THREE.PointLight(0xffb45c, 3.2, 16, 2);
-headlight.position.set(0, 1.0, -2.35);
-vehicleGroup.add(headlight);
 vehicleGroup.position.set(0, 0, 20);
+vehicleGroup.rotation.y = Math.PI;
 scene.add(vehicleGroup);
 const vehicleSpawnPoint = vehicleGroup.position.clone();
 
@@ -604,7 +695,7 @@ applyVehicleTier(0);
 const TORNADO_DANGER_RADIUS = 40;
 const TORNADO_PROBE_RADIUS = 28;
 const DANGER_RADIUS_BY_TIER = [1.2, 1, 0.8];
-const MAX_TORNADOS = 2;
+const MAX_TORNADOS = 1;
 const TORNADO_CHECK_INTERVAL = 120;
 const TORNADO_DIRECTION_INTERVAL = 60;
 const TORNADO_SPEED_INTERVAL = 30;
@@ -886,10 +977,6 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
 }
 
 createTornado();
-
-if (Math.random() < 0.4) {
-  createTornado(tornadoes[0].group.position);
-}
 
 // ---------- Vegetation ----------
 const TREE_CAP = 200;
@@ -1619,7 +1706,7 @@ vehicleWasMoving = isMoving;
 
   if (vehicle.health <= 0) respawnVehicle();
 
-  vehicleGroup.rotation.y = vehicle.heading;
+  vehicleGroup.rotation.y = vehicle.heading + Math.PI;
 }
 
 function respawnVehicle() {
@@ -1721,20 +1808,6 @@ function updateTornado(dt) {
       tornadoes.splice(i, 1);
     }
   }
-
-  const mainTornadoCount = tornadoes.filter(
-      (tornado) => !tornado.parent
-    ).length;
-    
-    if (mainTornadoCount === 0) {
-      createTornado();
-    } else if (mainTornadoCount === 1 && Math.random() < 0.4) {
-      const referencePosition = tornadoes.find(
-        (tornado) => !tornado.parent
-      ).group.position;
-    
-      createTornado(referencePosition);
-    }
 }
 
 function updateProbes(dt) {
@@ -1862,48 +1935,89 @@ function drawFullMap() {
   const scale = width / groundSize;
 
   fullMapCtx.clearRect(0, 0, width, height);
+
   fullMapCtx.fillStyle = '#182b25';
   fullMapCtx.fillRect(0, 0, width, height);
+
   fullMapCtx.strokeStyle = 'rgba(127, 208, 255, 0.45)';
   fullMapCtx.lineWidth = 2;
   fullMapCtx.strokeRect(0, 0, width, height);
 
-  for (let world = -TORNADO_BOUNDARY; world <= TORNADO_BOUNDARY; world += 100) {
+  // Grid
+  for (
+    let world = -TORNADO_BOUNDARY;
+    world <= TORNADO_BOUNDARY;
+    world += 100
+  ) {
     const x = centerX + world * scale;
     const y = centerY - world * scale;
+
     fullMapCtx.strokeStyle = 'rgba(180, 220, 190, 0.14)';
     fullMapCtx.lineWidth = 1;
+
     fullMapCtx.beginPath();
+
     fullMapCtx.moveTo(x, 0);
     fullMapCtx.lineTo(x, height);
+
     fullMapCtx.moveTo(0, y);
     fullMapCtx.lineTo(width, y);
+
     fullMapCtx.stroke();
   }
 
+  // Tornadoes
   tornadoes.forEach((tornado) => {
-    const x = centerX + tornado.group.position.x * scale;
+    const x = centerX - tornado.group.position.x * scale;
     const y = centerY - tornado.group.position.z * scale;
-    const color = MINIMAP_COLORS[tornado.class.name] || '#ffffff';
 
+    const color =
+      MINIMAP_COLORS[tornado.class.name] || '#ffffff';
+
+    // Danger radius
     fullMapCtx.beginPath();
-    fullMapCtx.arc(x, y, tornado.dangerRadius * scale, 0, Math.PI * 2);
+    fullMapCtx.arc(
+      x,
+      y,
+      tornado.dangerRadius * scale,
+      0,
+      Math.PI * 2
+    );
+
     fullMapCtx.strokeStyle = 'rgba(255, 77, 77, 0.45)';
     fullMapCtx.lineWidth = 2;
     fullMapCtx.stroke();
 
+    // Tornado marker
     fullMapCtx.beginPath();
-    fullMapCtx.arc(x, y, 5 + tornado.class.size * 1.8, 0, Math.PI * 2);
+    fullMapCtx.arc(
+      x,
+      y,
+      5 + tornado.class.size * 1.8,
+      0,
+      Math.PI * 2
+    );
+
     fullMapCtx.fillStyle = color;
     fullMapCtx.fill();
   });
 
+  // Player
+  const playerX = centerX - vehicle.position.x * scale;
+  const playerY = centerY - vehicle.position.z * scale;
+
   fullMapCtx.beginPath();
-  fullMapCtx.arc(centerX + vehicle.position.x * scale, centerY - vehicle.position.z * scale, 5, 0, Math.PI * 2);
+  fullMapCtx.arc(
+    playerX,
+    playerY,
+    5,
+    0,
+    Math.PI * 2
+  );
+
   fullMapCtx.fillStyle = '#4dff88';
   fullMapCtx.fill();
 }
-
 function toggleFullMap() {
   const isHidden = fullMap.classList.toggle('hidden');
   if (!isHidden) drawFullMap();
