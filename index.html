@@ -17,6 +17,12 @@
 <body>
   <button id="menuToggle" class="iconButton" type="button" aria-label="Hide menu" aria-expanded="true">☰</button>
   <button id="fullscreenButton" class="iconButton" type="button" aria-label="Enter fullscreen">⛶</button>
+  <canvas id="minimap" width="160" height="160" aria-label="Tornado minimap"></canvas>
+
+  <div id="fullMap" class="hidden" role="dialog" aria-label="Full plot map">
+    <button id="fullMapClose" class="iconButton" type="button" aria-label="Close full map">×</button>
+    <canvas id="fullMapCanvas" width="720" height="720" aria-label="Full plot tornado map"></canvas>
+  </div>
 
   <div id="hud">
     <div id="stats">
@@ -42,7 +48,6 @@
       <button id="garageButton" type="button">Garage</button>
       <button id="probeShopButton" type="button">Probe Shop</button>
     </div>
-    <div id="hint">WASD/Arrows: Drive · SPACE: Drop Probe · B: Garage · P: Probe Shop</div>
   </div>
 
   <div id="touchControls" aria-label="Touch controls">
