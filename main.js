@@ -189,6 +189,10 @@ const houseWoodMaterial = new THREE.MeshStandardMaterial({color: 0x59402e,roughn
 const houseGlassMaterial = new THREE.MeshStandardMaterial({color: 0x9dc8e8,emissive: 0x163044,emissiveIntensity: 0.3,roughness: 0.2,metalness: 0.08});
 const houseGarageMaterial = new THREE.MeshStandardMaterial({color: 0x303437,roughness: 0.75});
 const houseMetalMaterial = new THREE.MeshStandardMaterial({color: 0x73777a,roughness: 0.62,metalness: 0.45});
+const parkWallMaterial = new THREE.MeshStandardMaterial({color: 0x8c8f72,roughness: 0.88});
+const parkRoofMaterial = new THREE.MeshStandardMaterial({color: 0x2f6042,roughness: 0.86});
+const parkSignMaterial = new THREE.MeshStandardMaterial({color: 0x294331,roughness: 0.72});
+const parkPathMaterial = new THREE.MeshStandardMaterial({color: 0x928a74,roughness: 0.95});
 
 function addStreetLamp(road, position, side, isHorizontal) {
   const lamp = new THREE.Group();
@@ -483,6 +487,102 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
   structures.push({object: building,type: 'building',destroyed: false});
 }
 
+function addParkBuilding(position, width, depth, rotation = 0, drivewayLength = 0) {
+  const height = THREE.MathUtils.randFloat(4.2, 5.8);
+  const building = new THREE.Group();
+  building.position.copy(position);
+  building.rotation.y = rotation;
+  const canopyWidth = width + 1.4;
+  const canopyDepth = depth + 1.8;
+
+  const swapsAxes = Math.abs(Math.sin(rotation)) > 0.5;
+  building.userData.collisionHalfWidth = (swapsAxes ? canopyDepth : canopyWidth) / 2;
+  building.userData.collisionHalfDepth = (swapsAxes ? canopyWidth : canopyDepth) / 2;
+  building.userData.dimensions = { width: canopyWidth, depth: canopyDepth, height, materialIndex: 2 };
+
+  if (drivewayLength > 0) {
+    const path = new THREE.Mesh(
+      new THREE.BoxGeometry(3.8, 0.045, drivewayLength),
+      parkPathMaterial
+    );
+    path.position.set(0, 0.025, depth / 2 + drivewayLength / 2);
+    path.receiveShadow = true;
+    building.add(path);
+  }
+
+  const base = new THREE.Mesh(
+    new THREE.BoxGeometry(width, 0.28, depth),
+    parkPathMaterial
+  );
+  base.position.y = 0.14;
+  base.receiveShadow = true;
+  building.add(base);
+
+  const officeWidth = width * 0.52;
+  const officeDepth = depth * 0.72;
+  const office = new THREE.Mesh(
+    new THREE.BoxGeometry(officeWidth, height, officeDepth),
+    parkWallMaterial
+  );
+  office.position.set(-width * 0.16, height / 2 + 0.28, -depth * 0.05);
+  office.castShadow = true;
+  office.receiveShadow = true;
+  building.add(office);
+
+  const canopy = new THREE.Mesh(
+    new THREE.BoxGeometry(canopyWidth, 0.38, canopyDepth),
+    parkRoofMaterial
+  );
+  canopy.position.y = height + 0.65;
+  canopy.castShadow = true;
+  canopy.receiveShadow = true;
+  building.add(canopy);
+
+  for (const x of [-width * 0.42, width * 0.42]) {
+    for (const z of [-depth * 0.32, depth * 0.36]) {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.16, 0.18, height + 0.35, 10),
+        houseWoodMaterial
+      );
+      post.position.set(x, (height + 0.35) / 2 + 0.28, z);
+      post.castShadow = true;
+      building.add(post);
+    }
+  }
+
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(width * 0.34, 1.05, 0.16), parkSignMaterial);
+  sign.position.set(width * 0.2, 2.2, depth / 2 + 0.09);
+  sign.castShadow = true;
+  building.add(sign);
+
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.25, 0.12), doorMaterial);
+  door.position.set(-width * 0.16, 1.42, depth / 2 + 0.07);
+  building.add(door);
+
+  for (const x of [-width * 0.34, width * 0.02]) {
+    const window = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.05, 0.1), houseGlassMaterial);
+    window.position.set(x, 2.65, depth / 2 + 0.08);
+    building.add(window);
+  }
+
+  for (const x of [width * 0.24, width * 0.36]) {
+    const bench = new THREE.Group();
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 0.55), houseWoodMaterial);
+    seat.position.y = 0.65;
+    bench.add(seat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 0.7), houseWoodMaterial);
+    back.position.set(0, 1.02, -0.28);
+    back.rotation.x = -0.25;
+    bench.add(back);
+    bench.position.set(x, 0.12, -depth * 0.12);
+    bench.rotation.y = Math.PI / 2;
+    building.add(bench);
+  }
+
+  scene.add(building);
+  structures.push({object: building,type: 'building',destroyed: false});
+}
+
 function randomHousePlacement(width, depth) {
   const roadHalfWidth = ROAD_LAYOUT.halfWidth;
   const roadHalfLength = ROAD_LAYOUT.length / 2;
@@ -503,10 +603,14 @@ function randomHousePlacement(width, depth) {
       ? (side > 0 ? Math.PI : 0)
       : (side > 0 ? -Math.PI / 2 : Math.PI / 2);
     const nearSpawn = position.length() < 28;
+    const candidateRadius = Math.max(width, depth) / 2;
     const nearHouse = structures.some((structure) => (
       structure.type === 'building'
       && !structure.destroyed
-      && structure.object.position.distanceTo(position) < 26
+      && structure.object.position.distanceTo(position) < candidateRadius + Math.max(
+        structure.object.userData.collisionHalfWidth || 8,
+        structure.object.userData.collisionHalfDepth || 8
+      ) + 10
     ));
 
     if (!nearSpawn && !nearHouse) return { position, rotation, drivewayLength };
@@ -515,15 +619,26 @@ function randomHousePlacement(width, depth) {
 }
 
 function addRandomHouse() {
-  const width = THREE.MathUtils.randFloat(9, 15);
-  const depth = THREE.MathUtils.randFloat(9, 15);
+  const isParkBuilding = Math.random() < 0.14;
+  const width = isParkBuilding ? THREE.MathUtils.randFloat(15, 20) : THREE.MathUtils.randFloat(13, 22);
+  const depth = isParkBuilding ? THREE.MathUtils.randFloat(10, 14) : THREE.MathUtils.randFloat(12, 20);
   const placement = randomHousePlacement(width, depth);
   if (!placement) return false;
+  if (isParkBuilding) {
+    addParkBuilding(
+      placement.position,
+      width,
+      depth,
+      placement.rotation,
+      placement.drivewayLength
+    );
+    return true;
+  }
   addBuilding(
     placement.position,
     width,
     depth,
-    THREE.MathUtils.randFloat(5, 10),
+    THREE.MathUtils.randFloat(7, 13),
     THREE.MathUtils.randInt(0, buildingMaterials.length - 1),
     placement.rotation,
     placement.drivewayLength
@@ -907,7 +1022,7 @@ for (let i = 0; i < 80; i++) {
   }
   cloud.position.set(
     THREE.MathUtils.randFloatSpread(260),
-    THREE.MathUtils.randFloat(42, 58),
+    THREE.MathUtils.randFloat(68, 88),
     THREE.MathUtils.randFloatSpread(260)
   );
   cloud.rotation.y = Math.random() * Math.PI;
@@ -2032,8 +2147,13 @@ scene.add(vegetationGroup);
 const treeTrunkGeometry = new THREE.CylinderGeometry(0.22, 0.34, 3.5, 10, 2);
 const treeCrownGeometry = new THREE.ConeGeometry(1.7, 4.2, 12, 3);
 const treeUpperCrownGeometry = new THREE.ConeGeometry(1.25, 3.2, 12, 2);
+const roundTreeCrownGeometry = new THREE.SphereGeometry(2.1, 12, 8);
+const poplarCrownGeometry = new THREE.SphereGeometry(1.2, 12, 8);
+const deadBranchGeometry = new THREE.BoxGeometry(0.16, 0.16, 2.2);
 const treeTrunkMaterials = [0x4a2c1b, 0x5a3822, 0x68432a].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.95 }));
 const treeCrownMaterials = [0x244b25, 0x315c2b, 0x3a6730].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
+const treeAutumnMaterials = [0x6b7f31, 0x8a7530, 0x7b4f2a].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.92 }));
+const deadTreeMaterial = new THREE.MeshStandardMaterial({ color: 0x5b4b3d, roughness: 1 });
 const grassGeometry = new THREE.ConeGeometry(0.07, 0.8, 4);
 const grassMaterial = new THREE.MeshStandardMaterial({ color: 0x5f8f38, roughness: 1, vertexColors: true });
 const trees = [];
@@ -2076,7 +2196,10 @@ function isVegetationPositionClear(position) {
   if (structures.some((structure) => (
     structure.type === 'building'
     && !structure.destroyed
-    && structure.object.position.distanceTo(position) < 10
+    && structure.object.position.distanceTo(position) < Math.max(
+      10,
+      (structure.object.userData.collisionHalfWidth || 5) + (structure.object.userData.collisionHalfDepth || 5)
+    )
   ))) return false;
   return !tornadoes.some((tornado) => position.distanceTo(tornado.group.position) <= tornado.dangerRadius);
 }
@@ -2107,26 +2230,100 @@ function addTree() {
   tree.rotation.y = Math.random() * Math.PI * 2;
   tree.userData.trunkRadius = 0.34 * trunkScale * scale;
 
-  const trunk = new THREE.Mesh(treeTrunkGeometry, treeTrunkMaterials[materialIndex]);
-  trunk.position.y = 1.75;
-  trunk.scale.set(trunkScale, 1 + (scale - 1) * 0.3, trunkScale);
-  trunk.castShadow = true;
-  trunk.receiveShadow = true;
-  tree.add(trunk);
+  function addTrunk(height = 3.5, radiusScale = 1) {
+    const trunk = new THREE.Mesh(treeTrunkGeometry, treeTrunkMaterials[materialIndex]);
+    trunk.position.y = height / 2;
+    trunk.scale.set(trunkScale * radiusScale, height / 3.5, trunkScale * radiusScale);
+    trunk.castShadow = true;
+    trunk.receiveShadow = true;
+    tree.add(trunk);
+    return trunk;
+  }
 
-  const crown = new THREE.Mesh(treeCrownGeometry, treeCrownMaterials[materialIndex]);
-  crown.position.y = 4.7;
-  crown.scale.set(canopyScale, THREE.MathUtils.randFloat(0.9, 1.2), canopyScale);
-  crown.rotation.y = THREE.MathUtils.randFloatSpread(0.3);
-  crown.castShadow = true;
-  tree.add(crown);
+  function addPine() {
+    addTrunk(3.5);
 
-  const upperCrown = new THREE.Mesh(treeUpperCrownGeometry, treeCrownMaterials[materialIndex]);
-  upperCrown.position.y = 6.25;
-  upperCrown.scale.set(canopyScale * 0.9, THREE.MathUtils.randFloat(0.85, 1.15), canopyScale * 0.9);
-  upperCrown.rotation.y = Math.PI / 12;
-  upperCrown.castShadow = true;
-  tree.add(upperCrown);
+    const crown = new THREE.Mesh(treeCrownGeometry, treeCrownMaterials[materialIndex]);
+    crown.position.y = 4.7;
+    crown.scale.set(canopyScale, THREE.MathUtils.randFloat(0.9, 1.2), canopyScale);
+    crown.rotation.y = THREE.MathUtils.randFloatSpread(0.3);
+    crown.castShadow = true;
+    tree.add(crown);
+
+    const upperCrown = new THREE.Mesh(treeUpperCrownGeometry, treeCrownMaterials[materialIndex]);
+    upperCrown.position.y = 6.25;
+    upperCrown.scale.set(canopyScale * 0.9, THREE.MathUtils.randFloat(0.85, 1.15), canopyScale * 0.9);
+    upperCrown.rotation.y = Math.PI / 12;
+    upperCrown.castShadow = true;
+    tree.add(upperCrown);
+  }
+
+  function addRoundTree() {
+    addTrunk(3.2, 1.08);
+    const crownMaterial = Math.random() < 0.3
+      ? treeAutumnMaterials[materialIndex]
+      : treeCrownMaterials[materialIndex];
+
+    for (let i = 0; i < 4; i++) {
+      const crown = new THREE.Mesh(roundTreeCrownGeometry, crownMaterial);
+      const angle = i / 4 * Math.PI * 2 + THREE.MathUtils.randFloatSpread(0.35);
+      crown.position.set(
+        Math.cos(angle) * THREE.MathUtils.randFloat(0.35, 0.85),
+        THREE.MathUtils.randFloat(4.15, 4.9),
+        Math.sin(angle) * THREE.MathUtils.randFloat(0.35, 0.85)
+      );
+      crown.scale.set(
+        canopyScale * THREE.MathUtils.randFloat(0.78, 1.05),
+        canopyScale * THREE.MathUtils.randFloat(0.62, 0.9),
+        canopyScale * THREE.MathUtils.randFloat(0.78, 1.05)
+      );
+      crown.castShadow = true;
+      tree.add(crown);
+    }
+  }
+
+  function addPoplar() {
+    addTrunk(4.8, 0.72);
+    for (let i = 0; i < 5; i++) {
+      const crown = new THREE.Mesh(poplarCrownGeometry, treeCrownMaterials[materialIndex]);
+      crown.position.y = 3.9 + i * 0.72;
+      crown.scale.set(
+        canopyScale * THREE.MathUtils.randFloat(0.72, 0.95),
+        canopyScale * THREE.MathUtils.randFloat(1.15, 1.55),
+        canopyScale * THREE.MathUtils.randFloat(0.72, 0.95)
+      );
+      crown.rotation.y = i * 0.7;
+      crown.castShadow = true;
+      tree.add(crown);
+    }
+  }
+
+  function addDeadTree() {
+    const trunk = addTrunk(5.2, 0.86);
+    trunk.material = deadTreeMaterial;
+    for (let i = 0; i < 5; i++) {
+      const branch = new THREE.Mesh(deadBranchGeometry, deadTreeMaterial);
+      branch.position.y = THREE.MathUtils.randFloat(2.6, 4.9);
+      branch.rotation.set(
+        THREE.MathUtils.randFloat(-0.45, 0.45),
+        i / 5 * Math.PI * 2,
+        THREE.MathUtils.randFloat(0.45, 0.85)
+      );
+      branch.castShadow = true;
+      tree.add(branch);
+    }
+  }
+
+  const treeType = Math.random();
+  if (treeType < 0.42) {
+    addPine();
+  } else if (treeType < 0.72) {
+    addRoundTree();
+  } else if (treeType < 0.92) {
+    addPoplar();
+  } else {
+    addDeadTree();
+  }
 
   vegetationGroup.add(tree);
   trees.push(tree);
@@ -3152,83 +3349,467 @@ const fullMap = document.getElementById('fullMap');
 const fullMapCanvas = document.getElementById('fullMapCanvas');
 const fullMapClose = document.getElementById('fullMapClose');
 const fullMapCtx = fullMapCanvas.getContext('2d');
+
 const MINIMAP_RANGE = 150;
+
 const MINIMAP_COLORS = {
   EF1: '#8fd6ff',
   EF2: '#ffd24d',
   EF3: '#ff9d3d',
   EF4: '#ff4d4d',
-  EF5: '#ff00ff',
+  EF5: '#ff00ff'
 };
+
+const MINIMAP_PERIMETER_STYLES = {
+  EF1: { stroke: 'rgba(255,77,77,0.45)', lineWidth: 1 },
+  EF2: { stroke: 'rgba(255,77,77,0.5)', lineWidth: 1 },
+  EF3: { stroke: 'rgba(255,77,77,0.6)', lineWidth: 1.25 },
+  EF4: { stroke: 'rgba(255,77,77,0.85)', lineWidth: 2 },
+  EF5: { stroke: 'rgba(255,77,77,0.9)', lineWidth: 2.5 }
+};
+
+function getMinimapPerimeterStyle(tornado, scale = 1) {
+  const baseStyle = MINIMAP_PERIMETER_STYLES[tornado.class.name] || {
+    stroke: 'rgba(255,255,255,0.6)',
+    lineWidth: 1
+  };
+
+  return {
+    stroke: baseStyle.stroke,
+    lineWidth: Math.max(baseStyle.lineWidth, scale * baseStyle.lineWidth)
+  };
+}
+
+function minimapWorldToScreen(x, z, centerX, centerY, scale, headingSin, headingCos) {
+  const dx = x - vehicle.position.x;
+  const dz = z - vehicle.position.z;
+
+  const localRight = dx * headingCos - dz * headingSin;
+  const localForward = dx * headingSin + dz * headingCos;
+
+  return {
+    x: -localRight * scale,
+    y: -localForward * scale,
+    distance: Math.hypot(dx, dz)
+  };
+}
+
+function drawMinimapRoads(scale) {
+  const roadHalfWidth = ROAD_LAYOUT.halfWidth;
+
+  minimapCtx.save();
+
+  for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
+    const offset = i * ROAD_LAYOUT.spacing;
+
+    const x = offset * scale;
+    const z = offset * scale;
+    const halfLength = ROAD_LAYOUT.length * 0.5 * scale;
+    const width = roadHalfWidth * 2 * scale;
+
+    minimapCtx.fillStyle = '#34383b';
+
+    minimapCtx.fillRect(
+      -halfLength,
+      -width / 2 + z,
+      ROAD_LAYOUT.length * scale,
+      width
+    );
+
+    minimapCtx.fillRect(
+      -width / 2 + x,
+      -halfLength,
+      width,
+      ROAD_LAYOUT.length * scale
+    );
+
+    minimapCtx.strokeStyle = '#7f8588';
+    minimapCtx.lineWidth = Math.max(1, scale * 0.45);
+
+    minimapCtx.strokeRect(
+      -halfLength,
+      -width / 2 + z,
+      ROAD_LAYOUT.length * scale,
+      width
+    );
+
+    minimapCtx.strokeRect(
+      -width / 2 + x,
+      -halfLength,
+      width,
+      ROAD_LAYOUT.length * scale
+    );
+
+    minimapCtx.strokeStyle = '#d7c979';
+    minimapCtx.lineWidth = Math.max(0.7, scale * 0.3);
+    minimapCtx.setLineDash([5 * scale, 13 * scale]);
+
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(-halfLength, z);
+    minimapCtx.lineTo(halfLength, z);
+    minimapCtx.stroke();
+
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(x, -halfLength);
+    minimapCtx.lineTo(x, halfLength);
+    minimapCtx.stroke();
+
+    minimapCtx.setLineDash([]);
+  }
+
+  minimapCtx.restore();
+}
+
+function drawMinimapBuildings(scale, centerX, centerY, headingSin, headingCos) {
+  structures.forEach((structure) => {
+    if (structure.type !== 'building' || structure.destroyed || !structure.object) return;
+
+    const pos = structure.object.position;
+    const point = minimapWorldToScreen(
+      pos.x,
+      pos.z,
+      centerX,
+      centerY,
+      scale,
+      headingSin,
+      headingCos
+    );
+
+    if (point.distance > MINIMAP_RANGE + 20) return;
+
+    const dims = structure.object.userData.dimensions;
+
+    let size = 4;
+
+    if (dims) {
+      size = THREE.MathUtils.clamp(
+        Math.max(dims.width || 8, dims.depth || 8) * scale * 0.65,
+        3,
+        8
+      );
+    }
+
+    minimapCtx.save();
+    minimapCtx.translate(point.x, point.y);
+    minimapCtx.rotate(-vehicle.heading + (structure.object.rotation?.y || 0));
+
+    minimapCtx.fillStyle = '#c7b08a';
+    minimapCtx.strokeStyle = '#6d6252';
+    minimapCtx.lineWidth = 1;
+
+    if (dims) {
+      const w = THREE.MathUtils.clamp((dims.width || 8) * scale, 4, 12);
+      const h = THREE.MathUtils.clamp((dims.depth || 8) * scale, 4, 12);
+
+      minimapCtx.fillRect(-w / 2, -h / 2, w, h);
+      minimapCtx.strokeRect(-w / 2, -h / 2, w, h);
+    } else {
+      minimapCtx.fillRect(-size / 2, -size / 2, size, size);
+      minimapCtx.strokeRect(-size / 2, -size / 2, size, size);
+    }
+
+    minimapCtx.restore();
+  });
+}
+
+function drawMinimapTrees(scale, centerX, centerY, headingSin, headingCos) {
+  for (let i = 0; i < trees.length; i++) {
+    const tree = trees[i];
+
+    if (!tree || !tree.position || tree.userData?.flight) continue;
+
+    const point = minimapWorldToScreen(
+      tree.position.x,
+      tree.position.z,
+      centerX,
+      centerY,
+      scale,
+      headingSin,
+      headingCos
+    );
+
+    if (point.distance > MINIMAP_RANGE) continue;
+
+    minimapCtx.beginPath();
+    minimapCtx.arc(
+      point.x,
+      point.y,
+      2.2,
+      0,
+      Math.PI * 2
+    );
+
+    minimapCtx.fillStyle = '#3f8f4d';
+    minimapCtx.fill();
+
+    minimapCtx.strokeStyle = '#1d5427';
+    minimapCtx.lineWidth = 0.6;
+    minimapCtx.stroke();
+  }
+}
+
+function drawMinimapProbes(scale, centerX, centerY, headingSin, headingCos) {
+  probeMarkers.forEach((probe) => {
+    if (!probe.mesh) return;
+
+    const pos = probe.mesh.position;
+
+    const point = minimapWorldToScreen(
+      pos.x,
+      pos.z,
+      centerX,
+      centerY,
+      scale,
+      headingSin,
+      headingCos
+    );
+
+    if (point.distance > MINIMAP_RANGE) return;
+
+    minimapCtx.beginPath();
+    minimapCtx.arc(point.x, point.y, 2.5, 0, Math.PI * 2);
+    minimapCtx.fillStyle = '#ffffff';
+    minimapCtx.fill();
+
+    minimapCtx.strokeStyle = '#63d8ff';
+    minimapCtx.lineWidth = 1;
+    minimapCtx.stroke();
+  });
+}
+
+function drawMinimapTornadoes(scale, centerX, centerY, headingSin, headingCos) {
+  tornadoes.forEach((tornado) => {
+    const point = minimapWorldToScreen(
+      tornado.group.position.x,
+      tornado.group.position.z,
+      centerX,
+      centerY,
+      scale,
+      headingSin,
+      headingCos
+    );
+
+    if (point.distance > MINIMAP_RANGE + tornado.dangerRadius) return;
+
+    const color = MINIMAP_COLORS[tornado.class.name] || '#ffffff';
+
+    minimapCtx.beginPath();
+    minimapCtx.arc(
+      point.x,
+      point.y,
+      tornado.dangerRadius * scale,
+      0,
+      Math.PI * 2
+    );
+
+    const perimeterStyle = getMinimapPerimeterStyle(tornado);
+    minimapCtx.strokeStyle = perimeterStyle.stroke;
+    minimapCtx.lineWidth = perimeterStyle.lineWidth;
+    minimapCtx.stroke();
+
+    if (point.distance <= MINIMAP_RANGE) {
+      minimapCtx.beginPath();
+      minimapCtx.arc(
+        point.x,
+        point.y,
+        3 + tornado.class.size * 1.2,
+        0,
+        Math.PI * 2
+      );
+      minimapCtx.fillStyle = color;
+      minimapCtx.fill();
+    }
+  });
+}
 
 function updateMinimap() {
   const width = minimapCanvas.width;
   const height = minimapCanvas.height;
+  const mapSize = Math.min(width, height);
+  const scale = mapSize / (MINIMAP_RANGE * 2);
   const centerX = width / 2;
   const centerY = height / 2;
-  const scale = (width / 2) / MINIMAP_RANGE;
 
   minimapCtx.clearRect(0, 0, width, height);
+
   minimapCtx.save();
   minimapCtx.beginPath();
-  minimapCtx.arc(centerX, centerY, width / 2, 0, Math.PI * 2);
+  minimapCtx.arc(centerX, centerY, mapSize / 2, 0, Math.PI * 2);
   minimapCtx.clip();
-  minimapCtx.translate(centerX, centerY);
+
+  minimapCtx.fillStyle = '#182b25';
+  minimapCtx.fillRect(0, 0, width, height);
+
   const headingSin = Math.sin(vehicle.heading);
   const headingCos = Math.cos(vehicle.heading);
+
+  const worldToLocal = (x, z) => {
+    const dx = x - vehicle.position.x;
+    const dz = z - vehicle.position.z;
+
+    const localRight = dx * headingCos - dz * headingSin;
+    const localForward = dx * headingSin + dz * headingCos;
+
+    return {
+      x: centerX - localRight * scale,
+      y: centerY - localForward * scale
+    };
+  };
+
+  structures.forEach((structure) => {
+    if (structure.type !== 'building' || structure.destroyed) return;
+
+    const pos = structure.object.position;
+    const dx = pos.x - vehicle.position.x;
+    const dz = pos.z - vehicle.position.z;
+
+    if (Math.hypot(dx, dz) > MINIMAP_RANGE + 20) return;
+
+    const p = worldToLocal(pos.x, pos.z);
+    const dims = structure.object.userData?.dimensions;
+
+    const w = Math.max(3, Math.min(10, (dims?.width || 8) * scale));
+    const h = Math.max(3, Math.min(10, (dims?.depth || 8) * scale));
+
+    minimapCtx.save();
+    minimapCtx.translate(p.x, p.y);
+    minimapCtx.rotate(-vehicle.heading + (structure.object.rotation?.y || 0));
+
+    minimapCtx.fillStyle = '#77736b';
+    minimapCtx.fillRect(-w / 2, -h / 2, w, h);
+
+    minimapCtx.restore();
+  });
+
+  trees.forEach((tree) => {
+    if (!tree || tree.userData?.flight) return;
+
+    const dx = tree.position.x - vehicle.position.x;
+    const dz = tree.position.z - vehicle.position.z;
+
+    if (Math.hypot(dx, dz) > MINIMAP_RANGE) return;
+
+    const p = worldToLocal(tree.position.x, tree.position.z);
+
+    minimapCtx.beginPath();
+    minimapCtx.arc(p.x, p.y, 1.5, 0, Math.PI * 2);
+    minimapCtx.fillStyle = '#3d8c55';
+    minimapCtx.fill();
+  });
+
+  for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
+    const offset = i * ROAD_LAYOUT.spacing;
+
+    const horizontalStart = worldToLocal(
+      -ROAD_LAYOUT.length / 2,
+      offset
+    );
+
+    const horizontalEnd = worldToLocal(
+      ROAD_LAYOUT.length / 2,
+      offset
+    );
+
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(horizontalStart.x, horizontalStart.y);
+    minimapCtx.lineTo(horizontalEnd.x, horizontalEnd.y);
+    minimapCtx.strokeStyle = '#3c4145';
+    minimapCtx.lineWidth = Math.max(3, ROAD_LAYOUT.halfWidth * 2 * scale);
+    minimapCtx.stroke();
+
+    const verticalStart = worldToLocal(
+      offset,
+      -ROAD_LAYOUT.length / 2
+    );
+
+    const verticalEnd = worldToLocal(
+      offset,
+      ROAD_LAYOUT.length / 2
+    );
+
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(verticalStart.x, verticalStart.y);
+    minimapCtx.lineTo(verticalEnd.x, verticalEnd.y);
+    minimapCtx.strokeStyle = '#3c4145';
+    minimapCtx.lineWidth = Math.max(3, ROAD_LAYOUT.halfWidth * 2 * scale);
+    minimapCtx.stroke();
+  }
 
   tornadoes.forEach((tornado) => {
     const dx = tornado.group.position.x - vehicle.position.x;
     const dz = tornado.group.position.z - vehicle.position.z;
     const distance = Math.hypot(dx, dz);
-    if (distance > MINIMAP_RANGE) return;
 
-    const localRight = dx * headingCos - dz * headingSin;
-    const localForward = dx * headingSin + dz * headingCos;
-    const x = -localRight * scale;
-    const y = -localForward * scale;
+    if (distance > MINIMAP_RANGE + tornado.dangerRadius) return;
+
+    const p = worldToLocal(
+      tornado.group.position.x,
+      tornado.group.position.z
+    );
+
     const color = MINIMAP_COLORS[tornado.class.name] || '#ffffff';
 
     minimapCtx.beginPath();
-    minimapCtx.arc(x, y, 3 + tornado.class.size * 1.2, 0, Math.PI * 2);
-    minimapCtx.fillStyle = color;
-    minimapCtx.fill();
+    minimapCtx.arc(
+      p.x,
+      p.y,
+      tornado.dangerRadius * scale,
+      0,
+      Math.PI * 2
+    );
 
-    minimapCtx.beginPath();
-    minimapCtx.arc(x, y, tornado.dangerRadius * scale, 0, Math.PI * 2);
-    minimapCtx.strokeStyle = 'rgba(255, 77, 77, 0.4)';
-    minimapCtx.lineWidth = 1;
+    const perimeterStyle = getMinimapPerimeterStyle(tornado);
+    minimapCtx.strokeStyle = perimeterStyle.stroke;
+    minimapCtx.lineWidth = perimeterStyle.lineWidth;
     minimapCtx.stroke();
+
+    if (distance <= MINIMAP_RANGE) {
+      minimapCtx.beginPath();
+      minimapCtx.arc(
+        p.x,
+        p.y,
+        3 + tornado.class.size * 1.2,
+        0,
+        Math.PI * 2
+      );
+
+      minimapCtx.fillStyle = color;
+      minimapCtx.fill();
+    }
   });
 
-  minimapCtx.restore();
   minimapCtx.save();
-  minimapCtx.translate(centerX, centerY);
-  minimapCtx.beginPath();
-  minimapCtx.moveTo(0, -6);
-  minimapCtx.lineTo(4, 5);
-  minimapCtx.lineTo(-4, 5);
-  minimapCtx.closePath();
-  minimapCtx.fillStyle = '#4dff88';
-  minimapCtx.fill();
-  minimapCtx.restore();
+minimapCtx.translate(centerX, centerY);
+
+minimapCtx.beginPath();
+minimapCtx.moveTo(0, -8);
+minimapCtx.lineTo(5, 6);
+minimapCtx.lineTo(0, 3);
+minimapCtx.lineTo(-5, 6);
+minimapCtx.closePath();
+
+minimapCtx.fillStyle = '#4dff88';
+minimapCtx.fill();
+
+minimapCtx.restore();
 }
+
 
 function drawFullMap() {
   const width = fullMapCanvas.width;
   const height = fullMapCanvas.height;
   const centerX = width / 2;
   const centerY = height / 2;
-  const scale = width / groundSize;
+  const scale = Math.min(width, height) / groundSize;
+  const worldToFullMap = (x, z) => ({
+    x: centerX - x * scale,
+    y: centerY - z * scale
+  });
 
   fullMapCtx.clearRect(0, 0, width, height);
 
   fullMapCtx.fillStyle = '#182b25';
   fullMapCtx.fillRect(0, 0, width, height);
-
-  fullMapCtx.strokeStyle = 'rgba(127, 208, 255, 0.45)';
-  fullMapCtx.lineWidth = 2;
-  fullMapCtx.strokeRect(0, 0, width, height);
 
   // Grid
   for (let world = -TORNADO_BOUNDARY;world <= TORNADO_BOUNDARY;world += 100) {
@@ -3249,15 +3830,131 @@ function drawFullMap() {
     fullMapCtx.stroke();
   }
 
+  structures.forEach((structure) => {
+    if (structure.type !== 'building' || structure.destroyed || !structure.object) return;
+
+    const pos = structure.object.position;
+    const point = worldToFullMap(pos.x, pos.z);
+    const dims = structure.object.userData?.dimensions;
+    const buildingWidth = Math.max(3, (dims?.width || 8) * scale);
+    const buildingDepth = Math.max(3, (dims?.depth || 8) * scale);
+
+    fullMapCtx.save();
+    fullMapCtx.translate(point.x, point.y);
+    fullMapCtx.rotate(-(structure.object.rotation?.y || 0));
+
+    fullMapCtx.fillStyle = '#77736b';
+    fullMapCtx.strokeStyle = '#4f4a43';
+    fullMapCtx.lineWidth = 1;
+    fullMapCtx.fillRect(
+      -buildingWidth / 2,
+      -buildingDepth / 2,
+      buildingWidth,
+      buildingDepth
+    );
+    fullMapCtx.strokeRect(
+      -buildingWidth / 2,
+      -buildingDepth / 2,
+      buildingWidth,
+      buildingDepth
+    );
+
+    fullMapCtx.restore();
+  });
+
+  trees.forEach((tree) => {
+    if (!tree || tree.userData?.flight) return;
+
+    const point = worldToFullMap(tree.position.x, tree.position.z);
+
+    fullMapCtx.beginPath();
+    fullMapCtx.arc(point.x, point.y, 2, 0, Math.PI * 2);
+    fullMapCtx.fillStyle = '#3d8c55';
+    fullMapCtx.fill();
+
+    fullMapCtx.strokeStyle = '#1d5427';
+    fullMapCtx.lineWidth = 0.6;
+    fullMapCtx.stroke();
+  });
+
+  for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
+    const offset = i * ROAD_LAYOUT.spacing;
+    const roadStart = -ROAD_LAYOUT.length / 2;
+    const roadEnd = ROAD_LAYOUT.length / 2;
+    const roadWidth = Math.max(4, ROAD_LAYOUT.halfWidth * 2 * scale);
+    const horizontalStart = worldToFullMap(roadStart, offset);
+    const horizontalEnd = worldToFullMap(roadEnd, offset);
+    const verticalStart = worldToFullMap(offset, roadStart);
+    const verticalEnd = worldToFullMap(offset, roadEnd);
+
+    fullMapCtx.strokeStyle = '#3c4145';
+    fullMapCtx.lineWidth = roadWidth;
+    fullMapCtx.lineCap = 'butt';
+
+    fullMapCtx.beginPath();
+    fullMapCtx.moveTo(horizontalStart.x, horizontalStart.y);
+    fullMapCtx.lineTo(horizontalEnd.x, horizontalEnd.y);
+    fullMapCtx.stroke();
+
+    fullMapCtx.beginPath();
+    fullMapCtx.moveTo(verticalStart.x, verticalStart.y);
+    fullMapCtx.lineTo(verticalEnd.x, verticalEnd.y);
+    fullMapCtx.stroke();
+
+    fullMapCtx.strokeStyle = '#7f8588';
+    fullMapCtx.lineWidth = 1;
+
+    fullMapCtx.beginPath();
+    fullMapCtx.moveTo(horizontalStart.x, horizontalStart.y - roadWidth / 2);
+    fullMapCtx.lineTo(horizontalEnd.x, horizontalEnd.y - roadWidth / 2);
+    fullMapCtx.moveTo(horizontalStart.x, horizontalStart.y + roadWidth / 2);
+    fullMapCtx.lineTo(horizontalEnd.x, horizontalEnd.y + roadWidth / 2);
+    fullMapCtx.moveTo(verticalStart.x - roadWidth / 2, verticalStart.y);
+    fullMapCtx.lineTo(verticalEnd.x - roadWidth / 2, verticalEnd.y);
+    fullMapCtx.moveTo(verticalStart.x + roadWidth / 2, verticalStart.y);
+    fullMapCtx.lineTo(verticalEnd.x + roadWidth / 2, verticalEnd.y);
+    fullMapCtx.stroke();
+
+    fullMapCtx.strokeStyle = '#d7c979';
+    fullMapCtx.lineWidth = 1;
+    fullMapCtx.setLineDash([5, 9]);
+
+    fullMapCtx.beginPath();
+    fullMapCtx.moveTo(horizontalStart.x, horizontalStart.y);
+    fullMapCtx.lineTo(horizontalEnd.x, horizontalEnd.y);
+    fullMapCtx.moveTo(verticalStart.x, verticalStart.y);
+    fullMapCtx.lineTo(verticalEnd.x, verticalEnd.y);
+    fullMapCtx.stroke();
+    fullMapCtx.setLineDash([]);
+  }
+
+  probeMarkers.forEach((probe) => {
+    if (!probe.mesh) return;
+
+    const point = worldToFullMap(probe.mesh.position.x, probe.mesh.position.z);
+
+    fullMapCtx.beginPath();
+    fullMapCtx.arc(point.x, point.y, 3, 0, Math.PI * 2);
+    fullMapCtx.fillStyle = '#ffffff';
+    fullMapCtx.fill();
+
+    fullMapCtx.strokeStyle = '#63d8ff';
+    fullMapCtx.lineWidth = 1.25;
+    fullMapCtx.stroke();
+  });
+
   tornadoes.forEach((tornado) => {
-    const x = centerX - tornado.group.position.x * scale;
-    const y = centerY - tornado.group.position.z * scale;
+    const { x, y } = worldToFullMap(
+      tornado.group.position.x,
+      tornado.group.position.z
+    );
     const color =MINIMAP_COLORS[tornado.class.name] || '#ffffff';
 
     fullMapCtx.beginPath();
     fullMapCtx.arc(x,y,tornado.dangerRadius * scale,0,Math.PI * 2);
-    fullMapCtx.strokeStyle = 'rgba(255, 77, 77, 0.45)';
-    fullMapCtx.lineWidth = 2;
+    const perimeterStyle = getMinimapPerimeterStyle(tornado, 2);
+    fullMapCtx.strokeStyle = perimeterStyle.stroke;
+    fullMapCtx.lineWidth = perimeterStyle.lineWidth;
     fullMapCtx.stroke();
 
     fullMapCtx.beginPath();
@@ -3267,13 +3964,16 @@ function drawFullMap() {
     fullMapCtx.fill();
   });
 
-  const playerX = centerX - vehicle.position.x * scale;
-  const playerY = centerY - vehicle.position.z * scale;
+  const player = worldToFullMap(vehicle.position.x, vehicle.position.z);
 
   fullMapCtx.beginPath();
-  fullMapCtx.arc(playerX,playerY,5,0,Math.PI * 2);
+  fullMapCtx.arc(player.x,player.y,5,0,Math.PI * 2);
   fullMapCtx.fillStyle = '#4dff88';
   fullMapCtx.fill();
+
+  fullMapCtx.strokeStyle = 'rgba(127, 208, 255, 0.45)';
+  fullMapCtx.lineWidth = 2;
+  fullMapCtx.strokeRect(0, 0, width, height);
 }
 function toggleFullMap() {
   const isHidden = fullMap.classList.toggle('hidden');
