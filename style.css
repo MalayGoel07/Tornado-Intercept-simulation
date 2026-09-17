@@ -371,7 +371,7 @@ canvas { display: block; touch-action: none; }
     height: 96px;
   }
 
-  #joystick, #cameraJoystick {
+  #joystick {
     position: relative;
     width: 112px;
     height: 112px;
@@ -383,7 +383,7 @@ canvas { display: block; touch-action: none; }
     touch-action: none;
   }
 
-  #joystickKnob, #cameraJoystickKnob {
+  #joystickKnob {
     position: absolute;
     width: 42px;
     height: 42px;
@@ -519,7 +519,7 @@ canvas { display: block; touch-action: none; }
     pointer-events: none;
   }
 
-  #joystick, #cameraJoystick {
+  #joystick {
     position: relative;
     width: 94px;
     height: 94px;
@@ -531,7 +531,7 @@ canvas { display: block; touch-action: none; }
     touch-action: none;
   }
 
-  #joystickKnob, #cameraJoystickKnob {
+  #joystickKnob {
     position: absolute;
     width: 36px;
     height: 36px;
