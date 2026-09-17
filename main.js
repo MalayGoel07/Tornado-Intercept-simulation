@@ -159,12 +159,16 @@ const structures = [];
 const largeDebris = [];
 const HOUSE_CAP = 60;
 const HOUSE_RESPAWN_INTERVAL = 60;
-const ROAD_LAYOUT = { count: 3, spacing: 75, length: 600, halfWidth: 3 };
+const ROAD_LAYOUT = { count: 3, spacing: 75, length: 600, halfWidth: 4.25 };
+const ROAD_SIDEWALK_WIDTH = 1.35;
+const ZEBRA_CROSSING_WIDTH = 2.6;
 let houseRespawnTimer = 0;
 const asphaltTexture = createSurfaceTexture('#383c40', ['#22262a', '#4c5052', '#5b5c58'], 48, 4);
 const roadMaterial = new THREE.MeshStandardMaterial({ color: 0xb4b4b0, map: asphaltTexture, roughness: 0.95 });
 const roadLineMaterial = new THREE.MeshStandardMaterial({ color: 0xd7c979, roughness: 0.8 });
 const roadEdgeMaterial = new THREE.MeshStandardMaterial({ color: 0x7c858d, roughness: 0.88 });
+const sidewalkMaterial = new THREE.MeshStandardMaterial({ color: 0x9a9689, roughness: 0.93 });
+const crosswalkMaterial = new THREE.MeshStandardMaterial({ color: 0xe8e5d8, roughness: 0.82 });
 const drivewayMaterial = new THREE.MeshStandardMaterial({ color: 0x636566, roughness: 0.82, metalness: 0.03 });
 const lampPoleMaterial = new THREE.MeshStandardMaterial({ color: 0x27303a, metalness: 0.72, roughness: 0.38 });
 const lampGlowMaterial = new THREE.MeshStandardMaterial({ color: 0xffe5a8, emissive: 0xffb347, emissiveIntensity: 2.4, roughness: 0.25 });
@@ -189,10 +193,6 @@ const houseWoodMaterial = new THREE.MeshStandardMaterial({color: 0x59402e,roughn
 const houseGlassMaterial = new THREE.MeshStandardMaterial({color: 0x9dc8e8,emissive: 0x163044,emissiveIntensity: 0.3,roughness: 0.2,metalness: 0.08});
 const houseGarageMaterial = new THREE.MeshStandardMaterial({color: 0x303437,roughness: 0.75});
 const houseMetalMaterial = new THREE.MeshStandardMaterial({color: 0x73777a,roughness: 0.62,metalness: 0.45});
-const parkWallMaterial = new THREE.MeshStandardMaterial({color: 0x8c8f72,roughness: 0.88});
-const parkRoofMaterial = new THREE.MeshStandardMaterial({color: 0x2f6042,roughness: 0.86});
-const parkSignMaterial = new THREE.MeshStandardMaterial({color: 0x294331,roughness: 0.72});
-const parkPathMaterial = new THREE.MeshStandardMaterial({color: 0x928a74,roughness: 0.95});
 
 function addStreetLamp(road, position, side, isHorizontal) {
   const lamp = new THREE.Group();
@@ -234,6 +234,25 @@ function addRoad(position, size) {
 
   const isHorizontal = size.x > size.z;
   const roadLength = isHorizontal ? size.x : size.z;
+  const roadWidth = isHorizontal ? size.z : size.x;
+  for (const side of [-1, 1]) {
+    const sidewalk = new THREE.Mesh(
+      new THREE.BoxGeometry(
+        isHorizontal ? roadLength : ROAD_SIDEWALK_WIDTH,
+        0.075,
+        isHorizontal ? ROAD_SIDEWALK_WIDTH : roadLength
+      ),
+      sidewalkMaterial
+    );
+    sidewalk.position.set(
+      isHorizontal ? 0 : side * (roadWidth / 2 + ROAD_SIDEWALK_WIDTH / 2),
+      0.055,
+      isHorizontal ? side * (roadWidth / 2 + ROAD_SIDEWALK_WIDTH / 2) : 0
+    );
+    sidewalk.receiveShadow = true;
+    road.add(sidewalk);
+  }
+
   const dashLength = 5;
   const dashSpacing = 13;
   for (let offset = -roadLength / 2 + dashLength; offset < roadLength / 2; offset += dashSpacing) {
@@ -277,24 +296,75 @@ function addRoad(position, size) {
 }
 
 function generateRoads(count, spacing, roadLength) {
+  const roadWidth = ROAD_LAYOUT.halfWidth * 2;
   for (let i = -count; i <= count; i++) {
     addRoad(
       new THREE.Vector3(0, 0, i * spacing),
-      new THREE.Vector3(roadLength, 1, 6)
+      new THREE.Vector3(roadLength, 1, roadWidth)
     );
     addRoad(
       new THREE.Vector3(i * spacing, 0, 0),
-      new THREE.Vector3(6, 1, roadLength)
+      new THREE.Vector3(roadWidth, 1, roadLength)
     );
   }
 }
 
 generateRoads(ROAD_LAYOUT.count, ROAD_LAYOUT.spacing, ROAD_LAYOUT.length);
 
+function addIntersectionCrosswalks() {
+  const roadWidth = ROAD_LAYOUT.halfWidth * 2;
+  const intersectionSize = roadWidth + ROAD_SIDEWALK_WIDTH * 2;
+  const crossingLength = roadWidth + 0.9;
+  const stripeWidth = 0.42;
+  const stripeGap = 0.55;
+  const approachOffset = intersectionSize / 2 + ZEBRA_CROSSING_WIDTH / 2;
+
+  for (let xIndex = -ROAD_LAYOUT.count; xIndex <= ROAD_LAYOUT.count; xIndex++) {
+    for (let zIndex = -ROAD_LAYOUT.count; zIndex <= ROAD_LAYOUT.count; zIndex++) {
+      const x = xIndex * ROAD_LAYOUT.spacing;
+      const z = zIndex * ROAD_LAYOUT.spacing;
+      const patch = new THREE.Mesh(
+        new THREE.BoxGeometry(intersectionSize, 0.09, intersectionSize),
+        roadMaterial
+      );
+      patch.position.set(x, 0.125, z);
+      patch.receiveShadow = true;
+      scene.add(patch);
+
+      for (const direction of [
+        { x: 0, z: -approachOffset, horizontal: true },
+        { x: 0, z: approachOffset, horizontal: true },
+        { x: -approachOffset, z: 0, horizontal: false },
+        { x: approachOffset, z: 0, horizontal: false }
+      ]) {
+        for (let offset = -crossingLength / 2; offset <= crossingLength / 2; offset += stripeWidth + stripeGap) {
+          const stripe = new THREE.Mesh(
+            new THREE.BoxGeometry(
+              direction.horizontal ? stripeWidth : ZEBRA_CROSSING_WIDTH,
+              0.035,
+              direction.horizontal ? ZEBRA_CROSSING_WIDTH : stripeWidth
+            ),
+            crosswalkMaterial
+          );
+          stripe.position.set(
+            x + direction.x + (direction.horizontal ? offset : 0),
+            0.18,
+            z + direction.z + (direction.horizontal ? 0 : offset)
+          );
+          stripe.receiveShadow = true;
+          scene.add(stripe);
+        }
+      }
+    }
+  }
+}
+
+addIntersectionCrosswalks();
+
 // Logical road geometry keeps procedural content out of asphalt and shoulders.
 function isPointOnRoad(x, z, safetyMargin = 0) {
   const halfLength = ROAD_LAYOUT.length / 2 + safetyMargin;
-  const halfWidth = ROAD_LAYOUT.halfWidth + safetyMargin;
+  const halfWidth = ROAD_LAYOUT.halfWidth + ROAD_SIDEWALK_WIDTH + safetyMargin;
   for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
     const offset = i * ROAD_LAYOUT.spacing;
     if (Math.abs(z - offset) <= halfWidth && Math.abs(x) <= halfLength) return true;
@@ -348,14 +418,14 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
   const roofPanelGeometry = new THREE.BoxGeometry(width * 0.59,0.22,depth + 0.7);
   const roofLeft = new THREE.Mesh(roofPanelGeometry,houseRoofMaterial);
   roofLeft.position.set(-width * 0.245,height + roofHeight * 0.5,0);
-  roofLeft.rotation.z = -roofAngle;
+  roofLeft.rotation.z = roofAngle;
   roofLeft.castShadow = true;
   roofLeft.receiveShadow = true;
   building.add(roofLeft);
 
   const roofRight = new THREE.Mesh(roofPanelGeometry,houseRoofMaterial);
   roofRight.position.set(width * 0.245,height + roofHeight * 0.5,0);
-  roofRight.rotation.z = roofAngle;
+  roofRight.rotation.z = -roofAngle;
   roofRight.castShadow = true;
   roofRight.receiveShadow = true;
   building.add(roofRight);
@@ -487,102 +557,6 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
   structures.push({object: building,type: 'building',destroyed: false});
 }
 
-function addParkBuilding(position, width, depth, rotation = 0, drivewayLength = 0) {
-  const height = THREE.MathUtils.randFloat(4.2, 5.8);
-  const building = new THREE.Group();
-  building.position.copy(position);
-  building.rotation.y = rotation;
-  const canopyWidth = width + 1.4;
-  const canopyDepth = depth + 1.8;
-
-  const swapsAxes = Math.abs(Math.sin(rotation)) > 0.5;
-  building.userData.collisionHalfWidth = (swapsAxes ? canopyDepth : canopyWidth) / 2;
-  building.userData.collisionHalfDepth = (swapsAxes ? canopyWidth : canopyDepth) / 2;
-  building.userData.dimensions = { width: canopyWidth, depth: canopyDepth, height, materialIndex: 2 };
-
-  if (drivewayLength > 0) {
-    const path = new THREE.Mesh(
-      new THREE.BoxGeometry(3.8, 0.045, drivewayLength),
-      parkPathMaterial
-    );
-    path.position.set(0, 0.025, depth / 2 + drivewayLength / 2);
-    path.receiveShadow = true;
-    building.add(path);
-  }
-
-  const base = new THREE.Mesh(
-    new THREE.BoxGeometry(width, 0.28, depth),
-    parkPathMaterial
-  );
-  base.position.y = 0.14;
-  base.receiveShadow = true;
-  building.add(base);
-
-  const officeWidth = width * 0.52;
-  const officeDepth = depth * 0.72;
-  const office = new THREE.Mesh(
-    new THREE.BoxGeometry(officeWidth, height, officeDepth),
-    parkWallMaterial
-  );
-  office.position.set(-width * 0.16, height / 2 + 0.28, -depth * 0.05);
-  office.castShadow = true;
-  office.receiveShadow = true;
-  building.add(office);
-
-  const canopy = new THREE.Mesh(
-    new THREE.BoxGeometry(canopyWidth, 0.38, canopyDepth),
-    parkRoofMaterial
-  );
-  canopy.position.y = height + 0.65;
-  canopy.castShadow = true;
-  canopy.receiveShadow = true;
-  building.add(canopy);
-
-  for (const x of [-width * 0.42, width * 0.42]) {
-    for (const z of [-depth * 0.32, depth * 0.36]) {
-      const post = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.16, 0.18, height + 0.35, 10),
-        houseWoodMaterial
-      );
-      post.position.set(x, (height + 0.35) / 2 + 0.28, z);
-      post.castShadow = true;
-      building.add(post);
-    }
-  }
-
-  const sign = new THREE.Mesh(new THREE.BoxGeometry(width * 0.34, 1.05, 0.16), parkSignMaterial);
-  sign.position.set(width * 0.2, 2.2, depth / 2 + 0.09);
-  sign.castShadow = true;
-  building.add(sign);
-
-  const door = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.25, 0.12), doorMaterial);
-  door.position.set(-width * 0.16, 1.42, depth / 2 + 0.07);
-  building.add(door);
-
-  for (const x of [-width * 0.34, width * 0.02]) {
-    const window = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.05, 0.1), houseGlassMaterial);
-    window.position.set(x, 2.65, depth / 2 + 0.08);
-    building.add(window);
-  }
-
-  for (const x of [width * 0.24, width * 0.36]) {
-    const bench = new THREE.Group();
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 0.55), houseWoodMaterial);
-    seat.position.y = 0.65;
-    bench.add(seat);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 0.7), houseWoodMaterial);
-    back.position.set(0, 1.02, -0.28);
-    back.rotation.x = -0.25;
-    bench.add(back);
-    bench.position.set(x, 0.12, -depth * 0.12);
-    bench.rotation.y = Math.PI / 2;
-    building.add(bench);
-  }
-
-  scene.add(building);
-  structures.push({object: building,type: 'building',destroyed: false});
-}
-
 function randomHousePlacement(width, depth) {
   const roadHalfWidth = ROAD_LAYOUT.halfWidth;
   const roadHalfLength = ROAD_LAYOUT.length / 2;
@@ -595,7 +569,7 @@ function randomHousePlacement(width, depth) {
 
     const side = Math.random() < 0.5 ? -1 : 1;
     const drivewayLength = THREE.MathUtils.randFloat(5, 12);
-    const centerOffset = roadHalfWidth + drivewayLength + depth / 2;
+    const centerOffset = roadHalfWidth + ROAD_SIDEWALK_WIDTH + drivewayLength + depth / 2;
     const position = isHorizontal
       ? new THREE.Vector3(alongRoad, 0, roadOffset + side * centerOffset)
       : new THREE.Vector3(roadOffset + side * centerOffset, 0, alongRoad);
@@ -619,21 +593,10 @@ function randomHousePlacement(width, depth) {
 }
 
 function addRandomHouse() {
-  const isParkBuilding = Math.random() < 0.14;
-  const width = isParkBuilding ? THREE.MathUtils.randFloat(15, 20) : THREE.MathUtils.randFloat(13, 22);
-  const depth = isParkBuilding ? THREE.MathUtils.randFloat(10, 14) : THREE.MathUtils.randFloat(12, 20);
+  const width = THREE.MathUtils.randFloat(13, 22);
+  const depth = THREE.MathUtils.randFloat(12, 20);
   const placement = randomHousePlacement(width, depth);
   if (!placement) return false;
-  if (isParkBuilding) {
-    addParkBuilding(
-      placement.position,
-      width,
-      depth,
-      placement.rotation,
-      placement.drivewayLength
-    );
-    return true;
-  }
   addBuilding(
     placement.position,
     width,
@@ -3396,6 +3359,9 @@ function minimapWorldToScreen(x, z, centerX, centerY, scale, headingSin, heading
 
 function drawMinimapRoads(scale) {
   const roadHalfWidth = ROAD_LAYOUT.halfWidth;
+  const sidewalkWidth = ROAD_SIDEWALK_WIDTH * scale;
+  const intersectionSize = (ROAD_LAYOUT.halfWidth * 2 + ROAD_SIDEWALK_WIDTH * 2) * scale;
+  const crossingWidth = ZEBRA_CROSSING_WIDTH * scale;
 
   minimapCtx.save();
 
@@ -3406,6 +3372,36 @@ function drawMinimapRoads(scale) {
     const z = offset * scale;
     const halfLength = ROAD_LAYOUT.length * 0.5 * scale;
     const width = roadHalfWidth * 2 * scale;
+
+    minimapCtx.fillStyle = '#8f8b7e';
+
+    minimapCtx.fillRect(
+      -halfLength,
+      -width / 2 - sidewalkWidth + z,
+      ROAD_LAYOUT.length * scale,
+      sidewalkWidth
+    );
+
+    minimapCtx.fillRect(
+      -halfLength,
+      width / 2 + z,
+      ROAD_LAYOUT.length * scale,
+      sidewalkWidth
+    );
+
+    minimapCtx.fillRect(
+      -width / 2 - sidewalkWidth + x,
+      -halfLength,
+      sidewalkWidth,
+      ROAD_LAYOUT.length * scale
+    );
+
+    minimapCtx.fillRect(
+      width / 2 + x,
+      -halfLength,
+      sidewalkWidth,
+      ROAD_LAYOUT.length * scale
+    );
 
     minimapCtx.fillStyle = '#34383b';
 
@@ -3455,6 +3451,43 @@ function drawMinimapRoads(scale) {
     minimapCtx.stroke();
 
     minimapCtx.setLineDash([]);
+  }
+
+  for (let xIndex = -ROAD_LAYOUT.count; xIndex <= ROAD_LAYOUT.count; xIndex++) {
+    for (let zIndex = -ROAD_LAYOUT.count; zIndex <= ROAD_LAYOUT.count; zIndex++) {
+      const x = xIndex * ROAD_LAYOUT.spacing * scale;
+      const z = zIndex * ROAD_LAYOUT.spacing * scale;
+
+      minimapCtx.fillStyle = '#3c4145';
+      minimapCtx.fillRect(
+        x - intersectionSize / 2,
+        z - intersectionSize / 2,
+        intersectionSize,
+        intersectionSize
+      );
+
+      minimapCtx.fillStyle = '#e8e5d8';
+      const stripeWidth = Math.max(0.8, 0.42 * scale);
+      const stripeGap = Math.max(1, 0.55 * scale);
+      const crossingLength = (ROAD_LAYOUT.halfWidth * 2 + 0.9) * scale;
+      const approachOffset = intersectionSize / 2 + crossingWidth / 2;
+
+      for (const direction of [
+        { x: 0, z: -approachOffset, horizontal: true },
+        { x: 0, z: approachOffset, horizontal: true },
+        { x: -approachOffset, z: 0, horizontal: false },
+        { x: approachOffset, z: 0, horizontal: false }
+      ]) {
+        for (let offset = -crossingLength / 2; offset <= crossingLength / 2; offset += stripeWidth + stripeGap) {
+          minimapCtx.fillRect(
+            x + direction.x + (direction.horizontal ? offset - stripeWidth / 2 : -crossingWidth / 2),
+            z + direction.z + (direction.horizontal ? -crossingWidth / 2 : offset - stripeWidth / 2),
+            direction.horizontal ? stripeWidth : crossingWidth,
+            direction.horizontal ? crossingWidth : stripeWidth
+          );
+        }
+      }
+    }
   }
 
   minimapCtx.restore();
@@ -3699,6 +3732,8 @@ function updateMinimap() {
 
   for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
     const offset = i * ROAD_LAYOUT.spacing;
+    const roadWidth = Math.max(3, ROAD_LAYOUT.halfWidth * 2 * scale);
+    const sidewalkWidth = Math.max(1, ROAD_SIDEWALK_WIDTH * scale);
 
     const horizontalStart = worldToLocal(
       -ROAD_LAYOUT.length / 2,
@@ -3713,8 +3748,15 @@ function updateMinimap() {
     minimapCtx.beginPath();
     minimapCtx.moveTo(horizontalStart.x, horizontalStart.y);
     minimapCtx.lineTo(horizontalEnd.x, horizontalEnd.y);
+    minimapCtx.strokeStyle = '#8f8b7e';
+    minimapCtx.lineWidth = roadWidth + sidewalkWidth * 2;
+    minimapCtx.stroke();
+
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(horizontalStart.x, horizontalStart.y);
+    minimapCtx.lineTo(horizontalEnd.x, horizontalEnd.y);
     minimapCtx.strokeStyle = '#3c4145';
-    minimapCtx.lineWidth = Math.max(3, ROAD_LAYOUT.halfWidth * 2 * scale);
+    minimapCtx.lineWidth = roadWidth;
     minimapCtx.stroke();
 
     const verticalStart = worldToLocal(
@@ -3730,8 +3772,15 @@ function updateMinimap() {
     minimapCtx.beginPath();
     minimapCtx.moveTo(verticalStart.x, verticalStart.y);
     minimapCtx.lineTo(verticalEnd.x, verticalEnd.y);
+    minimapCtx.strokeStyle = '#8f8b7e';
+    minimapCtx.lineWidth = roadWidth + sidewalkWidth * 2;
+    minimapCtx.stroke();
+
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(verticalStart.x, verticalStart.y);
+    minimapCtx.lineTo(verticalEnd.x, verticalEnd.y);
     minimapCtx.strokeStyle = '#3c4145';
-    minimapCtx.lineWidth = Math.max(3, ROAD_LAYOUT.halfWidth * 2 * scale);
+    minimapCtx.lineWidth = roadWidth;
     minimapCtx.stroke();
   }
 
@@ -3882,10 +3931,25 @@ function drawFullMap() {
     const roadStart = -ROAD_LAYOUT.length / 2;
     const roadEnd = ROAD_LAYOUT.length / 2;
     const roadWidth = Math.max(4, ROAD_LAYOUT.halfWidth * 2 * scale);
+    const sidewalkWidth = Math.max(1, ROAD_SIDEWALK_WIDTH * scale);
     const horizontalStart = worldToFullMap(roadStart, offset);
     const horizontalEnd = worldToFullMap(roadEnd, offset);
     const verticalStart = worldToFullMap(offset, roadStart);
     const verticalEnd = worldToFullMap(offset, roadEnd);
+
+    fullMapCtx.strokeStyle = '#8f8b7e';
+    fullMapCtx.lineWidth = roadWidth + sidewalkWidth * 2;
+    fullMapCtx.lineCap = 'butt';
+
+    fullMapCtx.beginPath();
+    fullMapCtx.moveTo(horizontalStart.x, horizontalStart.y);
+    fullMapCtx.lineTo(horizontalEnd.x, horizontalEnd.y);
+    fullMapCtx.stroke();
+
+    fullMapCtx.beginPath();
+    fullMapCtx.moveTo(verticalStart.x, verticalStart.y);
+    fullMapCtx.lineTo(verticalEnd.x, verticalEnd.y);
+    fullMapCtx.stroke();
 
     fullMapCtx.strokeStyle = '#3c4145';
     fullMapCtx.lineWidth = roadWidth;
