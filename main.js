@@ -1207,7 +1207,7 @@ const VEHICLE_TIERS = [
 
 let unlockedTiers = [0];
 let currentTierIndex = 0;
-let coins = 1000;
+let coins = 2000;
 
 // Vehicle mesh
 const vehicleGroup = new THREE.Group();
