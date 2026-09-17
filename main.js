@@ -79,9 +79,11 @@ rainAudio.volume = 0.2;
 const tornadoAudio = new Audio('tornado.mp3');
 tornadoAudio.loop = true;
 tornadoAudio.volume = 0;
+
 const tornadoSpawnAlert = 'alert.mp3';
 const thunderAudioSources = ['t1.wav', 'close-t2.wav'];
 const TORNADO_AUDIO_RANGE = 100;
+
 let audioUnlocked = false;
 
 
@@ -157,7 +159,7 @@ scene.add(grid);
 // ---------- Roads and buildings ----------
 const structures = [];
 const largeDebris = [];
-const HOUSE_CAP = 60;
+const HOUSE_CAP = 80;
 const HOUSE_RESPAWN_INTERVAL = 60;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 600, halfWidth: 4.25 };
 const ROAD_SIDEWALK_WIDTH = 1.35;
@@ -273,21 +275,16 @@ function addRoad(position, size) {
     road.add(edge);
   }
 
-  const lampSpacing = 50;
+  const lampSpacing = 30;
   let lampIndex = 0;
-  for (let offset = -roadLength / 2 + 38; offset < roadLength / 2 - 20; offset += lampSpacing) {
-    // Avoid putting poles in an intersection; alternate sides for a natural rhythm.
-    if (Math.abs(offset - Math.round(offset / ROAD_LAYOUT.spacing) * ROAD_LAYOUT.spacing) < 16) continue;
+  for (let offset = -roadLength / 2 + 38;offset < roadLength / 2 - 20;offset += lampSpacing) {
+    if (Math.abs( offset -Math.round(offset / ROAD_LAYOUT.spacing) * ROAD_LAYOUT.spacing) < 16) continue;
     const side = lampIndex++ % 2 === 0 ? -1 : 1;
-    const shoulderOffset = (isHorizontal ? size.z : size.x) / 2 + 1.25;
-    addStreetLamp(
-      road,
-      new THREE.Vector3(isHorizontal ? offset : side * shoulderOffset, 0, isHorizontal ? side * shoulderOffset : offset),
-      side,
-      isHorizontal
-    );
+    const shoulderOffset =(isHorizontal ? size.z : size.x) / 2 + 1.25;
+    addStreetLamp(road,new THREE.Vector3(isHorizontal ? offset : side * shoulderOffset,0,isHorizontal ? side * shoulderOffset : offset),side,isHorizontal);
   }
-  scene.add(road);
+
+scene.add(road);
   structures.push({
     object: road,
     type: 'road',
@@ -770,19 +767,19 @@ function updateLargeDebris(dt) {
   }
 }
 const STREETLIGHT_FLIGHT_SPEED_BY_CLASS = {
-  EF1: 2,
-  EF2: 8,
-  EF3: 20,
-  EF4: 38,
+  EF1: 8,
+  EF2: 15,
+  EF3: 25,
+  EF4: 40,
   EF5: 60
 };
 
 const STREETLIGHT_LIFT_BY_CLASS = {
-  EF1: 7,
-  EF2: 15,
-  EF3: 30,
-  EF4: 40,
-  EF5: 60
+  EF1: 10,
+  EF2: 20,
+  EF3: 40,
+  EF4: 60,
+  EF5: 80
 };
 
 const STREETLIGHT_FLIGHT_DURATION = 5;
@@ -1201,9 +1198,7 @@ function updateWeather(dt) {
     const distance = vehicle.position.distanceTo(tornado.group.position);
     return !nearest || distance < nearest.distance ? { tornado, distance } : nearest;
   }, null);
-  const tornadoVolume = nearestTornado
-    ? THREE.MathUtils.clamp(1 - nearestTornado.distance / TORNADO_AUDIO_RANGE, 0, 1) * 0.75
-    : 0;
+  const tornadoVolume = nearestTornado ? THREE.MathUtils.clamp(1 - nearestTornado.distance / TORNADO_AUDIO_RANGE, 0, 1) * 0.75: 0;
   tornadoAudio.volume = THREE.MathUtils.lerp(tornadoAudio.volume, tornadoVolume, Math.min(1, dt * 4));
 
   // Keep the shadow volume centered on the chase vehicle instead of losing
@@ -1280,12 +1275,12 @@ function updateWeather(dt) {
 const VEHICLE_TIERS = [
   { name: 'Stromer', cost: 0, speed: 25, acceleration: 7, deceleration: 10, weight: 1.0, resistance: 0, turn: 2.0, radarRange: 70, probeCapacity: 2, color: 0x996633 },
   { name: 'Chaser Rig', cost: 7500, speed: 30, acceleration: 9, deceleration: 15, weight: 1.5, resistance: 50, turn: 2.4, radarRange: 100, probeCapacity: 3, color: 0x3377cc },
-  { name: 'AIV', cost: 30000, speed: 20, acceleration: 3, deceleration: 35, weight: 3, resistance: 100, turn: 3.0, radarRange: 150, probeCapacity: 5, color: 0x555555 },
+  { name: 'AIV', cost: 30000, speed: 18, acceleration: 3, deceleration: 35, weight: 3, resistance: 100, turn: 1, radarRange: 150, probeCapacity: 5, color: 0x555555 },
 ];
 
 let unlockedTiers = [0];
 let currentTierIndex = 0;
-let coins = 2000;
+let coins = 70000;
 
 // Vehicle mesh
 const vehicleGroup = new THREE.Group();
@@ -1870,9 +1865,21 @@ function chooseTornadoClass() {
 
 function createTornado(nearPosition = vehicle.position, forcedClass = null, parent = null) {
   const tornadoClass = forcedClass || chooseTornadoClass();
+
+  const mobileAlert = new Audio('tornadoMobile.mp3');
+  mobileAlert.volume = 0.04;
+
+  const reportVoice = new Audio('tornadoReport.mp3');
+  reportVoice.volume = 0.4;
+
+  mobileAlert.play().catch(() => {});
+  setTimeout(() => {reportVoice.play().catch(() => {});}, 9000);
+  
   const spawnAlert = new Audio(tornadoSpawnAlert);
-  spawnAlert.volume = 0.01;
+  spawnAlert.volume = 0.04;
+  
   spawnAlert.play().catch(() => {});
+
   // Each new funnel independently decides whether it brings rain.
   setRain(Math.random() < 0.3);
   const group = new THREE.Group();
@@ -2102,7 +2109,7 @@ createTornado();
 
 // ---------- Vegetation ----------
 const TREE_CAP = 400;
-const GRASS_CAP = 1000;
+const GRASS_CAP = 5000;
 const VEGETATION_RESPAWN_INTERVAL = 30;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
@@ -2396,6 +2403,7 @@ while (grass.length < GRASS_CAP && addGrass()) {}
 // ---------- Probes ----------
 let probeCooldown = 0;
 const PROBE_COOLDOWN_TIME = 10.0;
+const PROBE_LIFETIME = 45;
 const probeMarkers = [];
 const PROBE_TYPES = [
   { id: 'dot1', name: 'Dot-1', cost: 100, payout: 250 },
@@ -2549,36 +2557,45 @@ function createTornadoProbe(position, inCore) {
   return probe;
 }
 function tryDropProbe() {
+  // Still on cooldown
   if (probeCooldown > 0) return;
+
+  // No probes available
   if (probeInventory[activeProbeType] <= 0) {
     document.getElementById('probeStatus').textContent = 'Buy a probe in shop';
     return;
   }
 
-  const nearestTornado = tornadoes.reduce((nearest, tornado) => {
-    const distance = vehicle.position.distanceTo(tornado.group.position);
-    return !nearest || distance < nearest.distance ? { tornado, distance } : nearest;
-  }, null);
-  if (!nearestTornado) return;
-  const tornado = nearestTornado.tornado;
-  const dist = nearestTornado.distance;
-  if (dist > tornado.outerRadius) {
-    document.getElementById('probeStatus').textContent = 'Move closer';
-    return;
-  }
+  // Place probe ANYWHERE
+  const marker = createTornadoProbe(
+    vehicle.position.clone(),
+    false
+  );
+
+  // Use one probe
   probeInventory[activeProbeType] -= 1;
+
+  // Start cooldown
   probeCooldown = PROBE_COOLDOWN_TIME;
-  const marker = createTornadoProbe(vehicle.position.clone(),dist <= tornado.probeRadius);
+
+  // Add probe to scene
   scene.add(marker);
-   probeMarkers.push({
-  mesh: marker,
-  tornado: tornado,
-  probeType: activeProbeType,
-  hp: PROBE_HP_BY_TYPE[activeProbeType],
-  maxHp: PROBE_HP_BY_TYPE[activeProbeType],
-  earnings: 0,
-  blink: Math.random() * Math.PI * 2
-});
+
+  // Track probe
+  probeMarkers.push({
+    mesh: marker,
+    tornado: null,
+    probeType: activeProbeType,
+
+    hp: PROBE_HP_BY_TYPE[activeProbeType],
+    maxHp: PROBE_HP_BY_TYPE[activeProbeType],
+
+    earnings: 0,
+    blink: Math.random() * Math.PI * 2,
+
+    // 45 second lifetime
+    lifetime: PROBE_LIFETIME
+  });
 }
 
 function updateCoinsUI() {
@@ -3228,53 +3245,71 @@ function updateTornado(dt) {
 }
 
 function updateProbes(dt) {
-  if (probeCooldown > 0) probeCooldown -= dt;
+  if (probeCooldown > 0) {
+    probeCooldown -= dt;
+  }
 
-  document.getElementById('probeStatus').textContent =
-    probeCooldown > 0
-      ? `Cooling (${probeCooldown.toFixed(1)}s)`
-      : probeInventory[activeProbeType] > 0
-        ? `Ready (${probeInventory[activeProbeType]})`
-        : 'Buy a probe in shop';
+  const probeStatus = document.getElementById('probeStatus');
+  if (probeCooldown > 0) {
+    probeStatus.textContent =
+      `Probe cooldown: ${probeCooldown.toFixed(1)}s`;
+  } else {
+    probeStatus.textContent = 'Probe ready';
+  }
 
   for (let i = probeMarkers.length - 1; i >= 0; i--) {
     const p = probeMarkers[i];
-    if (!p.tornado || !p.tornado.group) continue;
-    const tornado = p.tornado;
-    const distance = p.mesh.position.distanceTo(tornado.group.position);
-    const insideDangerZone = distance <= tornado.dangerRadius;
-    if (insideDangerZone) {
-      const probe = PROBE_TYPES.find(item => item.id === p.probeType);
-      const moneyPerSecond = (tornado.class.reward * 0.1 + probe.payout * 0.05) *0.75;
-      p.earnings += moneyPerSecond * dt;
-      if (p.earnings >= 1) {
-        const payout = Math.floor(p.earnings);
-        coins += payout;
-        p.earnings -= payout;
-        updateCoinsUI();
-      }
-      const depth = THREE.MathUtils.clamp(1 - distance / tornado.dangerRadius, 0, 1);
-      const baseDamage = PROBE_DAMAGE_BY_CLASS[tornado.class.name] || 5;
-      const damagePerSecond = baseDamage + depth * baseDamage * 2;
-      p.hp -= damagePerSecond * dt;
-      if (p.mesh.userData.sensorRing) {p.mesh.userData.sensorRing.material.emissiveIntensity =2 + Math.sin(performance.now() * 0.01) * 1.5;}
-      if (p.mesh.userData.antennaTip) {p.mesh.userData.antennaTip.material.emissiveIntensity =2 + Math.sin(performance.now() * 0.015) * 2;}
-    }
-    if (p.hp <= 0) {
+    p.lifetime -= dt;
+
+    if (p.lifetime <= 0) {
       scene.remove(p.mesh);
       probeMarkers.splice(i, 1);
       continue;
     }
 
-    if (p.mesh.userData.sensorRing) {
-      p.mesh.userData.sensorRing.rotation.z += dt * 1.5;
+    let activeTornado = null;
+    let closestDistance = Infinity;
+
+    for (const tornado of tornadoes) {
+      if (!tornado || !tornado.group) continue;
+      const distance = p.mesh.position.distanceTo(tornado.group.position);
+      if (distance <= tornado.outerRadius && distance < closestDistance
+      ) {
+        activeTornado = tornado;
+        closestDistance = distance;
+      }
     }
 
+    if (!activeTornado) {continue;}
+
+    const tornado = activeTornado;
+    const distance = closestDistance;
+    const probe = PROBE_TYPES.find(item => item.id === p.probeType);
+    const moneyPerSecond =(tornado.class.reward * 0.1 + probe.payout * 0.05) * 0.75;
+
+    p.earnings += moneyPerSecond * dt;
+    if (p.earnings >= 1) {
+      const payout = Math.floor(p.earnings);
+      coins += payout;
+      p.earnings -= payout;
+      updateCoinsUI();
+    }
+
+    const depth = THREE.MathUtils.clamp(1 - distance / tornado.dangerRadius,0,1);
+
+    const baseDamage =PROBE_DAMAGE_BY_CLASS[tornado.class.name] || 5;
+    const damagePerSecond =baseDamage + depth * baseDamage * 2;
+    p.hp -= damagePerSecond * dt;
+
+    if (p.hp <= 0) {
+      scene.remove(p.mesh);
+      probeMarkers.splice(i, 1);
+      continue;
+    }
+    if (p.mesh.userData.sensorRing) {p.mesh.userData.sensorRing.rotation.z += dt * 1.5;}
     if (p.mesh.userData.antennaTip) {
       p.blink = (p.blink || 0) + dt * 5;
-      p.mesh.userData.antennaTip.material.emissiveIntensity =
-        1.5 + Math.sin(p.blink) * 0.8;
-    }
+      p.mesh.userData.antennaTip.material.emissiveIntensity =1.5 + Math.sin(p.blink) * 0.8;}
   }
 }
 
