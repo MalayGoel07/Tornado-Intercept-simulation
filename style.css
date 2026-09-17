@@ -443,6 +443,13 @@ canvas { display: block; touch-action: none; }
   #stats, #radar { flex-basis: 100%; }
   .vehicleCard, .probeCard { width: 100%; }
   #hint { font-size: 9px; }
+  #tivDeploymentButton {
+    right: 8px !important;
+    top: 100px !important;
+    min-width: 115px;
+    padding: 8px 8px !important;
+    font-size: 11px !important;
+}
 }
 
 @media (orientation: landscape) and (max-height: 600px) {
@@ -567,4 +574,16 @@ canvas { display: block; touch-action: none; }
   #garage h2, #probeShop h2 { font-size: 20px; }
   #garageList, #probeShopList { max-width: 760px; gap: 8px; }
   .vehicleCard, .probeCard { padding: 8px; }
+  #tivDeploymentButton {
+    right: 10px !important;
+    top: 105px !important;
+
+    min-width: 125px;
+    min-height: 44px;
+
+    padding: 9px 10px !important;
+    font-size: 12px !important;
+
+    border-radius: 8px !important;
+}
 }
