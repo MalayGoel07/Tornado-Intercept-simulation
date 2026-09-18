@@ -436,18 +436,6 @@ let lightningTimer = 0;
 let lightningStrength = 0;
 let nextThunder = THREE.MathUtils.randFloat(3, 7);
 
-function playThunder() {
-    const sound = new Audio(
-        thunderSounds[
-            Math.floor(
-                Math.random() * thunderSounds.length
-            )
-        ]
-    );
-    sound.volume = 0.9;
-    sound.play().catch(() => {});
-}
-
 function createLightning() {
     lightningStrength = THREE.MathUtils.randFloat(4, 8);
     lightningTimer = 0.15;
@@ -460,89 +448,99 @@ let started = false;
 function animate() {
     requestAnimationFrame(animate);
 
-    const dt = Math.min(
-        clock.getDelta(),
-        0.05
-    );
+    try {
+        const dt = Math.min(clock.getDelta(), 0.05);
 
-    elapsed += dt;
+        elapsed += dt;
 
-    roadLines.forEach(line => {
-        line.position.z += 35 * dt;
+        // ROAD
+        roadLines.forEach(line => {
+            line.position.z += 35 * dt;
 
-        if (line.position.z > 25) {
-            line.position.z -= 280;
+            if (line.position.z > 25) {
+                line.position.z -= 280;
+            }
+        });
+
+        // CAR
+        car.position.y =
+            0.8 + Math.sin(elapsed * 5) * 0.035;
+
+        car.rotation.z =
+            Math.sin(elapsed * 2.5) * 0.008;
+
+        wheels.forEach(wheel => {
+            wheel.rotation.x -= 12 * dt;
+        });
+
+        // TORNADO
+        funnel.rotation.y += 0.08 * dt;
+        innerFunnel.rotation.y -= 0.15 * dt;
+        cloudGroup.rotation.y += 0.05 * dt;
+        dust.rotation.y += 0.9 * dt;
+
+        // DEBRIS
+        debris.forEach(piece => {
+            piece.userData.angle += piece.userData.speed * dt;
+
+            const angle = piece.userData.angle;
+            const radius = piece.userData.radius;
+
+            piece.position.x = Math.cos(angle) * radius;
+            piece.position.z = Math.sin(angle) * radius;
+            piece.position.y = piece.userData.height;
+
+            piece.rotation.x += 2 * dt;
+            piece.rotation.y += 3 * dt;
+        });
+
+        // LIGHTNING
+        nextThunder -= dt;
+
+        if (nextThunder <= 0) {
+            lightningStrength =
+                THREE.MathUtils.randFloat(4, 8);
+
+            lightningTimer = 0.15;
+
+            // IMPORTANT:
+            // No audio on the start screen.
+            // Audio can be started after user interaction.
+            
+            nextThunder =
+                THREE.MathUtils.randFloat(3, 7);
         }
-    });
 
-    car.position.y =
-        0.8 +
-        Math.sin(elapsed * 5) * 0.035;
+        if (lightningTimer > 0) {
+            lightningTimer -= dt;
 
-    car.rotation.z =
-        Math.sin(elapsed * 2.5) * 0.008;
+            lightning.intensity =
+                lightningStrength *
+                Math.max(lightningTimer / 0.15, 0);
+        } else {
+            lightning.intensity = 0;
+        }
 
-    wheels.forEach(wheel => {
-        wheel.rotation.x -= 12 * dt;
-    });
+        // CAMERA
+        const cameraShake =
+            lightning.intensity * 0.015;
 
-    funnel.rotation.y += 0.08 * dt;
-    innerFunnel.rotation.y -= 0.15 * dt;
-    cloudGroup.rotation.y += 0.05 * dt;
-    dust.rotation.y += 0.9 * dt;
+        camera.position.x =
+            Math.sin(elapsed * 2.5) * 0.12 +
+            (Math.random() - 0.5) * cameraShake;
 
-    debris.forEach(piece => {
-        piece.userData.angle +=
-            piece.userData.speed * dt;
+        camera.position.y =
+            5 +
+            Math.sin(elapsed * 1.5) * 0.08 +
+            (Math.random() - 0.5) * cameraShake;
 
-        const angle = piece.userData.angle;
-        const radius = piece.userData.radius;
+        camera.lookAt(0, 8, -20);
 
-        piece.position.x =
-            Math.cos(angle) * radius;
+        renderer.render(scene, camera);
 
-        piece.position.z =
-            Math.sin(angle) * radius;
-
-        piece.position.y =
-            piece.userData.height;
-
-        piece.rotation.x += 2 * dt;
-        piece.rotation.y += 3 * dt;
-    });
-
-    nextThunder -= dt;
-
-    if (nextThunder <= 0) {
-        createLightning();
-        nextThunder =
-            THREE.MathUtils.randFloat(3, 7);
+    } catch (error) {
+        console.error("START SCREEN ANIMATION ERROR:", error);
     }
-
-    if (lightningTimer > 0) {
-        lightningTimer -= dt;
-        lightning.intensity =
-            lightningStrength *
-            (lightningTimer / 0.15);
-    } else {
-        lightning.intensity = 0;
-    }
-
-    const cameraShake =
-        lightning.intensity * 0.015;
-
-    camera.position.x =
-        Math.sin(elapsed * 2.5) * 0.12 +
-        (Math.random() - 0.5) * cameraShake;
-
-    camera.position.y =
-        5 +
-        Math.sin(elapsed * 1.5) * 0.08 +
-        (Math.random() - 0.5) * cameraShake;
-
-    camera.lookAt(0, 8, -20);
-
-    renderer.render(scene, camera);
 }
 
 const clock = new THREE.Clock();

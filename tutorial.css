@@ -371,7 +371,7 @@ kbd {
 .storm-right {
   position: absolute;
   font-size: 72px;
-  animation: spin 5s linear infinite;
+  animation: none;
 }
 
 .storm-left { left: 25px; }
