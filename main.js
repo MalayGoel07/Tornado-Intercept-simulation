@@ -1251,8 +1251,8 @@ function updateWeather(dt) {
 const VEHICLE_TIERS = [
   { name: 'Stromer', cost: 0, speed: 25, acceleration: 7, deceleration: 10, weight: 1.0, resistance: 0, turn: 2.0, radarRange: 70, probeCapacity: 2, color: 0x996633 },
   { name: 'Chaser Rig', cost: 7500, speed: 30, acceleration: 9, deceleration: 15, weight: 1.5, resistance: 50, turn: 2.4, radarRange: 100, probeCapacity: 3, color: 0x3377cc },
-  { name: 'AIV', cost: 30000, speed: 20, acceleration: 5, deceleration: 30, weight: 3, resistance: 100, turn: 1, radarRange: 150, probeCapacity: 4, color: 0x555555 },
-  {name: 'TIV',cost: 75000,speed: 18,acceleration: 3,deceleration: 35,weight: 5,resistance: 200,turn: 1,radarRange: 180,probeCapacity: 5,color: 0x222222}
+  { name: 'AIV', cost: 30000, speed: 20, acceleration: 7, deceleration: 30, weight: 3, resistance: 100, turn: 1.2, radarRange: 150, probeCapacity: 4, color: 0x555555 },
+  {name: 'TIV',cost: 75000,speed: 18,acceleration: 6,deceleration: 35,weight: 5,resistance: 200,turn: 1,radarRange: 180,probeCapacity: 5,color: 0x222222}
 ];
 
 let unlockedTiers = [0];
@@ -2019,11 +2019,11 @@ const EF05_CLASS = {
 };
 
 const TORNADO_CLASSES = [
-  { name: 'EF1', chance: 30, size: 0.5, reward: 100, repel: 1, repelByTier: [1, 0.75, 0.5,0], damageByTier: [5, 0, 0,0], nearbyDamageByTier: [1, 0, 0,0], coreDecelerationByTier: [0, 0, 0,0] },
-  { name: 'EF2', chance: 25, size: 1.0, reward: 400, repel: 2, repelByTier: [10, 5, 1,0], damageByTier: [10, 2, 0,0], nearbyDamageByTier: [2, 0, 0,0], coreDecelerationByTier: [2, 1, 0,0] },
-  { name: 'EF3', chance: 20, size: 1.75, reward: 800, repel: 10, repelByTier: [30, 15, 5,0], damageByTier: [15, 6, 0,0], nearbyDamageByTier: [4, 2, 0,0], coreDecelerationByTier: [6, 2, 0,0], coreRepel: 150 },
-  { name: 'EF4', chance: 15, size: 3, reward: 2000, repel: 50, repelByTier: [85, 45, 15,0], damageByTier: [25, 10, 2,0], nearbyDamageByTier: [10, 4, 0,0], coreDecelerationByTier: [10, 5, 2,0], coreRepel: 250 },
-  { name: 'EF5', chance: 10, size: 5, reward: 4000, repel: 100, repelByTier: [100, 60, 20,0], damageByTier: [40, 20, 6,0], nearbyDamageByTier: [20, 8, 2,0], coreDecelerationByTier: [15, 10, 5,2], coreRepel: 500 },
+  { name: 'EF1', chance: 30, size: 0.5, reward: 100, repel: 1, repelByTier: [1, 0.75, 0.5,0], damageByTier: [4, 0, 0,0], nearbyDamageByTier: [1, 0, 0,0], coreDecelerationByTier: [0, 0, 0,0] },
+  { name: 'EF2', chance: 25, size: 1.0, reward: 400, repel: 2, repelByTier: [10, 5, 1,0], damageByTier: [7, 4, 0,0], nearbyDamageByTier: [2, 0, 0,0], coreDecelerationByTier: [2, 1, 0,0] },
+  { name: 'EF3', chance: 20, size: 1.75, reward: 800, repel: 10, repelByTier: [30, 15, 5,0], damageByTier: [15, 7, 0,0], nearbyDamageByTier: [4, 2, 0,0], coreDecelerationByTier: [6, 2, 0,0], coreRepel: 150 },
+  { name: 'EF4', chance: 15, size: 3, reward: 2000, repel: 50, repelByTier: [85, 45, 15,0], damageByTier: [25, 15, 2,0], nearbyDamageByTier: [10, 4, 0,0], coreDecelerationByTier: [10, 5, 2,0], coreRepel: 250 },
+  { name: 'EF5', chance: 10, size: 5, reward: 4000, repel: 100, repelByTier: [100, 60, 20,0], damageByTier: [40, 25, 6,0], nearbyDamageByTier: [20, 8, 2,0], coreDecelerationByTier: [15, 10, 5,2], coreRepel: 500 },
 ];
 
 function chooseTornadoClass() {

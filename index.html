@@ -1,143 +1,64 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Tornado Interceptor</title>
-  <link rel="stylesheet" href="style.css" />
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-      }
-    }
-  </script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Tornado Interceptor</title>
+
+    <link rel="stylesheet" href="start.css">
 </head>
+
 <body>
-  <button id="menuToggle" class="iconButton" type="button" aria-label="Hide menu" aria-expanded="true">☰</button>
-  <button id="fullscreenButton" class="iconButton" type="button" aria-label="Enter fullscreen">⛶</button>
-  <canvas id="minimap" width="160" height="160" aria-label="Tornado minimap"></canvas>
 
-  <div id="fullMap" class="hidden" role="dialog" aria-label="Full plot map">
-    <button id="fullMapClose" class="iconButton" type="button" aria-label="Close full map">×</button>
-    <canvas id="fullMapCanvas" width="720" height="720" aria-label="Full plot tornado map"></canvas>
-  </div>
+    <div id="startScreen">
 
-  <div id="hud">
-    <div id="hudMain">
-      <div id="hudHealth" class="hudCard">
-        <div class="hudLabel">HEALTH</div>
-        <div class="hudValue">
-          <span id="healthValue">100</span>
-        </div>
-        <div id="healthBar" class="hudBar">
-          <div id="healthFill"></div>
-        </div>
-      </div>
+        <!-- THREE.JS SCENE -->
+        <div id="startCanvas"></div>
 
-      <div id="hudStorm" class="hudCard">
-        <div class="hudLabel">TORNADO</div>
-        <div class="hudValue">
-          <span id="tornadoTotal">0</span>
-          <span class="hudSmall">TOTAL</span>
-        </div>
 
-        <div id="strongestTornado">
-          <span class="hudSmall">STRONGEST</span>
-          <span id="strongestEF">--</span>
-        </div>
-      </div>
+        <!-- GAME TITLE / UI -->
+        <div class="content">
 
-      <div id="hudDistance" class="hudCard">
-        <div class="hudLabel">STORM DISTANCE</div>
-        <div class="hudValue">
-          <span id="stormDist">--</span>
-          <span class="hudSmall">m</span>
-        </div>
+            <div class="subtitle">
+                EXTREME WEATHER SIMULATION
+            </div>
 
-        <div id="radarBar" class="hudBar">
-          <div id="radarFill"></div>
-        </div>
-      </div>
+            <h1>
+                TORNADO
+                <span>INTERCEPTOR</span>
+            </h1>
 
-      <div id="hudCoins" class="hudCard">
-        <div class="hudLabel">COINS</div>
-        <div class="hudValue">
-          🪙 <span id="coinCount">2000</span>
-        </div>
-      </div>
+            <p>
+                Chase the storm. Deploy probes. Survive the vortex.
+            </p>
 
-      <div id="hudSpeed" class="hudCard">
-        <div class="hudLabel">SPEED</div>
-        <div class="hudValue">
-          <span id="speedValue">0</span>
-          <span class="hudSmall">km/h</span>
-        </div>
 
-        <div class="speedMax">
-          MAX <span id="speedMax">25</span>
-        </div>
+            <!-- HOW TO PLAY BUTTON -->
+            <button id="tutorialButton">
+                <span>▶</span>
+                HOW TO PLAY?
+            </button>
 
-        <div id="speedBar" class="hudBar">
-          <div id="speedFill"></div>
+
+            <!-- START GAME BUTTON -->
+            <button id="startGameButton">
+                <span>▶</span>
+                START CHASING
+            </button>
+
+
+            <div class="hint">
+                CLICK TO START
+            </div>
+
         </div>
-      </div>
 
     </div>
 
-    <div id="hudMenu" class="hidden">
 
-      <div class="menuSection">
-        <div class="menuTitle">VEHICLE</div>
-        <div id="vehicleName">Beater Truck</div>
-      </div>
+    <!-- THREE.JS START PAGE -->
+    <script type="module" src="start.js"></script>
 
-      <div class="menuSection">
-        <div class="menuTitle">PROBE</div>
-        <div id="probeStatus">Ready</div>
-      </div>
-
-      <div class="menuSection">
-        <div class="menuTitle">TORNADO COUNTS</div>
-
-        <div class="efGrid">
-          <span>EF1 <b id="ef1Count">0</b></span>
-          <span>EF2 <b id="ef2Count">0</b></span>
-          <span>EF3 <b id="ef3Count">0</b></span>
-          <span>EF4 <b id="ef4Count">0</b></span>
-          <span>EF5 <b id="ef5Count">0</b></span>
-        </div>
-      </div>
-
-      <div id="shopActions">
-        <button id="garageButton" type="button">Garage</button>
-        <button id="probeShopButton" type="button">Probe Shop</button>
-        <button id="repairButton" type="button">Repair · 0c</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="touchControls" aria-label="Touch controls">
-    <div id="joystick" aria-label="Move joystick">
-      <div id="joystickKnob"></div>
-    </div>
-    <button id="probeButton" class="actionButton" type="button">DROP<br />PROBE</button>
-  </div>
-
-  <div id="garage" class="hidden">
-    <h2>Garage</h2>
-    <div id="garageList"></div>
-    <button id="garageClose" type="button">Close Garage</button>
-  </div>
-
-  <div id="probeShop" class="hidden">
-    <h2>Probe Shop</h2>
-    <div id="probeShopCapacity"></div>
-    <div id="probeShopList"></div>
-    <button id="probeShopClose" type="button">Close Probe Shop</button>
-  </div>
-
-  <script type="module" src="main.js"></script>
 </body>
 </html>

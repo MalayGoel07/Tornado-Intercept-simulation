@@ -556,7 +556,7 @@ startButton.addEventListener("click", () => {
     startScreen.style.transition ="opacity 1s ease, transform 1s ease";
     startScreen.style.opacity = "0";
     startScreen.style.transform = "scale(1.08)";
-    setTimeout(() => {window.location.href = "index.html";}, 2000);
+    setTimeout(() => {window.location.href = "start.html";}, 2000);
 });
 const tutorialButton = document.getElementById("tutorialButton");
 

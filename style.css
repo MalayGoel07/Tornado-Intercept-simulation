@@ -481,7 +481,18 @@ canvas { display: block; touch-action: none; }
 .vehicleCard h3 { color: #ffd873; margin-bottom: 8px; font-size: 16px; }
 .vehicleCard p { font-size: 12px; color: #c7d6ee; margin: 2px 0; }
 
-#garageClose { font-size: 13px; }
+#garageClose {
+  width: 100px;
+  height: 36px;
+  padding: 5px 7px;
+  border: 1px solid rgba(127, 208, 255, 0.45);
+  border-radius: 6px;
+  color: #102033;
+  background: #7fd0ff;
+  font: 700 10px 'Segoe UI', sans-serif;
+  cursor: pointer;
+  flex: none;
+}
 
 #probeShopCapacity { color: #c7d6ee; font-size: 14px; }
 
