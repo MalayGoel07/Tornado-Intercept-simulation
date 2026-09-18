@@ -236,7 +236,7 @@ function addRoad(position, size) {
     road.add(edge);
   }
 
-  const lampSpacing = 30;
+  const lampSpacing = 45;
   let lampIndex = 0;
   for (let offset = -roadLength / 2 + 38;offset < roadLength / 2 - 20;offset += lampSpacing) {
     if (Math.abs( offset -Math.round(offset / ROAD_LAYOUT.spacing) * ROAD_LAYOUT.spacing) < 16) continue;
