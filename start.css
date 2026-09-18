@@ -867,364 +867,416 @@ h1 span {
    ========================================================= */
 
 #hud {
-  position: fixed;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 50;
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(760px, calc(100vw - 120px));
 
-  width: min(900px, calc(100vw - 24px));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 
-  pointer-events: none;
+    z-index: 25;
+    pointer-events: none;
 
-  font-family: Arial, Helvetica, sans-serif;
-  color: #ffffff;
+    font-family: Arial, Helvetica, sans-serif;
 }
 
 /* ---------- MAIN HUD ---------- */
 
 #hudMain {
-  display: flex;
-  align-items: stretch;
-  justify-content: center;
-  gap: 6px;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    gap: 5px;
+    width: 100%;
 }
 
 .hudCard {
-  min-width: 105px;
-  padding: 8px 10px;
+    min-width: 0;
+    flex: 1;
 
-  background: rgba(8, 12, 18, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 7px;
+    padding: 7px 9px;
 
-  box-shadow:
-    0 4px 14px rgba(0, 0, 0, 0.35),
-    inset 0 1px rgba(255, 255, 255, 0.04);
+    background: rgba(8, 14, 24, 0.82);
+    border: 1px solid rgba(127, 208, 255, 0.35);
+    border-radius: 7px;
 
-  backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
 
-  pointer-events: auto;
+    box-shadow:
+        0 4px 14px rgba(0, 0, 0, 0.25),
+        inset 0 0 12px rgba(127, 208, 255, 0.025);
 }
 
 .hudLabel {
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  opacity: 0.62;
-  margin-bottom: 3px;
+    color: #8da6c7;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    line-height: 1;
+    margin-bottom: 4px;
 }
 
 .hudValue {
-  font-size: 18px;
-  font-weight: 800;
-  line-height: 1.1;
+    color: #e8f1ff;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.15;
+    white-space: nowrap;
 }
 
 .hudSmall {
-  font-size: 9px;
-  font-weight: 700;
-  opacity: 0.55;
+    color: #8da6c7;
+    font-size: 8px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
 }
 
 /* ---------- HEALTH ---------- */
 
 #hudHealth {
-  min-width: 115px;
+    border-color: rgba(255, 100, 100, 0.35);
 }
 
-#healthBar,
-#speedBar,
-#radarBar {
-  width: 100%;
-  height: 4px;
-
-  margin-top: 6px;
-
-  overflow: hidden;
-
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 99px;
-}
-
-#healthFill,
-#speedFill,
-#radarFill {
-  height: 100%;
-  width: 0%;
-
-  border-radius: inherit;
-
-  transition: width 0.15s linear;
-}
-
-#healthFill {
-  background: #35d06f;
+#hudHealth #healthValue {
+    color: #9dff9d;
 }
 
 /* ---------- TORNADO ---------- */
 
 #hudStorm {
-  min-width: 125px;
+    border-color: rgba(255, 142, 142, 0.35);
+}
+
+#hudStorm #tornadoTotal {
+    color: #ffcc70;
 }
 
 #strongestTornado {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+    display: flex;
+    align-items: center;
+    gap: 5px;
 
-  margin-top: 4px;
+    margin-top: 4px;
 
-  font-size: 12px;
-  font-weight: 800;
+    color: #ff9b9b;
+    font-size: 10px;
+    font-weight: 700;
 }
 
 #strongestEF {
-  font-size: 12px;
+    font-size: 10px;
 }
 
 /* ---------- DISTANCE ---------- */
 
 #hudDistance {
-  min-width: 140px;
+    border-color: rgba(127, 208, 255, 0.4);
 }
 
-#radarFill {
-  background: #f0b429;
+#hudDistance #stormDist {
+    color: #7fd0ff;
 }
 
 /* ---------- COINS ---------- */
 
 #hudCoins {
-  min-width: 95px;
+    border-color: rgba(255, 216, 115, 0.35);
+}
+
+#hudCoins #coinCount {
+    color: #ffd873;
 }
 
 /* ---------- SPEED ---------- */
 
 #hudSpeed {
-  min-width: 120px;
+    border-color: rgba(157, 255, 157, 0.3);
+}
+
+#hudSpeed #speedValue {
+    color: #9dff9d;
 }
 
 .speedMax {
-  margin-top: 2px;
+    color: #71839d;
+    font-size: 8px;
+    font-weight: 600;
+}
 
-  font-size: 8px;
-  font-weight: 700;
+/* ---------- BARS ---------- */
 
-  opacity: 0.45;
+.hudBar {
+    width: 100%;
+    height: 4px;
+
+    margin-top: 5px;
+
+    overflow: hidden;
+
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 3px;
+}
+
+#healthFill,
+#speedFill,
+#radarFill {
+    height: 100%;
+    width: 0%;
+
+    transition: width 0.15s linear;
+}
+
+#healthFill {
+    width: 100%;
+    background: linear-gradient(
+        90deg,
+        #ff4d4d,
+        #ffd23f,
+        #4dff88
+    );
 }
 
 #speedFill {
-  background: #4da3ff;
+    background: linear-gradient(
+        90deg,
+        #4dff88,
+        #ffd23f,
+        #ff704d
+    );
 }
 
+#radarFill {
+    background: linear-gradient(
+        90deg,
+        #4dff88,
+        #ffd23f,
+        #ff4d4d
+    );
+}
 
 /* =========================================================
-   SECONDARY MENU
+   SECONDARY HUD MENU
    ========================================================= */
 
 #hudMenu {
-  position: absolute;
+    position: absolute;
 
-  top: calc(100% + 8px);
-  right: 0;
+    top: calc(100% + 6px);
+    left: 0;
 
-  width: 230px;
+    width: 250px;
 
-  padding: 12px;
+    padding: 10px;
 
-  background: rgba(8, 12, 18, 0.95);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 9px;
+    background: rgba(7, 12, 21, 0.94);
 
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(127, 208, 255, 0.35);
+    border-radius: 9px;
 
-  backdrop-filter: blur(12px);
+    backdrop-filter: blur(10px);
 
-  pointer-events: auto;
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.4);
+
+    pointer-events: auto;
 }
 
 #hudMenu.hidden {
-  display: none;
+    display: none;
 }
 
 .menuSection {
-  padding-bottom: 10px;
-  margin-bottom: 10px;
+    padding-bottom: 7px;
 
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+    border-bottom: 1px solid rgba(127, 208, 255, 0.12);
+
+    color: #dce9f8;
+    font-size: 12px;
+}
+
+.menuSection:last-of-type {
+    border-bottom: 0;
 }
 
 .menuTitle {
-  margin-bottom: 4px;
+    color: #7187a6;
 
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 1px;
+    font-size: 8px;
+    font-weight: 700;
 
-  opacity: 0.5;
+    letter-spacing: 0.1em;
+
+    margin-bottom: 3px;
 }
 
-#vehicleName,
+#vehicleName {
+    color: #7fd0ff;
+    font-weight: 700;
+}
+
 #probeStatus {
-  font-size: 13px;
-  font-weight: 700;
+    color: #9dff9d;
+    font-weight: 700;
 }
 
 /* ---------- EF GRID ---------- */
 
 .efGrid {
-  display: grid;
-
-  grid-template-columns: repeat(3, 1fr);
-
-  gap: 5px;
-
-  font-size: 11px;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
 }
 
 .efGrid span {
-  display: flex;
-  justify-content: space-between;
+    padding: 4px 2px;
 
-  padding: 5px 6px;
+    text-align: center;
 
-  background: rgba(255, 255, 255, 0.05);
+    color: #9aaecc;
 
-  border-radius: 4px;
+    background: rgba(255, 255, 255, 0.035);
+
+    border-radius: 4px;
+
+    font-size: 9px;
 }
 
 .efGrid b {
-  font-size: 11px;
-}
+    display: block;
 
+    margin-top: 2px;
+
+    color: #ffd873;
+    font-size: 11px;
+}
 
 /* ---------- SHOP BUTTONS ---------- */
 
 #shopActions {
-  display: grid;
+    display: flex;
+    gap: 5px;
 
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+    pointer-events: auto;
 }
 
 #shopActions button {
-  min-height: 34px;
+    flex: 1;
 
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 6px;
+    min-height: 32px;
 
-  background: rgba(255, 255, 255, 0.08);
+    padding: 5px 7px;
 
-  color: white;
+    border: 1px solid rgba(127, 208, 255, 0.45);
+    border-radius: 6px;
 
-  font-size: 11px;
-  font-weight: 700;
+    color: #102033;
+    background: #7fd0ff;
 
-  cursor: pointer;
+    font: 700 10px "Segoe UI", sans-serif;
 
-  transition:
-    background 0.15s ease,
-    transform 0.15s ease;
+    cursor: pointer;
 }
 
 #shopActions button:hover {
-  background: rgba(255, 255, 255, 0.15);
+    background: #a8e0ff;
 }
 
-#shopActions button:active {
-  transform: scale(0.97);
-}
+/* =========================================================
+   OLD HUD ELEMENTS
+   ========================================================= */
 
-#repairButton {
-  grid-column: 1 / -1;
+#stats,
+#radar,
+#tornadoStatus {
+    display: none;
 }
-
 
 /* =========================================================
    MENU BUTTON
    ========================================================= */
 
 #menuToggle {
-  position: fixed;
+    position: fixed;
 
-  top: 12px;
-  right: 12px;
+    top: max(10px, env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
 
-  z-index: 100;
+    z-index: 100;
 
-  width: 38px;
-  height: 38px;
+    width: 38px;
+    height: 38px;
 
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 7px;
 
-  background: rgba(8, 12, 18, 0.88);
+    background: rgba(8, 12, 18, 0.88);
 
-  color: white;
+    color: white;
 
-  font-size: 19px;
+    font-size: 19px;
 
-  cursor: pointer;
+    cursor: pointer;
 
-  backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
 }
-
 
 /* =========================================================
    FULLSCREEN BUTTON
    ========================================================= */
 
 #fullscreenButton {
-  position: fixed;
+    position: fixed;
 
-  top: 12px;
-  right: 58px;
+    top: max(10px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
 
-  z-index: 100;
+    z-index: 100;
 
-  width: 38px;
-  height: 38px;
+    width: 38px;
+    height: 38px;
 
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 7px;
 
-  background: rgba(8, 12, 18, 0.88);
+    background: rgba(8, 12, 18, 0.88);
 
-  color: white;
+    color: white;
 
-  font-size: 18px;
+    font-size: 18px;
 
-  cursor: pointer;
+    cursor: pointer;
 
-  backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
 }
-
 
 /* =========================================================
    MINIMAP
    ========================================================= */
 
 #minimap {
-  position: fixed;
+    position: fixed;
 
-  top: 60px;
-  right: 12px;
+    top: 60px;
+    right: max(10px, env(safe-area-inset-right));
 
-  z-index: 60;
+    z-index: 60;
 
-  width: 145px;
-  height: 145px;
+    width: 145px;
+    height: 145px;
 
-  border: 2px solid rgba(255, 255, 255, 0.22);
-  border-radius: 8px;
+    border: 2px solid rgba(255, 255, 255, 0.22);
+    border-radius: 8px;
 
-  background: rgba(5, 8, 12, 0.78);
+    background: rgba(5, 8, 12, 0.78);
 
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
 }
-
 
 /* =========================================================
    MOBILE
@@ -1232,129 +1284,123 @@ h1 span {
 
 @media (max-width: 700px) {
 
-  #hud {
-    top: 8px;
+    #hud {
+        top: max(
+            56px,
+            calc(env(safe-area-inset-top) + 50px)
+        );
 
-    width: calc(100vw - 16px);
-  }
+        width: calc(100vw - 16px);
+    }
 
-  #hudMain {
-    justify-content: flex-start;
+    #hudMain {
+        gap: 3px;
+    }
 
-    overflow-x: auto;
+    .hudCard {
+        padding: 5px 6px;
+        border-radius: 6px;
+    }
 
-    padding-right: 42px;
+    .hudLabel {
+        font-size: 6px;
+        margin-bottom: 3px;
+    }
 
-    scrollbar-width: none;
-  }
+    .hudValue {
+        font-size: 11px;
+    }
 
-  #hudMain::-webkit-scrollbar {
-    display: none;
-  }
+    .hudSmall {
+        font-size: 6px;
+    }
 
-  .hudCard {
-    flex: 0 0 auto;
+    #strongestTornado {
+        margin-top: 2px;
+        font-size: 7px;
+        gap: 3px;
+    }
 
-    min-width: 92px;
+    #strongestEF {
+        font-size: 7px;
+    }
 
-    padding: 7px 8px;
-  }
+    .speedMax {
+        font-size: 6px;
+    }
 
-  .hudLabel {
-    font-size: 8px;
-  }
+    .hudBar {
+        height: 3px;
+        margin-top: 3px;
+    }
 
-  .hudValue {
-    font-size: 16px;
-  }
+    #hudMenu {
+        width: min(250px, calc(100vw - 16px));
+    }
 
-  #hudHealth {
-    min-width: 100px;
-  }
+    #minimap {
+        right: max(8px, env(safe-area-inset-right));
+        bottom: max(
+            112px,
+            calc(env(safe-area-inset-bottom) + 102px)
+        );
 
-  #hudStorm {
-    min-width: 105px;
-  }
+        top: auto;
 
-  #hudDistance {
-    min-width: 120px;
-  }
+        width: 96px;
+        height: 96px;
+    }
 
-  #hudCoins {
-    min-width: 82px;
-  }
+    #menuToggle,
+    #fullscreenButton {
+        width: 34px;
+        height: 34px;
+    }
 
-  #hudSpeed {
-    min-width: 105px;
-  }
+    #touchControls {
+        position: fixed;
+        display: flex;
 
-  #minimap {
-    top: 58px;
-    right: 8px;
+        align-items: flex-end;
+        justify-content: space-between;
 
-    width: 125px;
-    height: 125px;
-  }
+        left: max(18px, env(safe-area-inset-left));
+        right: max(18px, env(safe-area-inset-right));
+        bottom: max(18px, env(safe-area-inset-bottom));
 
-  #menuToggle {
-    top: 8px;
-    right: 8px;
+        z-index: 80;
 
-    width: 34px;
-    height: 34px;
-  }
-
-  #fullscreenButton {
-    top: 8px;
-    right: 50px;
-
-    width: 34px;
-    height: 34px;
-  }
-
-  #hudMenu {
-    top: 42px;
-    right: 0;
-
-    width: min(230px, calc(100vw - 20px));
-  }
-
-  #touchControls {
-    z-index: 80;
-  }
+        pointer-events: none;
+    }
 }
-
 
 /* =========================================================
    VERY SMALL PHONES
    ========================================================= */
 
-@media (max-width: 420px) {
+@media (max-width: 380px) {
 
-  #hudMain {
-    gap: 4px;
-  }
+    #hud {
+        width: calc(100vw - 8px);
+    }
 
-  .hudCard {
-    min-width: 82px;
+    #hudMain {
+        gap: 2px;
+    }
 
-    padding: 6px;
-  }
+    .hudCard {
+        padding: 4px;
+    }
 
-  .hudValue {
-    font-size: 14px;
-  }
+    .hudLabel {
+        font-size: 5px;
+    }
 
-  #hudDistance {
-    min-width: 105px;
-  }
+    .hudValue {
+        font-size: 10px;
+    }
 
-  #hudSpeed {
-    min-width: 92px;
-  }
-
-  #minimap {
-    width: 110px;
-    height: 110px;
-  }
+    #strongestTornado {
+        font-size: 6px;
+    }
 }

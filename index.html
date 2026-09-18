@@ -25,29 +25,96 @@
   </div>
 
   <div id="hud">
-    <div id="stats">
-      <div>Coins: <span id="coinCount">2000</span></div>
-      <div>Vehicle: <span id="vehicleName">Beater Truck</span></div>
-      <div>Probe: <span id="probeStatus">Ready</span></div>
-      <div>Health: <span id="healthValue">100</span></div>
-      <div id="healthBar"><div id="healthFill"></div></div>
-      <div class="speedReadout"><span id="speedValue">0</span> km/h <span class="speedMax">/ <span id="speedMax">25</span></span></div>
-      <div id="speedBar"><div id="speedFill"></div></div>
+    <div id="hudMain">
+      <div id="hudHealth" class="hudCard">
+        <div class="hudLabel">HEALTH</div>
+        <div class="hudValue">
+          <span id="healthValue">100</span>
+        </div>
+        <div id="healthBar" class="hudBar">
+          <div id="healthFill"></div>
+        </div>
+      </div>
+
+      <div id="hudStorm" class="hudCard">
+        <div class="hudLabel">TORNADO</div>
+        <div class="hudValue">
+          <span id="tornadoTotal">0</span>
+          <span class="hudSmall">TOTAL</span>
+        </div>
+
+        <div id="strongestTornado">
+          <span class="hudSmall">STRONGEST</span>
+          <span id="strongestEF">--</span>
+        </div>
+      </div>
+
+      <div id="hudDistance" class="hudCard">
+        <div class="hudLabel">STORM DISTANCE</div>
+        <div class="hudValue">
+          <span id="stormDist">--</span>
+          <span class="hudSmall">m</span>
+        </div>
+
+        <div id="radarBar" class="hudBar">
+          <div id="radarFill"></div>
+        </div>
+      </div>
+
+      <div id="hudCoins" class="hudCard">
+        <div class="hudLabel">COINS</div>
+        <div class="hudValue">
+          🪙 <span id="coinCount">2000</span>
+        </div>
+      </div>
+
+      <div id="hudSpeed" class="hudCard">
+        <div class="hudLabel">SPEED</div>
+        <div class="hudValue">
+          <span id="speedValue">0</span>
+          <span class="hudSmall">km/h</span>
+        </div>
+
+        <div class="speedMax">
+          MAX <span id="speedMax">25</span>
+        </div>
+
+        <div id="speedBar" class="hudBar">
+          <div id="speedFill"></div>
+        </div>
+      </div>
+
     </div>
-    <div id="radar">
-      <div>Storm Distance: <span id="stormDist">--</span>m</div>
-      <div id="radarBar"><div id="radarFill"></div></div>
-    </div>
-    <div id="tornadoStatus">
-      <div class="statusTitle">Tornado Status</div>
-      <div>Total: <span id="tornadoTotal">0</span></div>
-      <div>EF1: <span id="ef1Count">0</span> · EF2: <span id="ef2Count">0</span></div>
-      <div>EF3: <span id="ef3Count">0</span> · EF4: <span id="ef4Count">0</span> · EF5: <span id="ef5Count">0</span></div>
-    </div>
-    <div id="shopActions">
-      <button id="garageButton" type="button">Garage</button>
-      <button id="probeShopButton" type="button">Probe Shop</button>
-      <button id="repairButton" type="button">Repair · 0c</button>
+
+    <div id="hudMenu" class="hidden">
+
+      <div class="menuSection">
+        <div class="menuTitle">VEHICLE</div>
+        <div id="vehicleName">Beater Truck</div>
+      </div>
+
+      <div class="menuSection">
+        <div class="menuTitle">PROBE</div>
+        <div id="probeStatus">Ready</div>
+      </div>
+
+      <div class="menuSection">
+        <div class="menuTitle">TORNADO COUNTS</div>
+
+        <div class="efGrid">
+          <span>EF1 <b id="ef1Count">0</b></span>
+          <span>EF2 <b id="ef2Count">0</b></span>
+          <span>EF3 <b id="ef3Count">0</b></span>
+          <span>EF4 <b id="ef4Count">0</b></span>
+          <span>EF5 <b id="ef5Count">0</b></span>
+        </div>
+      </div>
+
+      <div id="shopActions">
+        <button id="garageButton" type="button">Garage</button>
+        <button id="probeShopButton" type="button">Probe Shop</button>
+        <button id="repairButton" type="button">Repair · 0c</button>
+      </div>
     </div>
   </div>
 

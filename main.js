@@ -3246,12 +3246,19 @@ document.getElementById('garageClose').addEventListener('click', toggleGarage);
 document.getElementById('probeShopClose').addEventListener('click', toggleProbeShop);
 document.getElementById('repairButton').addEventListener('click', tryRepairVehicle);
 
+// ---------- Compact HUD Menu ----------
 const menuToggle = document.getElementById('menuToggle');
-const hud = document.getElementById('hud');
+const hudMenu = document.getElementById('hudMenu');
 menuToggle.addEventListener('click', () => {
-  const hidden = hud.classList.toggle('collapsed');
-  menuToggle.setAttribute('aria-expanded', String(!hidden));
-  menuToggle.setAttribute('aria-label', hidden ? 'Show menu' : 'Hide menu');
+  const hidden = hudMenu.classList.toggle('hidden');
+  menuToggle.setAttribute(
+    'aria-expanded',
+    String(!hidden)
+  );
+  menuToggle.setAttribute(
+    'aria-label',
+    hidden ? 'Show menu' : 'Hide menu'
+  );
   menuToggle.textContent = hidden ? '☰' : '×';
 });
 
@@ -3402,7 +3409,7 @@ function tryRepairVehicle() {
   const cost = getRepairCost();
   if (cost <= 0) return;
   if (coins < cost) {
-    document.getElementById('probeStatus').textContent = 'Not enough coins to repair';
+    document.getElementById('repairButton').textContent = 'Not enough coins to repair';
     return;
   }
   coins -= cost;
@@ -3842,13 +3849,14 @@ function updateProbes(dt) {
     probeCooldown -= dt;
   }
 
-  const probeStatus = document.getElementById('probeStatus');
-  if (probeCooldown > 0) {
+  if (probeInventory[activeProbeType] <= 0) {
+    probeStatus.textContent = 'Buy a probe in shop';
+} else if (probeCooldown > 0) {
     probeStatus.textContent =
-      `Probe cooldown: ${probeCooldown.toFixed(1)}s`;
-  } else {
+        `Probe cooldown: ${probeCooldown.toFixed(1)}s`;
+} else {
     probeStatus.textContent = 'Probe ready';
-  }
+}
 
   for (let i = probeMarkers.length - 1; i >= 0; i--) {
     const p = probeMarkers[i];
