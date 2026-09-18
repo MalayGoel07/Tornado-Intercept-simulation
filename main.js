@@ -16,7 +16,7 @@ const SCREEN_SHAKE_CORE_BOOST = 5;
 const SCREEN_SHAKE_BY_CLASS = {EF1: 0.3,EF2: 0.45,EF3: 0.6,EF4: 0.85,EF5: 1,};
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -25,7 +25,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 const composer = new EffectComposer(renderer);
 const renderPass = new RenderPass(scene, camera);
-const ssaoPass = new SSAOPass(scene,camera,Math.floor(window.innerWidth * 0.5),Math.floor(window.innerHeight * 0.5));
+const ssaoPass = new SSAOPass(scene,camera,Math.floor(window.innerWidth * 0.3),Math.floor(window.innerHeight * 0.3));
 ssaoPass.kernelRadius = 3;
 ssaoPass.minDistance = 0.005;
 ssaoPass.maxDistance = 0.12;
@@ -101,7 +101,7 @@ scene.add(new THREE.AmbientLight(0x687b9c, 0.25));
 const sun = new THREE.DirectionalLight(0xffe6bd, 2.2);
 sun.position.set(60, 100, 40);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(512, 512);
 sun.shadow.camera.left = -100;
 sun.shadow.camera.right = 100;
 sun.shadow.camera.top = 100;
@@ -131,7 +131,7 @@ scene.add(grid);
 // ---------- Roads and buildings ----------
 const structures = [];
 const largeDebris = [];
-const HOUSE_CAP = 70;
+const HOUSE_CAP = 50;
 const HOUSE_RESPAWN_INTERVAL = 60;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 800, halfWidth: 4.25 };
 const ROAD_SIDEWALK_WIDTH = 1.35;
@@ -1734,9 +1734,9 @@ let vehicleSmokeEmitTimer = 0;
 const SMOKE_SETTINGS = [
   // Stromer - sedan
   {
-    rate: 0.10,
+    rate: 0.08,
     size: 0.55,
-    life: 0.8,
+    life: 0.5,
     spread: 0.28,
     rise: 1.2,
     rearOffset: 2.55,
@@ -1745,9 +1745,9 @@ const SMOKE_SETTINGS = [
 
   // Chaser Rig - truck
   {
-    rate: 0.045,
-    size: 0.8,
-    life: 1.2,
+    rate: 0.04,
+    size: 0.6,
+    life: 0.7,
     spread: 0.4,
     rise: 1.5,
     rearOffset: 3.35,
@@ -1756,9 +1756,9 @@ const SMOKE_SETTINGS = [
 
   // AIV
   {
-    rate: 0.075,
-    size: 0.7,
-    life: 1.0,
+    rate: 0.05,
+    size: 0.5,
+    life: 0.7,
     spread: 0.35,
     rise: 1.35,
     rearOffset: 3.35,
@@ -2068,12 +2068,12 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
 
   group.scale.set(3 * tornadoClass.size,tornadoClass.size,3 * tornadoClass.size);
   scene.add(group);
-  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(3.5,14,80,32,8,true),new THREE.MeshStandardMaterial({color: 0xb8c5d1,transparent: true,opacity: 0.42,roughness: 0.9,side: THREE.DoubleSide,}));
+  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(3.5,14,80,25,5,true),new THREE.MeshStandardMaterial({color: 0xb8c5d1,transparent: true,opacity: 0.42,roughness: 0.9,side: THREE.DoubleSide,}));
   funnel.position.y = 40;
   funnel.rotation.x = Math.PI;
   group.add(funnel);
   const innerFunnel = new THREE.Mesh(
-    new THREE.CylinderGeometry(2.2,8,54,24,6,true),
+    new THREE.CylinderGeometry(2.2,8,54,18,4,true),
     new THREE.MeshStandardMaterial({color: 0x4d6072,transparent: true,opacity: 0.44,side: THREE.DoubleSide,
     })
   );
@@ -2107,7 +2107,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   // =====================================================
 
   const dustParticleCount = Math.round(
-    40 + tornadoClass.size * 20
+    25 + tornadoClass.size * 10
   );
 
   const dustPositions = new Float32Array(
@@ -2581,9 +2581,9 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
 createTornado();
 
 // ---------- Vegetation ----------
-const TREE_CAP = 200;
-const GRASS_CAP = 2000;
-const VEGETATION_RESPAWN_INTERVAL = 30;
+const TREE_CAP = 150;
+const GRASS_CAP = 1000;
+const VEGETATION_RESPAWN_INTERVAL = 45;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
 
@@ -2677,7 +2677,7 @@ function addTree() {
     const trunk = new THREE.Mesh(treeTrunkGeometry, treeTrunkMaterials[materialIndex]);
     trunk.position.y = height / 2;
     trunk.scale.set(trunkScale * radiusScale, height / 3.5, trunkScale * radiusScale);
-    trunk.castShadow = true;
+    trunk.castShadow = false;
     trunk.receiveShadow = true;
     tree.add(trunk);
     return trunk;
@@ -2690,14 +2690,14 @@ function addTree() {
     crown.position.y = 4.7;
     crown.scale.set(canopyScale, THREE.MathUtils.randFloat(0.9, 1.2), canopyScale);
     crown.rotation.y = THREE.MathUtils.randFloatSpread(0.3);
-    crown.castShadow = true;
+    crown.castShadow = false;
     tree.add(crown);
 
     const upperCrown = new THREE.Mesh(treeUpperCrownGeometry, treeCrownMaterials[materialIndex]);
     upperCrown.position.y = 6.25;
     upperCrown.scale.set(canopyScale * 0.9, THREE.MathUtils.randFloat(0.85, 1.15), canopyScale * 0.9);
     upperCrown.rotation.y = Math.PI / 12;
-    upperCrown.castShadow = true;
+    upperCrown.castShadow = false;
     tree.add(upperCrown);
   }
 
@@ -2720,7 +2720,7 @@ function addTree() {
         canopyScale * THREE.MathUtils.randFloat(0.62, 0.9),
         canopyScale * THREE.MathUtils.randFloat(0.78, 1.05)
       );
-      crown.castShadow = true;
+      crown.castShadow = false;
       tree.add(crown);
     }
   }
@@ -2736,7 +2736,7 @@ function addTree() {
         canopyScale * THREE.MathUtils.randFloat(0.72, 0.95)
       );
       crown.rotation.y = i * 0.7;
-      crown.castShadow = true;
+      crown.castShadow = false;
       tree.add(crown);
     }
   }
@@ -2752,7 +2752,7 @@ function addTree() {
         i / 5 * Math.PI * 2,
         THREE.MathUtils.randFloat(0.45, 0.85)
       );
-      branch.castShadow = true;
+      branch.castShadow = false;
       tree.add(branch);
     }
   }
@@ -4786,30 +4786,35 @@ function updateCamera(dt) {
 }
 
 function animate() {
-  requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+    requestAnimationFrame(animate);
 
-  updateTIVDeployment(dt);
-  updateVehicle(dt);
-  updateVehicleSmoke(dt);
+    const dt = Math.min(clock.getDelta(), 0.05);
 
-  updateTornado(dt);
-  updateStructures(dt);
-  updateStreetLamps(dt);
-  updateLargeDebris(dt);
-  updateVegetation(dt);
-  updateRain(dt);
-  updateWeather(dt);
-  updateProbes(dt);
-  updateHUD();
-  updateMinimap();
+    // ===============================
+    // CPU / GAME LOGIC TIME
+    // ===============================
+    const cpuStart = performance.now();
 
-  if (!fullMap.classList.contains('hidden')) {
-    drawFullMap();
-  }
+    updateTIVDeployment(dt);
+    updateVehicle(dt);
+    updateVehicleSmoke(dt);
 
-  updateCamera(dt);
+    updateTornado(dt);
+    updateStructures(dt);
+    updateStreetLamps(dt);
+    updateLargeDebris(dt);
+    updateVegetation(dt);
+    updateRain(dt);
+    updateWeather(dt);
+    updateProbes(dt);
+    updateHUD();
+    updateMinimap();
 
-  composer.render();
+    if (!fullMap.classList.contains('hidden')) {
+        drawFullMap();
+    }
+
+    updateCamera(dt);
+    composer.render();
 }
 animate();
