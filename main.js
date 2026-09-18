@@ -101,7 +101,7 @@ scene.add(new THREE.AmbientLight(0x687b9c, 0.25));
 const sun = new THREE.DirectionalLight(0xffe6bd, 2.2);
 sun.position.set(60, 100, 40);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.camera.left = -100;
 sun.shadow.camera.right = 100;
 sun.shadow.camera.top = 100;
@@ -131,7 +131,7 @@ scene.add(grid);
 // ---------- Roads and buildings ----------
 const structures = [];
 const largeDebris = [];
-const HOUSE_CAP = 90;
+const HOUSE_CAP = 70;
 const HOUSE_RESPAWN_INTERVAL = 60;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 800, halfWidth: 4.25 };
 const ROAD_SIDEWALK_WIDTH = 1.35;
@@ -924,7 +924,7 @@ const cloudMaterial = new THREE.MeshStandardMaterial({
   opacity: 0.72,
 });
 const cloudPuffGeometry = new THREE.SphereGeometry(5, 12, 8);
-for (let i = 0; i < 80; i++) {
+for (let i = 0; i < 45; i++) {
   const cloud = new THREE.Group();
   const puffCount = THREE.MathUtils.randInt(4, 8);
   for (let j = 0; j < puffCount; j++) {
@@ -2581,8 +2581,8 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
 createTornado();
 
 // ---------- Vegetation ----------
-const TREE_CAP = 300;
-const GRASS_CAP = 3000;
+const TREE_CAP = 200;
+const GRASS_CAP = 2000;
 const VEGETATION_RESPAWN_INTERVAL = 30;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
