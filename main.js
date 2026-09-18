@@ -20,7 +20,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = false;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 const composer = new EffectComposer(renderer);
@@ -133,9 +133,9 @@ const structures = [];
 const largeDebris = [];
 const HOUSE_CAP = 50;
 const HOUSE_RESPAWN_INTERVAL = 60;
-const ROAD_LAYOUT = { count: 3, spacing: 75, length: 800, halfWidth: 4.25 };
-const ROAD_SIDEWALK_WIDTH = 1.35;
-const ZEBRA_CROSSING_WIDTH = 2.6;
+const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.25 };
+const ROAD_SIDEWALK_WIDTH = 1.25;
+const ZEBRA_CROSSING_WIDTH = 2.5;
 let houseRespawnTimer = 0;
 const asphaltTexture = createSurfaceTexture('#383c40', ['#22262a', '#4c5052', '#5b5c58'], 48, 4);
 const roadMaterial = new THREE.MeshStandardMaterial({ color: 0xb4b4b0, map: asphaltTexture, roughness: 0.95 });
@@ -168,7 +168,7 @@ function addStreetLamp(road, position, side, isHorizontal) {
   if (!isHorizontal) lamp.rotation.y = Math.PI / 2;
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 7, 10), lampPoleMaterial);
   pole.position.y = 3.5;
-  pole.castShadow = true;
+  pole.castShadow = false;
   lamp.add(pole);
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1.35), lampPoleMaterial);
   arm.position.set(0, 6.75, -side * 0.65);
@@ -378,14 +378,14 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
   roofLeft.position.set(-width * 0.245,height + roofHeight * 0.5,0);
   roofLeft.rotation.z = roofAngle;
   roofLeft.castShadow = true;
-  roofLeft.receiveShadow = true;
+  roofLeft.receiveShadow = false;
   building.add(roofLeft);
 
   const roofRight = new THREE.Mesh(roofPanelGeometry,houseRoofMaterial);
   roofRight.position.set(width * 0.245,height + roofHeight * 0.5,0);
   roofRight.rotation.z = -roofAngle;
   roofRight.castShadow = true;
-  roofRight.receiveShadow = true;
+  roofRight.receiveShadow = false;
   building.add(roofRight);
 
   const ridge = new THREE.Mesh(new THREE.BoxGeometry(width * 0.08, 0.18, depth + 0.85),houseMetalMaterial);
@@ -440,7 +440,7 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
   const door = new THREE.Mesh(new THREE.BoxGeometry(doorWidth,doorHeight,0.12),doorMaterial);
 
   door.position.set(0,doorHeight / 2 + 0.35,depth / 2 + 0.07);
-  door.castShadow = true;
+  door.castShadow = false;
   building.add(door);
   const doorFrameTop = new THREE.Mesh(new THREE.BoxGeometry(doorWidth + 0.25,0.14,0.16),houseTrimMaterial);
 
@@ -463,7 +463,7 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
   const porch = new THREE.Mesh(new THREE.BoxGeometry( porchWidth, 0.18, 1.65),houseWoodMaterial);
   porch.position.set( 0, 0.1, depth / 2 + 0.85);
 
-  porch.castShadow = true;
+  porch.castShadow = false;
   porch.receiveShadow = true;
   building.add(porch);
 
@@ -495,7 +495,7 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
   if (height > 6) {
     const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.5, 0.65),houseTrimMaterial);
     chimney.position.set(width * 0.22,height + roofHeight * 0.65,-depth * 0.12);
-    chimney.castShadow = true;
+    chimney.castShadow = false;
     building.add(chimney);
     const chimneyCap = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.12, 0.82),houseMetalMaterial);
     chimneyCap.position.set(chimney.position.x,chimney.position.y + 0.78,chimney.position.z);
@@ -504,7 +504,7 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
 
   const ac = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.6, 0.7),houseMetalMaterial);
   ac.position.set(-width * 0.28,0.9,-depth / 2 - 0.38);
-  ac.castShadow = true;
+  ac.castShadow = false;
   building.add(ac);
   const acFan = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.04, 12),houseGarageMaterial);
   acFan.rotation.x = Math.PI / 2;
@@ -647,8 +647,8 @@ function createHouseDebris(building, tornado) {
     fragment.quaternion.copy(worldRotation);
     fragment.rotateX(THREE.MathUtils.randFloatSpread(0.4));
     fragment.rotateY(THREE.MathUtils.randFloatSpread(0.4));
-    fragment.castShadow = true;
-    fragment.receiveShadow = true;
+    fragment.castShadow = false;
+    fragment.receiveShadow = false;
     fragment.userData.velocity = radialDirection.clone()
       .multiplyScalar(THREE.MathUtils.randFloat(windStrength * 0.45, windStrength))
       .addScaledVector(tangentialDirection, THREE.MathUtils.randFloat(-windStrength * 0.45, windStrength * 0.45))
@@ -1338,12 +1338,12 @@ function addWheel(group, x, y, z, radius, width) {
   const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,width,24,2),tireSidewallMat);
   tire.rotation.z = Math.PI / 2;
   tire.position.set(x, y, z);
-  tire.castShadow = true;
+  tire.castShadow = false;
   group.add(tire);
   const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.56,radius * 0.56,width + 0.03,20),rimMat);
   rim.rotation.z = Math.PI / 2;
   rim.position.set(x, y, z);
-  rim.castShadow = true;
+  rim.castShadow = false;
   group.add(rim);
   const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.18,radius * 0.18,width + 0.05,16),darkMetalMat);
   hub.rotation.z = Math.PI / 2;
@@ -1356,7 +1356,7 @@ function addWindowPanel(group,width,height,depth,position,rotationY = 0) {
   const glass = new THREE.Mesh( new THREE.BoxGeometry(width, height, depth),windshieldMat);
   glass.position.copy(position);
   glass.rotation.y = rotationY;
-  glass.castShadow = true;
+  glass.castShadow = false;
   group.add(glass);
   const frame = new THREE.Mesh(
     new THREE.BoxGeometry(
@@ -2582,8 +2582,7 @@ createTornado();
 
 // ---------- Vegetation ----------
 const TREE_CAP = 150;
-const GRASS_CAP = 1000;
-const VEGETATION_RESPAWN_INTERVAL = 45;
+const VEGETATION_RESPAWN_INTERVAL = 60;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
 
@@ -2597,25 +2596,8 @@ const treeTrunkMaterials = [0x4a2c1b, 0x5a3822, 0x68432a].map((color) => new THR
 const treeCrownMaterials = [0x244b25, 0x315c2b, 0x3a6730].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
 const treeAutumnMaterials = [0x6b7f31, 0x8a7530, 0x7b4f2a].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.92 }));
 const deadTreeMaterial = new THREE.MeshStandardMaterial({ color: 0x5b4b3d, roughness: 1 });
-const grassGeometry = new THREE.ConeGeometry(0.07, 0.8, 4);
-const grassMaterial = new THREE.MeshStandardMaterial({ color: 0x5f8f38, roughness: 1, vertexColors: true });
+
 const trees = [];
-const grass = [];
-const grassBladeCapacity = GRASS_CAP * 3;
-const grassBlades = new THREE.InstancedMesh(grassGeometry, grassMaterial, grassBladeCapacity);
-const grassDummy = new THREE.Object3D();
-const grassFreeSlots = [];
-let nextGrassSlot = 0;
-grassBlades.castShadow = false;
-grassBlades.receiveShadow = true;
-for (let i = 0; i < grassBladeCapacity; i++) {
-  grassDummy.position.set(0, -100, 0);
-  grassDummy.scale.setScalar(0);
-  grassDummy.updateMatrix();
-  grassBlades.setMatrixAt(i, grassDummy.matrix);
-}
-grassBlades.instanceMatrix.needsUpdate = true;
-vegetationGroup.add(grassBlades);
 const TREE_FLIGHT_SPEED_BY_CLASS = {
   EF1: 0,
   EF2: 2,
@@ -2773,44 +2755,10 @@ function addTree() {
   return true;
 }
 
-function addGrass() {
-  const position = randomVegetationPosition();
-  if (!position || (grassFreeSlots.length < 3 && nextGrassSlot + 3 > grassBladeCapacity)) return false;
-  const slots = grassFreeSlots.length >= 3
-    ? [grassFreeSlots.pop(), grassFreeSlots.pop(), grassFreeSlots.pop()]
-    : [nextGrassSlot++, nextGrassSlot++, nextGrassSlot++];
-  for (let i = 0; i < 3; i++) {
-    grassDummy.position.set(
-      position.x + THREE.MathUtils.randFloatSpread(0.35),
-      0.4,
-      position.z + THREE.MathUtils.randFloatSpread(0.35)
-    );
-    grassDummy.rotation.set(0, Math.random() * Math.PI, THREE.MathUtils.randFloat(-0.25, 0.25));
-    grassDummy.scale.setScalar(THREE.MathUtils.randFloat(0.7, 1.3));
-    grassDummy.updateMatrix();
-    grassBlades.setMatrixAt(slots[i], grassDummy.matrix);
-    grassBlades.setColorAt(slots[i], new THREE.Color().setHSL(0.23 + THREE.MathUtils.randFloatSpread(0.035), THREE.MathUtils.randFloat(0.38, 0.62), THREE.MathUtils.randFloat(0.28, 0.42)));
-  }
-  grassBlades.instanceMatrix.needsUpdate = true;
-  if (grassBlades.instanceColor) grassBlades.instanceColor.needsUpdate = true;
-  grass.push({ position, slots });
-  return true;
-}
 
 function removeVegetation(list, index) {
   const vegetation = list[index];
-  if (list === grass) {
-    for (const slot of vegetation.slots) {
-      grassDummy.position.set(0, -100, 0);
-      grassDummy.scale.setScalar(0);
-      grassDummy.updateMatrix();
-      grassBlades.setMatrixAt(slot, grassDummy.matrix);
-      grassFreeSlots.push(slot);
-    }
-    grassBlades.instanceMatrix.needsUpdate = true;
-  } else {
-    vegetationGroup.remove(vegetation);
-  }
+  vegetationGroup.remove(vegetation);
   list.splice(index, 1);
 }
 
@@ -2857,21 +2805,13 @@ function updateVegetation(dt) {
     }
   }
 
-  for (let i = grass.length - 1; i >= 0; i--) {
-    const tuft = grass[i];
-    const erased = tornadoes.some((tornado) => tuft.position.distanceTo(tornado.group.position) <= tornado.dangerRadius);
-    if (erased) removeVegetation(grass, i);
-  }
-
   vegetationRespawnTimer += dt;
   if (vegetationRespawnTimer < VEGETATION_RESPAWN_INTERVAL) return;
   vegetationRespawnTimer = 0;
   while (trees.length < TREE_CAP && addTree()) {}
-  while (grass.length < GRASS_CAP && addGrass()) {}
 }
 
 while (trees.length < TREE_CAP && addTree()) {}
-while (grass.length < GRASS_CAP && addGrass()) {}
 
 // ---------- Probes ----------
 let probeCooldown = 0;
@@ -4790,11 +4730,7 @@ function animate() {
 
     const dt = Math.min(clock.getDelta(), 0.05);
 
-    // ===============================
-    // CPU / GAME LOGIC TIME
-    // ===============================
-    const cpuStart = performance.now();
-
+  
     updateTIVDeployment(dt);
     updateVehicle(dt);
     updateVehicleSmoke(dt);
