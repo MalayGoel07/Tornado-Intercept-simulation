@@ -1685,7 +1685,7 @@ function persistUnlockedTiers() {
   }
 }
 let currentTierIndex = 0;
-let coins = 10000;
+let coins = 2000;
 const CHASER_DEPLOY_TIME = 5;
 let chaserDeploymentState = 'retracted'; // 'retracted' | 'deploying' | 'deployed' | 'retracting'
 let chaserDeploymentProgress = 0;
