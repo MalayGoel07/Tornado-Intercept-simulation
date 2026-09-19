@@ -1038,3 +1038,124 @@ canvas { display: block; touch-action: none; }
         max-height: calc(100vh - 58px);
     }
 }
+@media (max-width:700px){
+#garage,#probeShop{
+padding:calc(env(safe-area-inset-top) + 48px) 10px calc(env(safe-area-inset-bottom) + 10px);
+justify-content:flex-start;
+gap:7px;
+overflow:hidden;
+}
+#garage h2,#probeShop h2{
+font-size:20px;
+margin:0;
+flex:none;
+}
+#probeShopCapacity{
+font-size:11px;
+flex:none;
+}
+#garageList,#probeShopList{
+width:100%;
+max-width:420px;
+max-height:calc(100dvh - 150px);
+overflow-y:auto;
+display:grid;
+grid-template-columns:repeat(2,minmax(0,1fr));
+gap:7px;
+padding:2px;
+}
+.vehicleCard,.probeCard{
+width:100%;
+padding:9px 6px;
+border-radius:8px;
+}
+.vehicleCard h3,.probeCard h3{
+font-size:13px;
+margin-bottom:4px;
+}
+.vehicleCard p,.probeCard p{
+font-size:10px;
+line-height:1.25;
+margin:2px 0;
+}
+.probeCard button{
+width:100%;
+min-height:36px;
+margin-top:6px;
+padding:6px 4px;
+font-size:10px;
+}
+#garageClose,#probeShopClose{
+width:120px;
+height:34px;
+min-height:34px;
+flex:none;
+margin-top:2px;
+font-size:11px;
+}
+#minimap{
+top:165px;
+right:max(8px,env(safe-area-inset-right));
+bottom:auto;
+width:96px;
+height:96px;
+z-index:100;
+}
+}
+@media (max-width:380px){
+#garage,#probeShop{
+padding-top:calc(env(safe-area-inset-top) + 42px);
+}
+#garage h2,#probeShop h2{
+font-size:18px;
+}
+#garageList,#probeShopList{
+max-height:calc(100dvh - 135px);
+grid-template-columns:1fr;
+}
+.vehicleCard,.probeCard{
+padding:8px;
+}
+#minimap{
+top:160px;
+width:82px;
+height:82px;
+}
+}
+@media (orientation:landscape) and (max-height:600px){
+#garage,#probeShop{
+padding:calc(env(safe-area-inset-top) + 38px) 10px calc(env(safe-area-inset-bottom) + 8px);
+gap:5px;
+}
+#garage h2,#probeShop h2{
+font-size:18px;
+}
+#garageList,#probeShopList{
+max-width:760px;
+max-height:calc(100dvh - 105px);
+grid-template-columns:repeat(4,minmax(0,1fr));
+gap:6px;
+}
+.vehicleCard,.probeCard{
+padding:7px 5px;
+}
+.vehicleCard h3,.probeCard h3{
+font-size:12px;
+}
+.vehicleCard p,.probeCard p{
+font-size:9px;
+}
+#garageClose,#probeShopClose{
+height:30px;
+min-height:30px;
+}
+#minimap{
+top:50%;
+right:max(8px,env(safe-area-inset-right));
+bottom:auto;
+width:88px;
+height:88px;
+transform:translateY(-50%);
+z-index:100;
+}
+}

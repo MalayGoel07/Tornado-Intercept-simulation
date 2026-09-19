@@ -8,21 +8,16 @@
     box-sizing: border-box;
 }
 
-html,
-body {
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
+html,body{
+width:100%;
+height:100%;
+overflow:hidden;
 }
-
-body {
-    font-family:
-        Arial,
-        Helvetica,
-        sans-serif;
-
-    background: #05070d;
-    color: white;
+body{
+font-family:Arial,Helvetica,sans-serif;
+background:#05070d;
+color:white;
+-webkit-tap-highlight-color:transparent;
 }
 
 
@@ -823,45 +818,6 @@ h1 span {
     transform: translateY(1px);
 }
 
-
-@media (max-width: 700px) {
-    #tutorialButton,
-    #startGameButton {
-        margin-left: auto;
-        margin-right: auto;
-    }
-    .content {
-        left: 7%;
-        right: 7%;
-        top: 45%;
-        text-align: center;
-    }
-
-    h1 {
-        font-size: 50px;
-    }
-
-    h1 span {
-        letter-spacing: 5px;
-    }
-
-    .content p {
-        font-size: 13px;
-    }
-
-    .tornado {
-        left: 75%;
-        transform:
-            translateX(-50%)
-            scale(0.7);
-    }
-
-    .car {
-        bottom: 15%;
-        transform: scale(0.75);
-    }
-
-}
 /* =========================================================
    COMPACT STORM CHASER HUD
    ========================================================= */
@@ -1282,125 +1238,335 @@ h1 span {
    MOBILE
    ========================================================= */
 
-@media (max-width: 700px) {
-
-    #hud {
-        top: max(
-            56px,
-            calc(env(safe-area-inset-top) + 50px)
-        );
-
-        width: calc(100vw - 16px);
-    }
-
-    #hudMain {
-        gap: 3px;
-    }
-
-    .hudCard {
-        padding: 5px 6px;
-        border-radius: 6px;
-    }
-
-    .hudLabel {
-        font-size: 6px;
-        margin-bottom: 3px;
-    }
-
-    .hudValue {
-        font-size: 11px;
-    }
-
-    .hudSmall {
-        font-size: 6px;
-    }
-
-    #strongestTornado {
-        margin-top: 2px;
-        font-size: 7px;
-        gap: 3px;
-    }
-
-    #strongestEF {
-        font-size: 7px;
-    }
-
-    .speedMax {
-        font-size: 6px;
-    }
-
-    .hudBar {
-        height: 3px;
-        margin-top: 3px;
-    }
-
-    #hudMenu {
-        width: min(250px, calc(100vw - 16px));
-    }
-
-    #minimap {
-        right: max(8px, env(safe-area-inset-right));
-        bottom: max(
-            112px,
-            calc(env(safe-area-inset-bottom) + 102px)
-        );
-
-        top: auto;
-
-        width: 96px;
-        height: 96px;
-    }
-
-    #menuToggle,
-    #fullscreenButton {
-        width: 34px;
-        height: 34px;
-    }
-
-    #touchControls {
-        position: fixed;
-        display: flex;
-
-        align-items: flex-end;
-        justify-content: space-between;
-
-        left: max(18px, env(safe-area-inset-left));
-        right: max(18px, env(safe-area-inset-right));
-        bottom: max(18px, env(safe-area-inset-bottom));
-
-        z-index: 80;
-
-        pointer-events: none;
-    }
+@media (max-width:700px){
+#startScreen{
+min-height:100dvh;
+}
+.storm{
+min-height:100dvh;
+}
+.cloud{
+transform:scale(.7);
+transform-origin:center;
+}
+.cloud1{
+top:7%;
+left:20%;
+}
+.cloud2{
+top:15%;
+left:45%;
+transform:scale(.55);
+}
+.cloud3{
+top:25%;
+left:0;
+transform:scale(.6);
+}
+.tornado{
+left:78%;
+top:12%;
+width:260px;
+height:570px;
+transform:translateX(-50%) scale(.62);
+transform-origin:center top;
+}
+@keyframes tornadoFloat{
+0%,100%{
+transform:translateX(-50%) translateY(0) scale(.62);
+}
+50%{
+transform:translateX(-50%) translateY(-8px) scale(.62);
+}
+}
+.road{
+height:30%;
+transform:perspective(420px) rotateX(58deg);
+}
+.roadLine{
+width:55px;
+height:7px;
+}
+.car{
+width:280px;
+height:130px;
+bottom:14%;
+transform:scale(.62);
+transform-origin:left bottom;
+}
+.content{
+left:6%;
+right:6%;
+top:42%;
+width:auto;
+max-width:none;
+text-align:center;
+transform:translateY(-50%);
+}
+.subtitle{
+font-size:10px;
+letter-spacing:3px;
+margin-bottom:12px;
+}
+h1{
+font-size:clamp(42px,14vw,58px);
+line-height:.88;
+letter-spacing:-2px;
+}
+h1 span{
+font-size:.38em;
+letter-spacing:5px;
+margin-top:12px;
+}
+.content p{
+margin-top:20px;
+font-size:12px;
+line-height:1.5;
+letter-spacing:.5px;
+}
+#startGameButton{
+display:block;
+width:min(260px,85vw);
+margin:25px auto 0;
+padding:15px 20px;
+font-size:14px;
+}
+#tutorialButton{
+width:min(260px,85vw);
+margin:14px auto 0;
+padding:13px 20px;
+font-size:12px;
+}
+.hint{
+margin-top:12px;
+font-size:8px;
+letter-spacing:2px;
+}
+.lightning{
+width:4px;
+height:110px;
+}
+.lightning1{
+top:8%;
+left:68%;
+}
+.lightning2{
+top:6%;
+left:82%;
+}
+#hud{
+top:max(54px,calc(env(safe-area-inset-top) + 48px));
+left:50%;
+width:calc(100vw - 12px);
+gap:5px;
+}
+#hudMain{
+display:grid;
+grid-template-columns:repeat(5,minmax(0,1fr));
+gap:3px;
+}
+.hudCard{
+width:100%;
+padding:5px 4px;
+border-radius:5px;
+}
+.hudLabel{
+font-size:5px;
+letter-spacing:.04em;
+margin-bottom:3px;
+white-space:nowrap;
+overflow:hidden;
+text-overflow:ellipsis;
+}
+.hudValue{
+font-size:10px;
+line-height:1.1;
+}
+.hudSmall{
+font-size:5px;
+}
+#strongestTornado{
+margin-top:2px;
+font-size:6px;
+gap:2px;
+white-space:nowrap;
+}
+#strongestEF{
+font-size:6px;
+}
+.speedMax{
+font-size:5px;
+}
+.hudBar{
+height:3px;
+margin-top:3px;
+}
+#hudMenu{
+top:calc(100% + 5px);
+left:0;
+width:min(250px,calc(100vw - 16px));
+max-height:calc(100dvh - 150px);
+overflow-y:auto;
+padding:8px;
+}
+.menuSection{
+font-size:11px;
+}
+.menuTitle{
+font-size:7px;
+}
+.efGrid{
+gap:3px;
+}
+.efGrid span{
+padding:3px 1px;
+font-size:8px;
+}
+.efGrid b{
+font-size:10px;
+}
+#shopActions{
+gap:4px;
+}
+#shopActions button{
+min-height:30px;
+padding:5px;
+font-size:9px;
+}
+#menuToggle,#fullscreenButton{
+width:34px;
+height:34px;
+top:max(8px,env(safe-area-inset-top));
+font-size:16px;
+}
+#menuToggle{
+left:max(8px,env(safe-area-inset-left));
+}
+#fullscreenButton{
+right:max(8px,env(safe-area-inset-right));
+}
+#minimap{
+top:auto;
+right:max(8px,env(safe-area-inset-right));
+bottom:max(112px,calc(env(safe-area-inset-bottom) + 102px));
+width:96px;
+height:96px;
+}
+#touchControls{
+position:fixed;
+display:flex;
+align-items:flex-end;
+justify-content:space-between;
+left:max(14px,env(safe-area-inset-left));
+right:max(14px,env(safe-area-inset-right));
+bottom:max(14px,env(safe-area-inset-bottom));
+z-index:80;
+pointer-events:none;
+}
 }
 
 /* =========================================================
    VERY SMALL PHONES
    ========================================================= */
 
-@media (max-width: 380px) {
-
-    #hud {
-        width: calc(100vw - 8px);
-    }
-
-    #hudMain {
-        gap: 2px;
-    }
-
-    .hudCard {
-        padding: 4px;
-    }
-
-    .hudLabel {
-        font-size: 5px;
-    }
-
-    .hudValue {
-        font-size: 10px;
-    }
-
-    #strongestTornado {
-        font-size: 6px;
-    }
+@media (max-width:380px){
+#hud{
+width:calc(100vw - 6px);
+}
+#hudMain{
+gap:2px;
+}
+.hudCard{
+padding:4px 3px;
+}
+.hudLabel{
+font-size:4.5px;
+}
+.hudValue{
+font-size:9px;
+}
+.hudSmall{
+font-size:4.5px;
+}
+#strongestTornado{
+font-size:5px;
+}
+#strongestEF{
+font-size:5px;
+}
+.hudBar{
+height:2px;
+}
+#minimap{
+width:82px;
+height:82px;
+bottom:max(106px,calc(env(safe-area-inset-bottom) + 96px));
+}
+.content{
+top:40%;
+}
+h1{
+font-size:40px;
+}
+h1 span{
+letter-spacing:4px;
+}
+.content p{
+font-size:11px;
+}
+#startGameButton,#tutorialButton{
+width:90%;
+max-width:240px;
+}
+}
+@media (max-width:700px) and (orientation:landscape){
+.content{
+top:48%;
+left:5%;
+right:auto;
+width:42%;
+text-align:left;
+}
+h1{
+font-size:clamp(32px,8vw,52px);
+}
+.content p{
+font-size:10px;
+margin-top:12px;
+}
+#startGameButton,#tutorialButton{
+margin-left:0;
+margin-right:0;
+width:210px;
+}
+.tornado{
+left:76%;
+top:5%;
+transform:translateX(-50%) scale(.48);
+}
+@keyframes tornadoFloat{
+0%,100%{
+transform:translateX(-50%) translateY(0) scale(.48);
+}
+50%{
+transform:translateX(-50%) translateY(-6px) scale(.48);
+}
+}
+.car{
+bottom:9%;
+transform:scale(.5);
+}
+#hud{
+top:max(40px,calc(env(safe-area-inset-top) + 36px));
+width:70vw;
+}
+#minimap{
+width:82px;
+height:82px;
+right:max(8px,env(safe-area-inset-right));
+bottom:max(8px,env(safe-area-inset-bottom));
+}
+#touchControls{
+bottom:max(8px,env(safe-area-inset-bottom));
+}
 }

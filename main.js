@@ -1261,7 +1261,7 @@ function persistUnlockedTiers() {
   }
 }
 let currentTierIndex = 0;
-let coins = 100000;
+let coins = 2000;
 const CHASER_DEPLOY_TIME = 5;
 let chaserDeploymentState = 'retracted'; // 'retracted' | 'deploying' | 'deployed' | 'retracting'
 let chaserDeploymentProgress = 0;
@@ -4924,30 +4924,6 @@ function updateBuildingLOD(){
   }
 }
 
-renderer.info.autoReset=true;
-let fpsFrames=0;
-let fpsTime=performance.now();
-
-function measurePerformance(){
-  fpsFrames++;
-  const now=performance.now();
-
-  if(now-fpsTime>=1000){
-    console.log({
-      fps:(fpsFrames*1000/(now-fpsTime)).toFixed(1),
-      calls:renderer.info.render.calls,
-      triangles:renderer.info.render.triangles,
-      geometries:renderer.info.memory.geometries,
-      textures:renderer.info.memory.textures,
-      trees:trees.length,
-      tornadoes:tornadoes.length
-    });
-
-    fpsFrames=0;
-    fpsTime=now;
-  }
-}
-
 function animate() {
   requestAnimationFrame(animate);
 
@@ -4999,6 +4975,5 @@ function animate() {
   if (!fullMap.classList.contains('hidden')) {drawFullMap();}
   updateCamera(dt);
   composer.render();
-  measurePerformance();
 }
 animate();
