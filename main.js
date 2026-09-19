@@ -212,7 +212,7 @@ function addRoad(position, size) {
       0.055,
       isHorizontal ? side * (roadWidth / 2 + ROAD_SIDEWALK_WIDTH / 2) : 0
     );
-    sidewalk.receiveShadow = true;
+    sidewalk.receiveShadow = false;
     road.add(sidewalk);
   }
 
@@ -309,7 +309,7 @@ function addIntersectionCrosswalks() {
             0.18,
             z + direction.z + (direction.horizontal ? 0 : offset)
           );
-          stripe.receiveShadow = true;
+          stripe.receiveShadow = false;
           scene.add(stripe);
         }
       }
@@ -350,7 +350,7 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
       drivewayMaterial
     );
     driveway.position.set(0, 0.025, depth / 2 + drivewayLength / 2);
-    driveway.receiveShadow = true;
+    driveway.receiveShadow = false;
     building.add(driveway);
   }
 
@@ -359,8 +359,8 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
     wallMaterial
   );
   body.position.y = height / 2;
-  body.castShadow = true;
-  body.receiveShadow = true;
+  body.castShadow = false;
+  body.receiveShadow = false;
   building.add(body);
 
   const foundation = new THREE.Mesh(
@@ -368,7 +368,7 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
     houseTrimMaterial
   );
   foundation.position.y = 0.18;
-  foundation.castShadow = true;
+  foundation.castShadow = false;
   building.add(foundation);
 
   const roofHeight = THREE.MathUtils.clamp(height * 0.22, 1.5, 2.4);
@@ -377,20 +377,20 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
   const roofLeft = new THREE.Mesh(roofPanelGeometry,houseRoofMaterial);
   roofLeft.position.set(-width * 0.245,height + roofHeight * 0.5,0);
   roofLeft.rotation.z = roofAngle;
-  roofLeft.castShadow = true;
+  roofLeft.castShadow = false;
   roofLeft.receiveShadow = false;
   building.add(roofLeft);
 
   const roofRight = new THREE.Mesh(roofPanelGeometry,houseRoofMaterial);
   roofRight.position.set(width * 0.245,height + roofHeight * 0.5,0);
   roofRight.rotation.z = -roofAngle;
-  roofRight.castShadow = true;
+  roofRight.castShadow = false;
   roofRight.receiveShadow = false;
   building.add(roofRight);
 
   const ridge = new THREE.Mesh(new THREE.BoxGeometry(width * 0.08, 0.18, depth + 0.85),houseMetalMaterial);
   ridge.position.y = height + roofHeight;
-  ridge.castShadow = true;
+  ridge.castShadow = false;
   building.add(ridge);
 
   const windowWidth = Math.min(1.35, width * 0.19);
@@ -464,13 +464,13 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
   porch.position.set( 0, 0.1, depth / 2 + 0.85);
 
   porch.castShadow = false;
-  porch.receiveShadow = true;
+  porch.receiveShadow = false;
   building.add(porch);
 
   for (const x of [-porchWidth / 2 + 0.25, porchWidth / 2 - 0.25]) {
     const column = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.7, 0.18),houseTrimMaterial);
     column.position.set(x,0.95,depth / 2 + 1.42);
-    column.castShadow = true;
+    column.castShadow = false;
     building.add(column);
   }
 
@@ -2850,7 +2850,7 @@ function addTree() {
     trunk.position.y = height / 2;
     trunk.scale.set(trunkScale * radiusScale, height / 3.5, trunkScale * radiusScale);
     trunk.castShadow = false;
-    trunk.receiveShadow = true;
+    trunk.receiveShadow = false;
     tree.add(trunk);
     return trunk;
   }
@@ -3650,22 +3650,28 @@ vehicleWasMoving = isMoving;
     const tivUndeployed = currentTierIndex === 3 && tivDeploymentState !== 'deployed';
     const effectiveStrength = getEffectiveRepel(tornado);
     const tierDangerRadius = tornado.dangerRadius * DANGER_RADIUS_BY_TIER[currentTierIndex];
+    const inDangerZone = distance <= tierDangerRadius;
+    const inOuterZone = distance > tierDangerRadius && distance <= tornado.outerRadius;
 
+    tornado.damageTimer += dt;
     while (tornado.damageTimer >= TORNADO_DAMAGE_INTERVAL) {
       tornado.damageTimer -= TORNADO_DAMAGE_INTERVAL;
       if (tivUndeployed) {
-        vehicle.health -= inDangerZone
-          ? (TIV_UNDEPLOYED_DANGER_DAMAGE[tornado.class.name] || 0)
-          : (TIV_UNDEPLOYED_NEARBY_DAMAGE[tornado.class.name] || 0);
+          const damage = inDangerZone
+              ? TIV_UNDEPLOYED_DANGER_DAMAGE[tornado.class.name] ?? 0
+              : TIV_UNDEPLOYED_NEARBY_DAMAGE[tornado.class.name] ?? 0;
+
+          vehicle.health -= damage;
       } else {
-        const table = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
-        vehicle.health -= table[currentTierIndex] ?? 0;
+          const table = inDangerZone
+              ? tornado.class.damageByTier
+              : tornado.class.nearbyDamageByTier;
+
+          vehicle.health -= table[currentTierIndex] ?? 0;
       }
-    }
+  }
 
     // ---- Damage zones (unchanged gameplay pacing) ----
-    const inDangerZone = distance <= tierDangerRadius;
-    const inOuterZone = distance > tierDangerRadius && distance <= tornado.outerRadius;
     if (inDangerZone || inOuterZone) {
       tornado.damageTimer += dt;
       while (tornado.damageTimer >= TORNADO_DAMAGE_INTERVAL) {
