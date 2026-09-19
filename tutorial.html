@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -17,135 +18,395 @@
       <a class="back-btn" href="index.html">← Back to Game</a>
     </header>
 
-    <section class="steps">
-      <article class="card">
-        <div class="art driving-art" aria-label="Illustration of a vehicle driving">
-          <div class="road"></div>
-          <div class="car">🚙</div>
-          <div class="arrow">➜</div>
-        </div>
-        <div class="content">
-          <span class="number">01</span>
-          <h2>Drive the Vehicle</h2>
-          <p>Use the keyboard to move around the town and approach tornadoes.</p>
-          <div class="keys">
-            <span><kbd>W</kbd><small>Accelerate</small></span>
-            <span><kbd>S</kbd><small>Brake / Reverse</small></span>
-            <span><kbd>A</kbd><small>Turn Left</small></span>
-            <span><kbd>D</kbd><small>Turn Right</small></span>
-          </div>
-          <p class="hint">Arrow keys work for driving too.</p>
-        </div>
-      </article>
-
-      <article class="card">
-        <div class="art camera-art" aria-label="Illustration of camera control">
-          <div class="camera-box">🖱️</div>
-          <div class="camera-arrow left">↶</div>
-          <div class="camera-arrow right">↷</div>
-          <div class="camera-label">DRAG</div>
-        </div>
-        <div class="content">
-          <span class="number">02</span>
-          <h2>Look Around</h2>
-          <p>Change your view to spot tornadoes, buildings and probes around you.</p>
-          <div class="control-pill">🖱️ Right-click + drag</div>
-          <div class="control-pill mobile">📱 Touch + drag</div>
-        </div>
-      </article>
-
-      <article class="card">
-        <div class="art probe-art" aria-label="Illustration of a tornado probe">
-          <div class="probe">📡</div>
-          <div class="probe-ring"></div>
-          <div class="tornado">🌪️</div>
-          <div class="scan-line"></div>
-        </div>
-        <div class="content">
-          <span class="number">03</span>
-          <h2>Deploy Probes</h2>
-          <p>Place a probe at your current position to collect tornado data and earn rewards.</p>
-          <div class="control-pill"><kbd>SPACE</kbd> Drop a probe</div>
-          <div class="control-pill">📱 Use the Probe button on mobile</div>
-          <p class="hint">Buy probes and choose their type in <strong>Probe Shop</strong>.</p>
-        </div>
-      </article>
-
-      <article class="card">
-        <div class="art storm-art" aria-label="Illustration of a tornado warning">
-          <div class="cloud">☁️ ☁️ ☁️</div>
-          <div class="storm-tornado">🌪️</div>
-          <div class="warning">⚠️</div>
-          <div class="sound-wave">)))</div>
-        </div>
-        <div class="content">
-          <span class="number">04</span>
-          <h2>Watch for Tornadoes</h2>
-          <p>Tornadoes spawn around the map. Watch the HUD for their count and EF classification.</p>
-          <ul>
-            <li>🌪️ Higher EF = stronger storm</li>
-            <li>📍 Keep an eye on the Storm Distance</li>
-            <li>❤️ Protect your vehicle's health</li>
-          </ul>
-        </div>
-      </article>
-
-      <article class="card">
-        <div class="art shop-art" aria-label="Illustration of garage and shop">
-          <div class="shop-building">🏢</div>
-          <div class="shop-buttons">
-            <span>GARAGE</span>
-            <span>PROBE SHOP</span>
-          </div>
-          <div class="coin">🪙</div>
-        </div>
-        <div class="content">
-          <span class="number">05</span>
-          <h2>Upgrade & Repair</h2>
-          <p>Use your coins to improve your equipment and keep your vehicle ready for the next storm.</p>
-          <div class="feature-grid">
-            <div>🚗 <strong>Garage</strong><small>Change vehicle tier</small></div>
-            <div>📡 <strong>Probe Shop</strong><small>Buy & select probes</small></div>
-            <div>🔧 <strong>Repair</strong><small>Restore vehicle health</small></div>
-          </div>
-        </div>
-      </article>
-
-      <article class="card">
-        <div class="art survival-art" aria-label="Illustration of tornado survival">
-          <div class="vehicle">🚙</div>
-          <div class="storm-left">🌪️</div>
-          <div class="storm-right">🌪️</div>
-          <div class="escape">ESCAPE →</div>
-        </div>
-        <div class="content">
-          <span class="number">06</span>
-          <h2>Survive the Wind</h2>
-          <p>Strong tornadoes can affect vehicle control and damage your vehicle. Keep moving when it is safe and avoid the core.</p>
-          <div class="danger">
-            <strong>⚠️ CORE = DANGER</strong>
-            <span>Use your distance, vehicle tier and probes to make smart approaches.</span>
-          </div>
-        </div>
-      </article>
-    </section>
-
-    <section class="quick-start">
-      <h2>Quick Start</h2>
-      <div class="quick-grid">
-        <div><b>1</b><span>Start the game</span></div>
-        <div><b>2</b><span>Drive around</span></div>
-        <div><b>3</b><span>Find a tornado</span></div>
-        <div><b>4</b><span>Drop a probe</span></div>
-        <div><b>5</b><span>Collect rewards</span></div>
-        <div><b>6</b><span>Upgrade & repeat</span></div>
+```
+<section class="steps">
+  <article class="card">
+    <div class="art driving-art" aria-label="Illustration of a vehicle driving">
+      <div class="road"></div>
+      <div class="car">🚙</div>
+      <div class="arrow">➜</div>
+    </div>
+    <div class="content">
+      <span class="number">01</span>
+      <h2>Drive the Vehicle</h2>
+      <p>Use the keyboard to move around the town and approach tornadoes.</p>
+      <div class="keys">
+        <span><kbd>W</kbd><small>Accelerate</small></span>
+        <span><kbd>S</kbd><small>Brake / Reverse</small></span>
+        <span><kbd>A</kbd><small>Turn Left</small></span>
+        <span><kbd>D</kbd><small>Turn Right</small></span>
       </div>
-    </section>
+      <p class="hint">Arrow keys work for driving too.</p>
+    </div>
+  </article>
 
-    <footer>
-      <p>🌪️ Go hunting, storm chaser!</p>
-      <a href="index.html">Return to Game</a>
-    </footer>
+  <article class="card">
+    <div class="art camera-art" aria-label="Illustration of camera control">
+      <div class="camera-box">🖱️</div>
+      <div class="camera-arrow left">↶</div>
+      <div class="camera-arrow right">↷</div>
+      <div class="camera-label">DRAG</div>
+    </div>
+    <div class="content">
+      <span class="number">02</span>
+      <h2>Look Around</h2>
+      <p>Change your view to spot tornadoes, buildings and probes around you.</p>
+      <div class="control-pill">🖱️ Right-click + drag</div>
+      <div class="control-pill mobile">📱 Touch + drag</div>
+    </div>
+  </article>
+
+  <article class="card">
+    <div class="art probe-art" aria-label="Illustration of a tornado probe">
+      <div class="probe">📡</div>
+      <div class="probe-ring"></div>
+      <div class="tornado">🌪️</div>
+      <div class="scan-line"></div>
+    </div>
+    <div class="content">
+      <span class="number">03</span>
+      <h2>Deploy Probes</h2>
+      <p>Place a probe at your current position to collect tornado data and earn rewards.</p>
+      <div class="control-pill"><kbd>SPACE</kbd> Drop a probe</div>
+      <div class="control-pill">📱 Use the Probe button on mobile</div>
+      <p class="hint">Buy probes and choose their type in <strong>Probe Shop</strong>.</p>
+    </div>
+  </article>
+
+  <article class="card">
+    <div class="art storm-art" aria-label="Illustration of a tornado warning">
+      <div class="cloud">☁️ ☁️ ☁️</div>
+      <div class="storm-tornado">🌪️</div>
+      <div class="warning">⚠️</div>
+      <div class="sound-wave">)))</div>
+    </div>
+    <div class="content">
+      <span class="number">04</span>
+      <h2>Watch for Tornadoes</h2>
+      <p>Tornadoes spawn around the map. Watch the HUD for their count and EF classification.</p>
+      <ul>
+        <li>🌪️ Higher EF = stronger storm</li>
+        <li>📍 Keep an eye on the Storm Distance</li>
+        <li>❤️ Protect your vehicle's health</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="card">
+    <div class="art shop-art" aria-label="Illustration of garage and shop">
+      <div class="shop-building">🏢</div>
+      <div class="shop-buttons">
+        <span>GARAGE</span>
+        <span>PROBE SHOP</span>
+      </div>
+      <div class="coin">🪙</div>
+    </div>
+    <div class="content">
+      <span class="number">05</span>
+      <h2>Upgrade & Repair</h2>
+      <p>Use your coins to improve your equipment and keep your vehicle ready for the next storm.</p>
+      <div class="feature-grid">
+        <div>🚗 <strong>Garage</strong><small>Change vehicle tier</small></div>
+        <div>📡 <strong>Probe Shop</strong><small>Buy & select probes</small></div>
+        <div>🔧 <strong>Repair</strong><small>Restore vehicle health</small></div>
+      </div>
+    </div>
+  </article>
+
+  <article class="card">
+    <div class="art survival-art" aria-label="Illustration of tornado survival">
+      <div class="vehicle">🚙</div>
+      <div class="storm-left">🌪️</div>
+      <div class="storm-right">🌪️</div>
+      <div class="escape">ESCAPE →</div>
+    </div>
+    <div class="content">
+      <span class="number">06</span>
+      <h2>Survive the Wind</h2>
+      <p>Strong tornadoes can affect vehicle control and damage your vehicle. Keep moving when it is safe and avoid the core.</p>
+      <div class="danger">
+        <strong>⚠️ CORE = DANGER</strong>
+        <span>Use your distance, vehicle tier and probes to make smart approaches.</span>
+      </div>
+    </div>
+  </article>
+</section>
+
+<section class="equipment">
+  <div class="section-heading">
+    <span class="number">FIELD GUIDE</span>
+    <h2>Know Your Equipment</h2>
+    <p>Every vehicle has a different role. Choose your approach based on the tornado you are hunting.</p>
+  </div>
+
+  <div class="equipment-grid">
+    <article class="equipment-card sedan">
+      <div class="equipment-icon">🚗</div>
+      <div class="equipment-title">
+        <span>VEHICLE</span>
+        <h3>Sedan</h3>
+      </div>
+      <p>The Sedan is designed for lighter tornado encounters and patrol work.</p>
+      <div class="stat-row">
+        <span>Best for</span>
+        <strong>EF1 · EF2</strong>
+      </div>
+      <div class="stat-row">
+        <span>Possible</span>
+        <strong>EF3</strong>
+      </div>
+      <div class="equipment-rule">
+        <strong>📍 Probe placement</strong>
+        <span>Place probes ahead of the tornado. Avoid getting too close to stronger storms.</span>
+      </div>
+      <div class="equipment-rule">
+        <strong>🔄 Patrol</strong>
+        <span>Best suited for patrolling around EF1 and EF2 tornadoes.</span>
+      </div>
+    </article>
+
+    <article class="equipment-card dow">
+      <div class="equipment-icon">📡</div>
+      <div class="equipment-title">
+        <span>VEHICLE</span>
+        <h3>DOW-6</h3>
+      </div>
+      <p>The DOW-6 is a long-range radar vehicle. It is built to stay away from the tornado while collecting storm data.</p>
+      <div class="stat-row">
+        <span>Role</span>
+        <strong>Long-range</strong>
+      </div>
+      <div class="stat-row">
+        <span>Deployment</span>
+        <strong>5 seconds</strong>
+      </div>
+      <div class="equipment-rule">
+        <strong>🛡️ Stay far away</strong>
+        <span>Do not chase the tornado directly. Maintain a safe distance.</span>
+      </div>
+      <div class="equipment-rule">
+        <strong>💰 Income</strong>
+        <span>Money is generated only after deployment is complete and only while a tornado is alive.</span>
+      </div>
+    </article>
+
+    <article class="equipment-card aiv">
+      <div class="equipment-icon">🚙</div>
+      <div class="equipment-title">
+        <span>VEHICLE</span>
+        <h3>AIV</h3>
+      </div>
+      <p>The AIV is heavily armored and designed to operate against stronger tornadoes.</p>
+      <div class="stat-row">
+        <span>Best for</span>
+        <strong>EF1 · EF2 · EF3 · EF4</strong>
+      </div>
+      <div class="stat-row">
+        <span>Possible</span>
+        <strong>EF5</strong>
+      </div>
+      <div class="equipment-rule">
+        <strong>📍 Probe placement</strong>
+        <span>Place probes ahead of the tornado to collect data while approaching.</span>
+      </div>
+      <div class="equipment-rule">
+        <strong>🛡️ Heavy armor</strong>
+        <span>Its armor provides better protection when dealing with high-class tornadoes.</span>
+      </div>
+    </article>
+
+    <article class="equipment-card tiv">
+      <div class="equipment-icon">🚚</div>
+      <div class="equipment-title">
+        <span>VEHICLE</span>
+        <h3>TIV</h3>
+      </div>
+      <p>The TIV is an intercept vehicle for aggressive approaches to stronger tornadoes.</p>
+      <div class="stat-row">
+        <span>Role</span>
+        <strong>Storm intercept</strong>
+      </div>
+      <div class="stat-row">
+        <span>Position</span>
+        <strong>Ahead of storm</strong>
+      </div>
+      <div class="equipment-rule">
+        <strong>📍 Probe placement</strong>
+        <span>You can place probes while setting up your intercept.</span>
+      </div>
+      <div class="equipment-rule">
+        <strong>💰 Deployment income</strong>
+        <span>Position the TIV slightly ahead of a high-class tornado. Money is generated only while the vehicle is within the tornado's range.</span>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section class="probe-guide">
+  <div class="section-heading">
+    <span class="number">PROBE SYSTEM</span>
+    <h2>Know Your Probes</h2>
+    <p>Probes are deployed from your vehicle and each type has a different purpose.</p>
+  </div>
+
+  <div class="probe-table-wrap">
+    <table class="probe-table">
+      <thead>
+        <tr>
+          <th>Probe</th>
+          <th>Role</th>
+          <th>Placement</th>
+          <th>Risk</th>
+          <th>Income</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Dot-1</strong></td>
+          <td>Light tornado probe</td>
+          <td>Inside tornado range</td>
+          <td>Can take tornado damage</td>
+          <td>While active in a tornado</td>
+        </tr>
+        <tr>
+          <td><strong>Dot-5</strong></td>
+          <td>Stronger field probe</td>
+          <td>Inside tornado range</td>
+          <td>Can take tornado damage</td>
+          <td>While active in a tornado</td>
+        </tr>
+        <tr>
+          <td><strong>Twist-X</strong></td>
+          <td>Heavy-duty tornado probe</td>
+          <td>Inside tornado range</td>
+          <td>Higher durability, but can take damage</td>
+          <td>While active in a tornado</td>
+        </tr>
+        <tr>
+          <td><strong>Radar</strong></td>
+          <td>Long-range detection</td>
+          <td>Anywhere</td>
+          <td>Does not need to enter the tornado</td>
+          <td>While any tornado is alive</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="probe-notes">
+    <div>
+      <strong>📡 Radar</strong>
+      <span>Radar does not need to be placed inside a tornado. If a tornado exists anywhere on the map, the Radar can generate money.</span>
+    </div>
+    <div>
+      <strong>⏱️ Probe lifetime</strong>
+      <span>Every deployed probe remains in the field for its lifetime unless destroyed earlier.</span>
+    </div>
+    <div>
+      <strong>⚠️ Tornado probes</strong>
+      <span>Dot-1, Dot-5 and Twist-X need to be within a tornado's outer range to generate income and can be damaged by the storm.</span>
+    </div>
+    <div>
+      <strong>🔢 Radar limit</strong>
+      <span>You can own and deploy a maximum of 3 Radar probes at a time.</span>
+    </div>
+  </div>
+</section>
+
+<section class="tornado-guide">
+  <div class="section-heading">
+    <span class="number">STORM GUIDE</span>
+    <h2>Understand Tornadoes</h2>
+    <p>Higher EF classifications mean larger and more dangerous tornadoes.</p>
+  </div>
+
+  <div class="tornado-table-wrap">
+    <table class="tornado-table">
+      <thead>
+        <tr>
+          <th>Class</th>
+          <th>Chance</th>
+          <th>Size</th>
+          <th>Reward</th>
+          <th>Danger</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>EF1</strong></td>
+          <td>20%</td>
+          <td>0.5</td>
+          <td>100</td>
+          <td>Low</td>
+        </tr>
+        <tr>
+          <td><strong>EF2</strong></td>
+          <td>30%</td>
+          <td>1.0</td>
+          <td>400</td>
+          <td>Moderate</td>
+        </tr>
+        <tr>
+          <td><strong>EF3</strong></td>
+          <td>25%</td>
+          <td>1.75</td>
+          <td>800</td>
+          <td>High</td>
+        </tr>
+        <tr>
+          <td><strong>EF4</strong></td>
+          <td>15%</td>
+          <td>3.0</td>
+          <td>2,000</td>
+          <td>Very High</td>
+        </tr>
+        <tr>
+          <td><strong>EF5</strong></td>
+          <td>10%</td>
+          <td>5.0</td>
+          <td>4,000</td>
+          <td>Extreme</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="storm-rules">
+    <div>
+      <span>🌪️</span>
+      <strong>Higher EF</strong>
+      <p>Higher-class tornadoes are larger and create more dangerous conditions.</p>
+    </div>
+    <div>
+      <span>📍</span>
+      <strong>Distance matters</strong>
+      <p>Your position relative to the tornado affects how much danger you face.</p>
+    </div>
+    <div>
+      <span>❤️</span>
+      <strong>Protect your vehicle</strong>
+      <p>Use the right vehicle and avoid unnecessary exposure to strong storms.</p>
+    </div>
+  </div>
+</section>
+
+<section class="quick-start">
+  <h2>Quick Start</h2>
+  <div class="quick-grid">
+    <div><b>1</b><span>Start the game</span></div>
+    <div><b>2</b><span>Choose your vehicle</span></div>
+    <div><b>3</b><span>Find a tornado</span></div>
+    <div><b>4</b><span>Choose your probe</span></div>
+    <div><b>5</b><span>Deploy & earn</span></div>
+    <div><b>6</b><span>Upgrade & repeat</span></div>
+  </div>
+</section>
+
+<footer>
+  <p>🌪️ Go hunting, storm chaser!</p>
+  <a href="index.html">Return to Game</a>
+</footer>
+
   </main>
   <script src="tutorial.js"></script>
 </body>

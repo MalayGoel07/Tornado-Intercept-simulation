@@ -333,6 +333,10 @@ function isPointOnRoad(x, z, safetyMargin = 0) {
 
 function addBuilding(position, width, depth, height, materialIndex, rotation = 0, drivewayLength = 0) {
   const building = new THREE.Group();
+  const lodDetails=[];
+  const lodFarDetails=[];
+  building.userData.lodDetails=lodDetails;
+  building.userData.lodFarDetails=lodFarDetails;
   building.position.copy(position);
   building.rotation.y = rotation;
 
@@ -421,7 +425,7 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
     windowGroup.position.set(x, y, z);
     windowGroup.rotation.y = rotationY;
     building.add(windowGroup);
-  }
+    lodDetails.push(windowGroup);  }
 
   const frontWindowCount = width > 12 ? 3 : 2;
 
@@ -442,22 +446,27 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
   door.position.set(0,doorHeight / 2 + 0.35,depth / 2 + 0.07);
   door.castShadow = false;
   building.add(door);
+  lodDetails.push(door);
   const doorFrameTop = new THREE.Mesh(new THREE.BoxGeometry(doorWidth + 0.25,0.14,0.16),houseTrimMaterial);
 
   doorFrameTop.position.set(0,doorHeight + 0.42,depth / 2 + 0.09);
   building.add(doorFrameTop);
+  lodDetails.push(doorFrameTop);
   const doorFrameLeft = new THREE.Mesh(new THREE.BoxGeometry(0.13,doorHeight,0.16),houseTrimMaterial);
 
   doorFrameLeft.position.set(-doorWidth / 2 - 0.06,doorHeight / 2 + 0.35,depth / 2 + 0.09);
   building.add(doorFrameLeft);
+  lodDetails.push(doorFrameLeft);
   const doorFrameRight = doorFrameLeft.clone();
 
   doorFrameRight.position.x =doorWidth / 2 + 0.06;
   building.add(doorFrameRight);
+  lodDetails.push(doorFrameRight);
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6),houseMetalMaterial);
 
   knob.position.set(doorWidth * 0.27,doorHeight * 0.48 + 0.35,depth / 2 + 0.15);
   building.add(knob);
+  lodFarDetails.push(knob);
 
   const porchWidth = Math.min(width * 0.42, 5.5);
   const porch = new THREE.Mesh(new THREE.BoxGeometry( porchWidth, 0.18, 1.65),houseWoodMaterial);
@@ -466,17 +475,20 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
   porch.castShadow = false;
   porch.receiveShadow = false;
   building.add(porch);
+lodFarDetails.push(porch);
 
   for (const x of [-porchWidth / 2 + 0.25, porchWidth / 2 - 0.25]) {
     const column = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.7, 0.18),houseTrimMaterial);
     column.position.set(x,0.95,depth / 2 + 1.42);
     column.castShadow = false;
     building.add(column);
+lodFarDetails.push(column);
   }
 
   const step = new THREE.Mesh(new THREE.BoxGeometry( Math.min(1.7, porchWidth * 0.45),0.18,0.55),houseTrimMaterial);
   step.position.set(0,0.1,depth / 2 + 1.9);
   building.add(step);
+lodFarDetails.push(step);
 
   if (width > 11) {
     const garageWidth = width * 0.32;
@@ -484,11 +496,13 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
     const garage = new THREE.Mesh(new THREE.BoxGeometry(garageWidth,garageHeight,0.13),houseGarageMaterial);
     garage.position.set(width * 0.27,garageHeight / 2 + 0.12,depth / 2 + 0.08);
     building.add(garage);
+lodDetails.push(garage);
 
     for (let i = 0; i < 5; i++) {
       const garageLine = new THREE.Mesh(new THREE.BoxGeometry(garageWidth * 0.88,0.045, 0.15),houseMetalMaterial);
       garageLine.position.set(width * 0.27, 0.35 + i * (garageHeight / 5), depth / 2 + 0.16);
       building.add(garageLine);
+lodDetails.push(garageLine);
     }
   }
 
@@ -497,19 +511,23 @@ function addBuilding(position, width, depth, height, materialIndex, rotation = 0
     chimney.position.set(width * 0.22,height + roofHeight * 0.65,-depth * 0.12);
     chimney.castShadow = false;
     building.add(chimney);
+lodDetails.push(chimney);
     const chimneyCap = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.12, 0.82),houseMetalMaterial);
     chimneyCap.position.set(chimney.position.x,chimney.position.y + 0.78,chimney.position.z);
     building.add(chimneyCap);
+lodFarDetails.push(chimneyCap);
   }
 
   const ac = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.6, 0.7),houseMetalMaterial);
   ac.position.set(-width * 0.28,0.9,-depth / 2 - 0.38);
   ac.castShadow = false;
   building.add(ac);
+lodFarDetails.push(ac);
   const acFan = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.04, 12),houseGarageMaterial);
   acFan.rotation.x = Math.PI / 2;
   acFan.position.set(ac.position.x,ac.position.y,ac.position.z - 0.36);
   building.add(acFan);
+lodFarDetails.push(acFan);
 
   scene.add(building);
   structures.push({object: building,type: 'building',destroyed: false});
@@ -810,66 +828,39 @@ function breakStreetLamp(lamp, tornado) {
   };
 }
 
-function updateStreetLamps(dt) {
-  for (const lamp of streetLamps) {
-
-    if (lamp.userData.flight) {
-      const flight = lamp.userData.flight;
-
-      flight.life -= dt;
-
-      lamp.position.addScaledVector(
-        flight.velocity,
-        dt
-      );
-
-      flight.velocity.y -= 8 * dt;
-
-      lamp.rotation.x +=
-        flight.spin.x * dt;
-
-      lamp.rotation.y +=
-        flight.spin.y * dt;
-
-      lamp.rotation.z +=
-        flight.spin.z * dt;
-
-      if (flight.life <= 0) {
-        lamp.userData.flight = null;
-        lamp.visible = false;
+function updateStreetLamps(dt){
+  const playerPosition=vehicleGroup.position;
+  for(const lamp of streetLamps){
+    if(lamp.userData.flight){
+      const flight=lamp.userData.flight;
+      flight.life-=dt;
+      lamp.position.addScaledVector(flight.velocity,dt);
+      flight.velocity.y-=8*dt;
+      lamp.rotation.x+=flight.spin.x*dt;
+      lamp.rotation.y+=flight.spin.y*dt;
+      lamp.rotation.z+=flight.spin.z*dt;
+      if(flight.life<=0){
+        lamp.userData.flight=null;
+        lamp.visible=false;
       }
-
       continue;
     }
-
-    if (!lamp.userData.active) continue;
-
-    if (
-      !lamp.userData.road ||
-      lamp.userData.road.parent !== scene
-    ) {
-      lamp.userData.active = false;
+    if(!lamp.userData.active)continue;
+    if(!lamp.userData.road||lamp.userData.road.parent!==scene){
+      lamp.userData.active=false;
       continue;
     }
-
-    const lampPosition =
-      lamp.getWorldPosition(
-        new THREE.Vector3()
-      );
-
-    const tornado = tornadoes.find(
-      (candidate) =>
-        lampPosition.distanceTo(
-          candidate.group.position
-        ) <= candidate.dangerRadius
-    );
-
-    if (tornado) {
-      breakStreetLamp(
-        lamp,
-        tornado
-      );
-    }
+    const dx=lamp.position.x-playerPosition.x;
+    const dz=lamp.position.z-playerPosition.z;
+    lamp.visible=dx*dx+dz*dz<=STREETLIGHT_RENDER_DISTANCE_SQ;
+    if(!lamp.visible)continue;
+    const lampPosition=lamp.getWorldPosition(new THREE.Vector3());
+    const tornado=tornadoes.find(candidate=>{
+      const tx=lampPosition.x-candidate.group.position.x;
+      const tz=lampPosition.z-candidate.group.position.z;
+      return tx*tx+tz*tz<=candidate.dangerRadius*candidate.dangerRadius;
+    });
+    if(tornado)breakStreetLamp(lamp,tornado);
   }
 }
 
@@ -1249,7 +1240,7 @@ function updateWeather(dt) {
 
 // ---------- Vehicle tiers ----------
 const VEHICLE_TIERS = [
-  { name: 'Sedan', cost: 0, speed: 25, acceleration: 8, deceleration: 10, weight: 1.0, resistance: 0, turn: 2.4, radarRange: 100, probeCapacity: 2, color: 0x996633 },
+  { name: 'Sedan', cost: 0, speed: 30, acceleration: 8, deceleration: 10, weight: 1.0, resistance: 0, turn: 2.4, radarRange: 100, probeCapacity: 2, color: 0x996633 },
   { name: 'Dow-6', cost: 7500, speed: 25, acceleration: 9, deceleration: 15, weight: 1.5, resistance: 25, turn: 1.5, radarRange: 1500, probeCapacity: 2, color: 0x3377cc },
   { name: 'AIV', cost: 30000, speed: 20, acceleration: 8, deceleration: 30, weight: 3, resistance: 100, turn: 2, radarRange: 200, probeCapacity: 4, color: 0x555555 },
   {name: 'TIV',cost: 75000,speed: 20,acceleration: 6,deceleration: 35,weight: 5,resistance: 200,turn: 1.2,radarRange: 250,probeCapacity: 5,color: 0x222222}
@@ -1270,7 +1261,7 @@ function persistUnlockedTiers() {
   }
 }
 let currentTierIndex = 0;
-let coins = 2000;
+let coins = 100000;
 const CHASER_DEPLOY_TIME = 5;
 let chaserDeploymentState = 'retracted'; // 'retracted' | 'deploying' | 'deployed' | 'retracting'
 let chaserDeploymentProgress = 0;
@@ -2789,16 +2780,13 @@ const TREE_CAP = 150;
 const VEGETATION_RESPAWN_INTERVAL = 60;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
-const treeTrunkGeometry = new THREE.CylinderGeometry(0.22, 0.34, 3.5, 10, 2);
-const treeCrownGeometry = new THREE.ConeGeometry(1.7, 4.2, 12, 3);
-const treeUpperCrownGeometry = new THREE.ConeGeometry(1.25, 3.2, 12, 2);
-const roundTreeCrownGeometry = new THREE.SphereGeometry(2.1, 12, 8);
-const poplarCrownGeometry = new THREE.SphereGeometry(1.2, 12, 8);
-const deadBranchGeometry = new THREE.BoxGeometry(0.16, 0.16, 2.2);
+const treeTrunkGeometry=new THREE.CylinderGeometry(0.22,0.34,3.5,6,1);
+const treeCrownGeometry=new THREE.ConeGeometry(1.7,4.2,8,2);
+const treeUpperCrownGeometry=new THREE.ConeGeometry(1.25,3.2,8,1);
+const roundTreeCrownGeometry=new THREE.SphereGeometry(2.1,8,5);
 const treeTrunkMaterials = [0x4a2c1b, 0x5a3822, 0x68432a].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.95 }));
 const treeCrownMaterials = [0x244b25, 0x315c2b, 0x3a6730].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
 const treeAutumnMaterials = [0x6b7f31, 0x8a7530, 0x7b4f2a].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.92 }));
-const deadTreeMaterial = new THREE.MeshStandardMaterial({ color: 0x5b4b3d, roughness: 1 });
 const trees = [];
 const TREE_FLIGHT_SPEED_BY_CLASS = {EF1: 0,EF2: 2,EF3: 10,EF4: 50,EF5: 100,};
 const TREE_FLIGHT_LIFT_BY_CLASS = {EF1: 20,EF2: 30,EF3: 40,EF4: 60,EF5: 80,};
@@ -2897,47 +2885,11 @@ function addTree() {
     }
   }
 
-  function addPoplar() {
-    addTrunk(4.8, 0.72);
-    for (let i = 0; i < 5; i++) {
-      const crown = new THREE.Mesh(poplarCrownGeometry, treeCrownMaterials[materialIndex]);
-      crown.position.y = 3.9 + i * 0.72;
-      crown.scale.set(
-        canopyScale * THREE.MathUtils.randFloat(0.72, 0.95),
-        canopyScale * THREE.MathUtils.randFloat(1.15, 1.55),
-        canopyScale * THREE.MathUtils.randFloat(0.72, 0.95)
-      );
-      crown.rotation.y = i * 0.7;
-      crown.castShadow = false;
-      tree.add(crown);
-    }
-  }
-
-  function addDeadTree() {
-    const trunk = addTrunk(5.2, 0.86);
-    trunk.material = deadTreeMaterial;
-    for (let i = 0; i < 5; i++) {
-      const branch = new THREE.Mesh(deadBranchGeometry, deadTreeMaterial);
-      branch.position.y = THREE.MathUtils.randFloat(2.6, 4.9);
-      branch.rotation.set(
-        THREE.MathUtils.randFloat(-0.45, 0.45),
-        i / 5 * Math.PI * 2,
-        THREE.MathUtils.randFloat(0.45, 0.85)
-      );
-      branch.castShadow = false;
-      tree.add(branch);
-    }
-  }
-
   const treeType = Math.random();
-  if (treeType < 0.42) {
+  if (treeType < 0.6) {
     addPine();
-  } else if (treeType < 0.72) {
+  } else{
     addRoundTree();
-  } else if (treeType < 0.92) {
-    addPoplar();
-  } else {
-    addDeadTree();
   }
 
   vegetationGroup.add(tree);
@@ -2952,198 +2904,289 @@ function removeVegetation(list, index) {
   list.splice(index, 1);
 }
 
-function updateVegetation(dt) {
-  for (let i = trees.length - 1; i >= 0; i--) {
-    const tree = trees[i];
-    if (tree.userData.flight) {
-      const flight = tree.userData.flight;
-      flight.life -= dt;
-      tree.position.addScaledVector(flight.velocity, dt);
-      flight.velocity.y -= 8 * dt;
-      tree.rotation.x += flight.spin.x * dt;
-      tree.rotation.y += flight.spin.y * dt;
-      tree.rotation.z += flight.spin.z * dt;
-      if (flight.life <= 0) removeVegetation(trees, i);
+function updateVegetation(dt){
+  const playerPosition=vehicleGroup.position;
+  for(let i=trees.length-1;i>=0;i--){
+    const tree=trees[i];
+    if(!tree.userData.flight){
+      const dx=tree.position.x-playerPosition.x;
+      const dz=tree.position.z-playerPosition.z;
+      tree.visible=dx*dx+dz*dz<=TREE_RENDER_DISTANCE_SQ;
+    }
+    if(tree.userData.flight){
+      const flight=tree.userData.flight;
+      flight.life-=dt;
+      tree.position.addScaledVector(flight.velocity,dt);
+      flight.velocity.y-=8*dt;
+      tree.rotation.x+=flight.spin.x*dt;
+      tree.rotation.y+=flight.spin.y*dt;
+      tree.rotation.z+=flight.spin.z*dt;
+      if(flight.life<=0)removeVegetation(trees,i);
       continue;
     }
-
-    const tornado = tornadoes.find((candidate) =>
-      tree.position.distanceTo(candidate.group.position) <= candidate.dangerRadius
-    );
-    if (tornado) {
-      const offset = tree.position.clone().sub(tornado.group.position);
-      offset.y = 0;
-      const radialDirection = offset.lengthSq() > 0
-        ? offset.normalize()
-        : new THREE.Vector3(1, 0, 0);
-      const tangentialDirection = new THREE.Vector3(-radialDirection.z, 0, radialDirection.x)
-        .multiplyScalar(tornado.spinDirection);
-      const flightSpeed = TREE_FLIGHT_SPEED_BY_CLASS[tornado.class.name] || 0;
-      const liftSpeed = TREE_FLIGHT_LIFT_BY_CLASS[tornado.class.name] || 18;
-      tree.userData.flight = {
-        life: TREE_FLIGHT_DURATION,
-        velocity: radialDirection.clone().multiplyScalar(flightSpeed)
-          .addScaledVector(tangentialDirection, flightSpeed * 0.25)
-          .add(new THREE.Vector3(0, liftSpeed, 0)),
-        spin: new THREE.Vector3(
+    const tornado=tornadoes.find(candidate=>{
+      const dx=tree.position.x-candidate.group.position.x;
+      const dz=tree.position.z-candidate.group.position.z;
+      return dx*dx+dz*dz<=candidate.dangerRadius*candidate.dangerRadius;
+    });
+    if(tornado){
+      const offset=tree.position.clone().sub(tornado.group.position);
+      offset.y=0;
+      const radialDirection=offset.lengthSq()>0?offset.normalize():new THREE.Vector3(1,0,0);
+      const tangentialDirection=new THREE.Vector3(-radialDirection.z,0,radialDirection.x).multiplyScalar(tornado.spinDirection);
+      const flightSpeed=TREE_FLIGHT_SPEED_BY_CLASS[tornado.class.name]||0;
+      const liftSpeed=TREE_FLIGHT_LIFT_BY_CLASS[tornado.class.name]||18;
+      tree.userData.flight={
+        life:TREE_FLIGHT_DURATION,
+        velocity:radialDirection.clone().multiplyScalar(flightSpeed).addScaledVector(tangentialDirection,flightSpeed*0.25).add(new THREE.Vector3(0,liftSpeed,0)),
+        spin:new THREE.Vector3(
           THREE.MathUtils.randFloatSpread(8),
           THREE.MathUtils.randFloatSpread(8),
           THREE.MathUtils.randFloatSpread(8)
-        ),
+        )
       };
-      continue;
     }
   }
-
-  vegetationRespawnTimer += dt;
-  if (vegetationRespawnTimer < VEGETATION_RESPAWN_INTERVAL) return;
-  vegetationRespawnTimer = 0;
-  while (trees.length < TREE_CAP && addTree()) {}
+  vegetationRespawnTimer+=dt;
+  if(vegetationRespawnTimer<VEGETATION_RESPAWN_INTERVAL)return;
+  vegetationRespawnTimer=0;
+  while(trees.length<TREE_CAP&&addTree()){}
 }
-
-while (trees.length < TREE_CAP && addTree()) {}
+while(trees.length<TREE_CAP&&addTree()){}
 
 // ---------- Probes ----------
 let probeCooldown = 0;
 const PROBE_COOLDOWN_TIME = 10.0;
-const PROBE_LIFETIME = 45;
+const PROBE_LIFETIME = 60;
 const probeMarkers = [];
-const PROBE_TYPES = [{ id: 'dot1', name: 'Dot-1', cost: 100, payout: 250 },{ id: 'dot5', name: 'Dot-5', cost: 250, payout: 500 },{ id: 'twistX', name: 'Twist-X', cost: 1000, payout: 1000 },];
+const MAX_RADAR_PROBES=3;
+const RADAR_MONEY_PER_SECOND=300;
+function getOwnedRadarCount(){
+  return (probeInventory.radar||0)+probeMarkers.filter(p=>p.probeType==='radar').length;
+}
+const PROBE_TYPES=[
+{id:'dot1',name:'Dot-1',cost:100,payout:250},
+{id:'dot5',name:'Dot-5',cost:250,payout:500},
+{id:'twistX',name:'Twist-X',cost:1000,payout:1000},
+{id:'radar',name:'Radar',cost:10000,payout:750}
+];
 const PROBE_HP_BY_TYPE = {dot1: 100,dot5: 125,twistX: 250};
 const PROBE_DAMAGE_BY_CLASS = {EF1: 2,EF2: 5,EF3: 7,EF4: 15,EF5: 20};
-const REPAIR_TIER_COST = 50; // cost increases by this much per 10 missing HP
+const REPAIR_TIER_COST = 50;
 
 function getRepairCost() {
   const missingHealth = vehicle.maxHealth - vehicle.health;
   if (missingHealth <= 0) return 0;
-  const tier = Math.ceil(missingHealth / 10); // 1-10 missing = tier 1, 11-20 = tier 2, etc.
-  return REPAIR_TIER_COST * (tier + 1); // tier1=50, tier2=75, tier3=100...
+  const tier = Math.ceil(missingHealth / 10);
+  return REPAIR_TIER_COST * (tier + 1);
 }
 
-const probeInventory = { dot1: 0, dot5: 0, twistX: 0 };
+const probeInventory={dot1:0,dot5:0,twistX:0,radar:0};
 let activeProbeType = 'dot1';
 
-function createTornadoProbe(position, inCore) {
-  const probe = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({color: 0x303840,metalness: 0.8,roughness: 0.28});
-  const darkMat = new THREE.MeshStandardMaterial({color: 0x11161a,metalness: 0.65,roughness: 0.35});
-  const sensorMat = new THREE.MeshStandardMaterial({color: inCore ? 0x35ff88 : 0x777f86,emissive: inCore ? 0x20ff70 : 0x111111,emissiveIntensity: inCore ? 2.5 : 0.5});
-  const redMat = new THREE.MeshStandardMaterial({color: 0xff2222,emissive: 0xff0000,emissiveIntensity: 2});
-  if (activeProbeType === 'dot1') {
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.25, 10),darkMat);
-    base.position.y = 0.12;
-    base.castShadow = true;
+function createTornadoProbe(position,inCore){
+  const probe=new THREE.Group();
+  const bodyMat=new THREE.MeshStandardMaterial({color:0x303840,metalness:0.8,roughness:0.28});
+  const darkMat=new THREE.MeshStandardMaterial({color:0x11161a,metalness:0.65,roughness:0.35});
+  const sensorMat=new THREE.MeshStandardMaterial({color:inCore?0x35ff88:0x777f86,emissive:inCore?0x20ff70:0x111111,emissiveIntensity:inCore?2.5:0.5});
+  const redMat=new THREE.MeshStandardMaterial({color:0xff2222,emissive:0xff0000,emissiveIntensity:2});
+
+  if(activeProbeType==='dot1'){
+    const base=new THREE.Mesh(new THREE.CylinderGeometry(0.42,0.5,0.25,10),darkMat);
+    base.position.y=0.12;
+    base.castShadow=true;
     probe.add(base);
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.45, 10),bodyMat);
-    body.position.y = 0.42;
-    body.castShadow = true;
+    const body=new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.38,0.45,10),bodyMat);
+    body.position.y=0.42;
+    body.castShadow=true;
     probe.add(body);
-    const antenna = new THREE.Mesh( new THREE.CylinderGeometry(0.035, 0.035, 1.15, 8),darkMat);
-    antenna.position.y = 1.18;
+    const antenna=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,1.15,8),darkMat);
+    antenna.position.y=1.18;
     probe.add(antenna);
-    const antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8),redMat);
-    antennaTip.position.y = 1.78;
+    const antennaTip=new THREE.Mesh(new THREE.SphereGeometry(0.09,8,8),redMat);
+    antennaTip.position.y=1.78;
     probe.add(antennaTip);
-    const sensor = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.18),sensorMat);
-    sensor.position.set(0, 0.55, -0.38);
+    const sensor=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.12,0.18),sensorMat);
+    sensor.position.set(0,0.55,-0.38);
     probe.add(sensor);
-    probe.userData.antennaTip = antennaTip;
-  }
-
-  else if (activeProbeType === 'dot5') {
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.52, 0.22, 10),darkMat);
-    base.position.y = 0.11;
+    probe.userData.antennaTip=antennaTip;
+  }else if(activeProbeType==='dot5'){
+    const base=new THREE.Mesh(new THREE.CylinderGeometry(0.45,0.52,0.22,10),darkMat);
+    base.position.y=0.11;
     probe.add(base);
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 0.5, 10),bodyMat);
-    body.position.y = 0.42;
+    const body=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.36,0.5,10),bodyMat);
+    body.position.y=0.42;
     probe.add(body);
-
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.8, 8),darkMat);
-    pole.position.y = 0.95;
+    const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,0.8,8),darkMat);
+    pole.position.y=0.95;
     probe.add(pole);
-    const fan = new THREE.Group();
-    fan.position.set(0, 1.15, 0);
-    const hub = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8),sensorMat);
+    const fan=new THREE.Group();
+    fan.position.set(0,1.15,0);
+    const hub=new THREE.Mesh(new THREE.SphereGeometry(0.11,8,8),sensorMat);
     fan.add(hub);
-    for (let i = 0; i < 3; i++) {
-      const blade = new THREE.Mesh( new THREE.BoxGeometry(0.65, 0.06, 0.12), darkMat);
-      blade.position.x = 0.32;
-      blade.rotation.z = (Math.PI * 2 / 3) * i;
+    for(let i=0;i<3;i++){
+      const blade=new THREE.Mesh(new THREE.BoxGeometry(0.65,0.06,0.12),darkMat);
+      blade.position.x=0.32;
+      blade.rotation.z=Math.PI*2/3*i;
       fan.add(blade);
     }
-
     probe.add(fan);
-    const antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8),redMat);
-    antennaTip.position.y = 1.55;
+    const antennaTip=new THREE.Mesh(new THREE.SphereGeometry(0.075,8,8),redMat);
+    antennaTip.position.y=1.55;
     probe.add(antennaTip);
-    probe.userData.fan = fan;
-    probe.userData.antennaTip = antennaTip;
-  }
-
-
-  else if (activeProbeType === 'twistX') {
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 0.25, 10),darkMat);
-    base.position.y = 0.12;
+    probe.userData.fan=fan;
+    probe.userData.antennaTip=antennaTip;
+  }else if(activeProbeType==='twistX'){
+    const base=new THREE.Mesh(new THREE.CylinderGeometry(0.55,0.65,0.25,10),darkMat);
+    base.position.y=0.12;
     probe.add(base);
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.48, 0.65, 10),bodyMat);
-    body.position.y = 0.52;
+    const body=new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.48,0.65,10),bodyMat);
+    body.position.y=0.52;
     probe.add(body);
-    const sensorRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 8, 24),sensorMat);
-    sensorRing.rotation.x = Math.PI / 2;
-    sensorRing.position.y = 0.72;
+    const sensorRing=new THREE.Mesh(new THREE.TorusGeometry(0.42,0.05,8,24),sensorMat);
+    sensorRing.rotation.x=Math.PI/2;
+    sensorRing.position.y=0.72;
     probe.add(sensorRing);
-    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.9, 8),darkMat);
-    antenna.position.y = 1.25;
+    const antenna=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,0.9,8),darkMat);
+    antenna.position.y=1.25;
     probe.add(antenna);
-    const antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8),redMat);
-    antennaTip.position.y = 1.75;
+    const antennaTip=new THREE.Mesh(new THREE.SphereGeometry(0.1,8,8),redMat);
+    antennaTip.position.y=1.75;
     probe.add(antennaTip);
-    const scanner = new THREE.Group();
-    scanner.position.y = 1.05;
-    const scannerBar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.08),darkMat);
+    const scanner=new THREE.Group();
+    scanner.position.y=1.05;
+    const scannerBar=new THREE.Mesh(new THREE.BoxGeometry(1.4,0.08,0.08),darkMat);
     scanner.add(scannerBar);
-    for (const x of [-0.65, 0.65]) {
-      const light = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8),sensorMat);
-      light.position.x = x;
+    for(const x of [-0.65,0.65]){
+      const light=new THREE.Mesh(new THREE.SphereGeometry(0.08,8,8),sensorMat);
+      light.position.x=x;
       scanner.add(light);
     }
     probe.add(scanner);
-
-
-    const beamMat = new THREE.MeshStandardMaterial({color: 0x55ffff,emissive: 0x00ffff,emissiveIntensity: 2,transparent: true,opacity: 0.45});
-    for (const x of [-0.55, 0.55]) {
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.4, 8),beamMat);
-      beam.position.set(x, 0.75, 0);
+    const beamMat=new THREE.MeshStandardMaterial({color:0x55ffff,emissive:0x00ffff,emissiveIntensity:2,transparent:true,opacity:0.45});
+    for(const x of [-0.55,0.55]){
+      const beam=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.025,1.4,8),beamMat);
+      beam.position.set(x,0.75,0);
       probe.add(beam);
     }
-    probe.userData.sensorRing = sensorRing;
-    probe.userData.scanner = scanner;
-    probe.userData.antennaTip = antennaTip;
+    probe.userData.sensorRing=sensorRing;
+    probe.userData.scanner=scanner;
+    probe.userData.antennaTip=antennaTip;
+  }else if(activeProbeType==='radar'){
+  const radarHousingMat=new THREE.MeshStandardMaterial({color:0x444444,metalness:0.6,roughness:0.35});
+  const radarDishMat=new THREE.MeshStandardMaterial({color:0x888888,metalness:0.5,roughness:0.3});
+  const radarDarkMat=new THREE.MeshStandardMaterial({color:0x1a1d20,metalness:0.75,roughness:0.32});
+  const radarSensorMat=new THREE.MeshStandardMaterial({color:0x55ffff,emissive:0x00ffff,emissiveIntensity:2});
+
+  const base=new THREE.Mesh(new THREE.CylinderGeometry(0.55,0.7,0.28,16),radarDarkMat);
+  base.position.y=0.14;
+  probe.add(base);
+
+  const housing=new THREE.Mesh(new THREE.CylinderGeometry(0.38,0.48,0.55,12),radarHousingMat);
+  housing.position.y=0.55;
+  probe.add(housing);
+
+  const radarGroup=new THREE.Group();
+  radarGroup.name='radarDishGroup';
+  radarGroup.position.y=0.75;
+  probe.add(radarGroup);
+
+  const turntable=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.3,0.18,12),radarDarkMat);
+  turntable.position.y=0.1;
+  radarGroup.add(turntable);
+
+  const mast=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.09,0.75,8),radarDarkMat);
+  mast.position.y=0.52;
+  radarGroup.add(mast);
+
+  for(const x of [-0.3,0.3]){
+    const yoke=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.4,0.14),radarDarkMat);
+    yoke.position.set(x,0.9,0);
+    radarGroup.add(yoke);
   }
+
+  const axle=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.7,8),radarDarkMat);
+  axle.rotation.z=Math.PI/2;
+  axle.position.y=0.9;
+  radarGroup.add(axle);
+
+  const dish=new THREE.Mesh(new THREE.CylinderGeometry(0.72,0.72,0.1,20),radarDishMat);
+  dish.position.set(0,1.05,-0.2);
+  dish.rotation.x=THREE.MathUtils.degToRad(120);
+  radarGroup.add(dish);
+
+  const dishRing=new THREE.Mesh(new THREE.TorusGeometry(0.72,0.045,6,20),radarHousingMat);
+  dishRing.position.set(0,1.05,-0.2);
+  dishRing.rotation.x=THREE.MathUtils.degToRad(120);
+  radarGroup.add(dishRing);
+
+  const feedArm=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,0.55,8),radarDarkMat);
+  feedArm.position.set(0,1.3,-0.48);
+  feedArm.rotation.x=THREE.MathUtils.degToRad(120);
+  radarGroup.add(feedArm);
+
+  const feedHorn=new THREE.Mesh(new THREE.ConeGeometry(0.1,0.2,10),radarHousingMat);
+  feedHorn.position.set(0,1.48,-0.62);
+  feedHorn.rotation.x=THREE.MathUtils.degToRad(120);
+  radarGroup.add(feedHorn);
+
+  for(const side of [-1,1]){
+    const strut=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.025,0.65,6),radarDarkMat);
+    strut.position.set(side*0.25,1.08,-0.35);
+    strut.rotation.x=THREE.MathUtils.degToRad(120);
+    strut.rotation.z=side*THREE.MathUtils.degToRad(12);
+    radarGroup.add(strut);
+  }
+
+  const statusLight=new THREE.Mesh(new THREE.SphereGeometry(0.08,8,8),radarSensorMat);
+  statusLight.position.set(0,0.72,-0.4);
+  probe.add(statusLight);
+
+  const antenna=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.035,0.65,8),radarDarkMat);
+  antenna.position.set(-0.28,1.15,0);
+  probe.add(antenna);
+
+  const antennaTip=new THREE.Mesh(new THREE.SphereGeometry(0.06,8,8),redMat);
+  antennaTip.position.set(-0.28,1.5,0);
+  probe.add(antennaTip);
+
+  probe.userData.radarGroup=radarGroup;
+  probe.userData.statusLight=statusLight;
+  probe.userData.antennaTip=antennaTip;
+}
+
   probe.position.copy(position);
-  probe.position.y = 0;
-  probe.rotation.y = Math.random() * Math.PI * 2;
+  probe.position.y=0;
+  probe.rotation.y=Math.random()*Math.PI*2;
   return probe;
 }
-function tryDropProbe() {
-  if (probeCooldown > 0) return;
-  if (probeInventory[activeProbeType] <= 0) {
-    document.getElementById('probeStatus').textContent = 'Buy a probe in shop';
+function tryDropProbe(){
+  if(probeCooldown>0)return;
+  if(activeProbeType==='radar'){
+    const activeRadarCount=probeMarkers.filter(p=>p.probeType==='radar').length;
+    if(activeRadarCount>=MAX_RADAR_PROBES){
+      document.getElementById('probeStatus').textContent='Max 3 Radar probes deployed';
+      return;
+    }
+  }
+  if(probeInventory[activeProbeType]<=0){
+    document.getElementById('probeStatus').textContent='Buy a probe in shop';
     return;
   }
-  const marker = createTornadoProbe(vehicle.position.clone(),false);
-  probeInventory[activeProbeType] -= 1;
-  probeCooldown = PROBE_COOLDOWN_TIME;
+  const marker=createTornadoProbe(vehicle.position.clone(),false);
+  probeInventory[activeProbeType]-=1;
+  probeCooldown=PROBE_COOLDOWN_TIME;
   scene.add(marker);
   probeMarkers.push({
-    mesh: marker,
-    tornado: null,
-    probeType: activeProbeType,
-    hp: PROBE_HP_BY_TYPE[activeProbeType],
-    maxHp: PROBE_HP_BY_TYPE[activeProbeType],
-    earnings: 0,
-    blink: Math.random() * Math.PI * 2,
-    lifetime: PROBE_LIFETIME
+    mesh:marker,
+    tornado:null,
+    probeType:activeProbeType,
+    hp:PROBE_HP_BY_TYPE[activeProbeType],
+    maxHp:PROBE_HP_BY_TYPE[activeProbeType],
+    earnings:0,
+    blink:Math.random()*Math.PI*2,
+    lifetime:PROBE_LIFETIME,
+    payoutTimer:0,
   });
 }
 
@@ -3155,33 +3198,34 @@ function totalProbeCount() {
   return Object.values(probeInventory).reduce((total, count) => total + count, 0);
 }
 
-function renderProbeShop() {
-  const capacity = VEHICLE_TIERS[currentTierIndex].probeCapacity;
-  document.getElementById('probeShopCapacity').textContent =
-    `Capacity: ${totalProbeCount()} / ${capacity} probes · Active: ${PROBE_TYPES.find((probe) => probe.id === activeProbeType).name}`;
-  const shopList = document.getElementById('probeShopList');
-  shopList.innerHTML = '';
-  PROBE_TYPES.forEach((probe) => {
-    const card = document.createElement('div');
-    card.className = 'probeCard' + (probe.id === activeProbeType ? ' active' : '');
-    const atCapacity = totalProbeCount() >= capacity;
-    card.innerHTML = `
+function renderProbeShop(){
+  const capacity=VEHICLE_TIERS[currentTierIndex].probeCapacity;
+  document.getElementById('probeShopCapacity').textContent=`Capacity: ${totalProbeCount()} / ${capacity} probes · Active: ${PROBE_TYPES.find(probe=>probe.id===activeProbeType).name}`;
+  const shopList=document.getElementById('probeShopList');
+  shopList.innerHTML='';
+  PROBE_TYPES.forEach(probe=>{
+    const card=document.createElement('div');
+    card.className='probeCard'+(probe.id===activeProbeType?' active':'');
+    const atCapacity=totalProbeCount()>=capacity;
+    const radarLimitReached=probe.id==='radar'&&getOwnedRadarCount()>=MAX_RADAR_PROBES;
+    const cannotBuy=atCapacity||radarLimitReached||coins<probe.cost;
+    card.innerHTML=`
       <h3>${probe.name}</h3>
       <p>Owned: ${probeInventory[probe.id]}</p>
       <p>Cost: ${probe.cost} coins</p>
       <p>Payout: +${probe.payout} coins</p>
-      <button type="button" ${atCapacity || coins < probe.cost ? 'disabled' : ''}>${probe.id === activeProbeType ? 'Selected · Buy 1' : 'Select · Buy 1'}</button>
+      <button type="button" ${cannotBuy?'disabled':''}>${radarLimitReached?'Max 3 Owned':probe.id===activeProbeType?'Selected · Buy 1':'Select · Buy 1'}</button>
     `;
-    card.addEventListener('click', (event) => {
-      if (event.target.tagName === 'BUTTON') return;
-      activeProbeType = probe.id;
+    card.addEventListener('click',event=>{
+      if(event.target.tagName==='BUTTON')return;
+      activeProbeType=probe.id;
       renderProbeShop();
     });
-    card.querySelector('button').addEventListener('click', () => {
-      activeProbeType = probe.id;
-      if (totalProbeCount() < capacity && coins >= probe.cost) {
-        coins -= probe.cost;
-        probeInventory[probe.id] += 1;
+    card.querySelector('button').addEventListener('click',()=>{
+      activeProbeType=probe.id;
+      if(totalProbeCount()<capacity&&coins>=probe.cost&&!radarLimitReached){
+        coins-=probe.cost;
+        probeInventory[probe.id]+=1;
         updateCoinsUI();
       }
       renderProbeShop();
@@ -3310,7 +3354,6 @@ const garageEl = document.getElementById('garage');
 const garageListEl = document.getElementById('garageList');
 const REDEEM_CODES = {
   'STORMCHASER': { unlockAll: true, message: 'All vehicle tiers unlocked!' },
-  'FREECOINS': { coins: 5000, message: '+5000 coins!' }
 };
 let redeemedCodes = [];
 try {
@@ -3355,10 +3398,6 @@ function redeemCode(rawCode) {
   if (typeof reward.unlockTier === 'number' && !unlockedTiers.includes(reward.unlockTier)) {
     unlockedTiers.push(reward.unlockTier);
     persistUnlockedTiers();
-  }
-  if (reward.coins) {
-    coins += reward.coins;
-    updateCoinsUI();
   }
 
   redeemedCodes.push(code);
@@ -3442,28 +3481,38 @@ function toggleGarage() {
   garageEl.classList.toggle('hidden');
   if (!garageEl.classList.contains('hidden')) renderGarage();
 }
-function tryRepairVehicle() {
-  const cost = getRepairCost();
-  if (cost <= 0) return;
-  if (coins < cost) {
-    document.getElementById('repairButton').textContent = 'Not enough coins to repair';
-    return;
-  }
-  coins -= cost;
-  vehicle.health = vehicle.maxHealth;
+function tryRepairVehicle(){
+  const cost=getRepairCost();
+  if(cost<=0)return;
+
+  const inRedZone=tornadoes.some(tornado=>{
+    return vehicle.position.distanceTo(tornado.group.position)<=tornado.dangerRadius;
+  });
+
+  if(inRedZone)return;
+  if(coins<cost)return;
+
+  coins-=cost;
+  vehicle.health=vehicle.maxHealth;
   updateCoinsUI();
   updateRepairButton();
 }
 
-function updateRepairButton() {
-  const cost = getRepairCost();
-  const repairButton = document.getElementById('repairButton');
-  if (cost <= 0) {
-    repairButton.textContent = 'Vehicle OK';
-    repairButton.disabled = true;
-  } else {
-    repairButton.textContent = `Repair · ${cost}c`;
-    repairButton.disabled = coins < cost;
+function updateRepairButton(){
+  const cost=getRepairCost();
+  const repairButton=document.getElementById('repairButton');
+  const inRedZone=tornadoes.some(tornado=>{
+    return vehicle.position.distanceTo(tornado.group.position)<=tornado.dangerRadius;
+  });
+
+  if(cost<=0){
+    repairButton.textContent='Vehicle OK';
+    repairButton.disabled=true;
+    repairButton.style.opacity='1';
+  }else{
+    repairButton.textContent=`Repair · ${cost}c`;
+    repairButton.disabled=coins<cost||inRedZone;
+    repairButton.style.opacity=inRedZone?'0.5':'1';
   }
 }
 
@@ -3908,78 +3957,109 @@ function updateTornado(dt) {
   }
 }
 
-function updateProbes(dt) {
-  if (probeCooldown > 0) {probeCooldown -= dt;}
-  if (probeInventory[activeProbeType] <= 0) {
-    probeStatus.textContent = 'Buy a probe in shop';
-} else if (probeCooldown > 0) {
-    probeStatus.textContent =
-        `Probe cooldown: ${probeCooldown.toFixed(1)}s`;
-} else {
-    probeStatus.textContent = 'Probe ready';
-}
+function updateProbes(dt){
+  if(probeCooldown>0)probeCooldown-=dt;
 
-  for (let i = probeMarkers.length - 1; i >= 0; i--) {
-    const p = probeMarkers[i];
-    p.lifetime -= dt;
-    if (p.lifetime <= 0) {
+  if(probeInventory[activeProbeType]<=0){
+    probeStatus.textContent='Buy a probe in shop';
+  }else if(probeCooldown>0){
+    probeStatus.textContent=`Probe cooldown: ${probeCooldown.toFixed(1)}s`;
+  }else{
+    probeStatus.textContent='Probe ready';
+  }
+
+  for(let i=probeMarkers.length-1;i>=0;i--){
+    const p=probeMarkers[i];
+    p.lifetime-=dt;
+
+    if(p.lifetime<=0){
       scene.remove(p.mesh);
-      probeMarkers.splice(i, 1);
+      probeMarkers.splice(i,1);
       continue;
     }
 
-    let activeTornado = null;
-    let closestDistance = Infinity;
-    for (const tornado of tornadoes) {
-      if (!tornado || !tornado.group) continue;
-      const distance = p.mesh.position.distanceTo(tornado.group.position);
-      if (distance <= tornado.outerRadius && distance < closestDistance
-      ) {
-        activeTornado = tornado;
-        closestDistance = distance;
+    const probe=PROBE_TYPES.find(item=>item.id===p.probeType);
+    if(p.probeType==='radar'){
+      if(tornadoes.length>0){
+        const tornado=tornadoes[0];
+        const moneyPerSecond=RADAR_MONEY_PER_SECOND;
+        p.earnings+=moneyPerSecond*dt;
+      
+        if(p.earnings>=1){
+          const payout=Math.floor(p.earnings);
+          coins+=payout;
+          p.earnings-=payout;
+          updateCoinsUI();
+        }
+      }
+
+  if(p.mesh.userData.radarGroup){
+    p.mesh.userData.radarGroup.rotation.y+=dt*1.8;
+  }
+
+  if(p.mesh.userData.statusLight){
+    p.blink=(p.blink||0)+dt*4;
+    p.mesh.userData.statusLight.material.emissiveIntensity=1.5+Math.sin(p.blink)*1.2;
+  }
+
+  if(p.mesh.userData.antennaTip){
+    p.mesh.userData.antennaTip.material.emissiveIntensity=1.5+Math.sin(p.blink)*0.6;
+  }
+
+  continue;
+}
+
+    let activeTornado=null;
+    let closestDistance=Infinity;
+
+    for(const tornado of tornadoes){
+      if(!tornado||!tornado.group)continue;
+
+      const distance=p.mesh.position.distanceTo(tornado.group.position);
+
+      if(distance<=tornado.outerRadius&&distance<closestDistance){
+        activeTornado=tornado;
+        closestDistance=distance;
       }
     }
 
-    if (!activeTornado) {continue;}
+    if(!activeTornado)continue;
 
-    const tornado = activeTornado;
-    const distance = closestDistance;
-    const probe = PROBE_TYPES.find(item => item.id === p.probeType);
-    const moneyPerSecond =(tornado.class.reward * 0.1 + probe.payout * 0.05) * 0.75;
+    const tornado=activeTornado;
+    const moneyPerSecond=(tornado.class.reward*0.1+probe.payout*0.05)*0.75;
 
-    p.earnings += moneyPerSecond * dt;
-    if (p.earnings >= 1) {
-      const payout = Math.floor(p.earnings);
-      coins += payout;
-      p.earnings -= payout;
+    p.earnings+=moneyPerSecond*dt;
+
+    if(p.earnings>=1){
+      const payout=Math.floor(p.earnings);
+      coins+=payout;
+      p.earnings-=payout;
       updateCoinsUI();
     }
 
-    const depth = THREE.MathUtils.clamp(1 - distance / tornado.dangerRadius,0,1);
+    const depth=THREE.MathUtils.clamp(1-closestDistance/tornado.dangerRadius,0,1);
+    const baseDamage=PROBE_DAMAGE_BY_CLASS[tornado.class.name]||5;
+    const damagePerSecond=baseDamage+depth*baseDamage*2;
 
-    const baseDamage =PROBE_DAMAGE_BY_CLASS[tornado.class.name] || 5;
-    const damagePerSecond =baseDamage + depth * baseDamage * 2;
-    p.hp -= damagePerSecond * dt;
+    p.hp-=damagePerSecond*dt;
 
-    if (p.hp <= 0) {
+    if(p.hp<=0){
       scene.remove(p.mesh);
-      probeMarkers.splice(i, 1);
+      probeMarkers.splice(i,1);
       continue;
     }
-    if (p.mesh.userData.sensorRing) {p.mesh.userData.sensorRing.rotation.z += dt * 1.5;}
-    if (p.mesh.userData.antennaTip) {
-      p.blink = (p.blink || 0) + dt * 5;
-      p.mesh.userData.antennaTip.material.emissiveIntensity =1.5 + Math.sin(p.blink) * 0.8;}
-    if (p.mesh.userData.fan) {
-      p.mesh.userData.fan.rotation.y += dt * 8;
+
+    if(p.mesh.userData.sensorRing)p.mesh.userData.sensorRing.rotation.z+=dt*1.5;
+
+    if(p.mesh.userData.antennaTip){
+      p.blink=(p.blink||0)+dt*5;
+      p.mesh.userData.antennaTip.material.emissiveIntensity=1.5+Math.sin(p.blink)*0.8;
     }
 
-    if (p.mesh.userData.scanner) {
-      p.mesh.userData.scanner.rotation.y += dt * 3;
-    }
+    if(p.mesh.userData.fan)p.mesh.userData.fan.rotation.y+=dt*8;
+    if(p.mesh.userData.scanner)p.mesh.userData.scanner.rotation.y+=dt*3;
   }
 }
-
 function updateHUD() {
   const coinValueEl = document.getElementById('coinCount');
   if (coinValueEl) {coinValueEl.textContent = coins;}
@@ -4815,6 +4895,59 @@ function updateCamera(dt) {
   camera.lookAt(vehicle.position.x,vehicle.position.y + 1,vehicle.position.z);
 }
 
+const TREE_RENDER_DISTANCE=200;
+const TREE_RENDER_DISTANCE_SQ=TREE_RENDER_DISTANCE*TREE_RENDER_DISTANCE;
+const BUILDING_LOD_DISTANCE=200;
+const BUILDING_LOD_FAR_DISTANCE=300;
+const BUILDING_LOD_DISTANCE_SQ=BUILDING_LOD_DISTANCE*BUILDING_LOD_DISTANCE;
+const BUILDING_LOD_FAR_DISTANCE_SQ=BUILDING_LOD_FAR_DISTANCE*BUILDING_LOD_FAR_DISTANCE;
+const STREETLIGHT_RENDER_DISTANCE=200;
+const STREETLIGHT_RENDER_DISTANCE_SQ=STREETLIGHT_RENDER_DISTANCE*STREETLIGHT_RENDER_DISTANCE;
+
+function updateBuildingLOD(){
+  const cameraPosition=vehicleGroup.position;
+  for(const structure of structures){
+    if(structure.type!=='building'||structure.destroyed)continue;
+    const building=structure.object;
+    const details=building.userData.lodDetails;
+    const farDetails=building.userData.lodFarDetails;
+    if(!details&&!farDetails)continue;
+    const distanceSq=building.position.distanceToSquared(cameraPosition);
+    const showDetails=distanceSq<=BUILDING_LOD_DISTANCE_SQ;
+    const showFarDetails=distanceSq<=BUILDING_LOD_FAR_DISTANCE_SQ;
+    if(details){
+      for(const object of details)object.visible=showDetails;
+    }
+    if(farDetails){
+      for(const object of farDetails)object.visible=showFarDetails;
+    }
+  }
+}
+
+renderer.info.autoReset=true;
+let fpsFrames=0;
+let fpsTime=performance.now();
+
+function measurePerformance(){
+  fpsFrames++;
+  const now=performance.now();
+
+  if(now-fpsTime>=1000){
+    console.log({
+      fps:(fpsFrames*1000/(now-fpsTime)).toFixed(1),
+      calls:renderer.info.render.calls,
+      triangles:renderer.info.render.triangles,
+      geometries:renderer.info.memory.geometries,
+      textures:renderer.info.memory.textures,
+      trees:trees.length,
+      tornadoes:tornadoes.length
+    });
+
+    fpsFrames=0;
+    fpsTime=now;
+  }
+}
+
 function animate() {
   requestAnimationFrame(animate);
 
@@ -4854,6 +4987,7 @@ function animate() {
   updateVehicleSmoke(dt);
   updateTornado(dt);
   updateStructures(dt);
+  updateBuildingLOD();
   updateStreetLamps(dt);
   updateLargeDebris(dt);
   updateVegetation(dt);
@@ -4865,5 +4999,6 @@ function animate() {
   if (!fullMap.classList.contains('hidden')) {drawFullMap();}
   updateCamera(dt);
   composer.render();
+  measurePerformance();
 }
 animate();
