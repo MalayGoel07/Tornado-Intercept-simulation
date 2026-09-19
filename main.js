@@ -136,6 +136,7 @@ const HOUSE_RESPAWN_INTERVAL = 60;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.25 };
 const ROAD_SIDEWALK_WIDTH = 1.25;
 const ZEBRA_CROSSING_WIDTH = 2.5;
+
 let houseRespawnTimer = 0;
 const asphaltTexture = createSurfaceTexture('#383c40', ['#22262a', '#4c5052', '#5b5c58'], 48, 4);
 const roadMaterial = new THREE.MeshStandardMaterial({ color: 0xb4b4b0, map: asphaltTexture, roughness: 0.95 });
@@ -1242,8 +1243,8 @@ function updateWeather(dt) {
 const VEHICLE_TIERS = [
   { name: 'Sedan', cost: 0, speed: 30, acceleration: 8, deceleration: 10, weight: 1.0, resistance: 0, turn: 2.4, radarRange: 100, probeCapacity: 2, color: 0x996633 },
   { name: 'Dow-6', cost: 7500, speed: 25, acceleration: 9, deceleration: 15, weight: 1.5, resistance: 25, turn: 1.5, radarRange: 1500, probeCapacity: 2, color: 0x3377cc },
-  { name: 'AIV', cost: 30000, speed: 20, acceleration: 8, deceleration: 30, weight: 3, resistance: 100, turn: 2, radarRange: 200, probeCapacity: 4, color: 0x555555 },
-  {name: 'TIV',cost: 75000,speed: 20,acceleration: 6,deceleration: 35,weight: 5,resistance: 200,turn: 1.2,radarRange: 250,probeCapacity: 5,color: 0x222222}
+  { name: 'AIV', cost: 30000, speed: 20, acceleration: 8, deceleration: 30, weight: 3, resistance: 100, turn: 2.6, radarRange: 200, probeCapacity: 4, color: 0x555555 },
+  {name: 'TIV',cost: 75000,speed: 20,acceleration: 6,deceleration: 35,weight: 5,resistance: 200,turn: 1.6,radarRange: 250,probeCapacity: 5,color: 0x222222}
 ];
 
 let unlockedTiers = [0];
@@ -1320,6 +1321,12 @@ const rightTailLight = new THREE.Mesh(
 vehicleGroup.add(leftTailLight);
 vehicleGroup.add(rightTailLight);
 
+const suspensionWheels=[];
+const ROAD_SURFACE_Y=0.08;
+const SUSPENSION_STRENGTH=0.04;
+const SUSPENSION_SPEED=12;
+const SUSPENSION_BOUNCE_SPEED=7;
+
 function addVehiclePart(
   group,
   geometry,
@@ -1344,24 +1351,57 @@ function addVehiclePart(
   return part;
 }
 
-function addWheel(group, x, y, z, radius, width) {
-  const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,width,24,2),tireSidewallMat);
-  tire.rotation.z = Math.PI / 2;
-  tire.position.set(x, y, z);
-  tire.castShadow = false;
-  group.add(tire);
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.56,radius * 0.56,width + 0.03,20),rimMat);
-  rim.rotation.z = Math.PI / 2;
-  rim.position.set(x, y, z);
-  rim.castShadow = false;
-  group.add(rim);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.18,radius * 0.18,width + 0.05,16),darkMetalMat);
-  hub.rotation.z = Math.PI / 2;
-  hub.position.set(x, y, z);
-  group.add(hub);
-  if (group === vehicleStyleGroups[3]) {tivWheels.push(tire, rim, hub);}
-}
+function addWheel(group,x,y,z,radius,width){
+    const tire=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,width,24,2),tireSidewallMat);
+    tire.rotation.z=Math.PI/2;
+    tire.position.set(x,y,z);
+    tire.castShadow=false;
+    tire.userData.suspensionBaseY=y;
+    tire.userData.suspensionRadius=radius;
+    tire.userData.suspensionOffset=0;
+    group.add(tire);
 
+    const rim=new THREE.Mesh(new THREE.CylinderGeometry(radius*0.56,radius*0.56,width+0.03,20),rimMat);
+    rim.rotation.z=Math.PI/2;
+    rim.position.set(x,y,z);
+    rim.castShadow=false;
+    rim.userData.suspensionBaseY=y;
+    rim.userData.suspensionRadius=radius;
+    rim.userData.suspensionOffset=0;
+    group.add(rim);
+
+    const hub=new THREE.Mesh(new THREE.CylinderGeometry(radius*0.18,radius*0.18,width+0.05,16),darkMetalMat);
+    hub.rotation.z=Math.PI/2;
+    hub.position.set(x,y,z);
+    hub.castShadow=false;
+    hub.userData.suspensionBaseY=y;
+    hub.userData.suspensionRadius=radius;
+    hub.userData.suspensionOffset=0;
+    group.add(hub);
+
+    if(group===vehicleStyleGroups[3])tivWheels.push(tire,rim,hub);
+    suspensionWheels.push(tire,rim,hub);
+}
+function updateRoadTireSuspension(dt){
+    if(!suspensionWheels.length)return;
+    const speed=Math.abs(Number(vehicle.velocity)||0);
+    const movement=Math.min(speed/30,1);
+    const airborne=vehicle.position.y>0.08;
+    for(const wheel of suspensionWheels){
+        if(!wheel.parent)continue;
+        const baseY=wheel.userData.suspensionBaseY;
+        const radius=wheel.userData.suspensionRadius;
+        if(baseY===undefined||radius===undefined)continue;
+        if(airborne){
+            wheel.position.y=baseY;
+            continue;
+        }
+        const restY=ROAD_SURFACE_Y+radius;
+        const bounce=Math.sin(vehicle.position.x*0.08+vehicle.position.z*0.08)*SUSPENSION_STRENGTH*movement;
+        const targetY=restY+bounce;
+        wheel.position.y=THREE.MathUtils.lerp(wheel.position.y,targetY,1-Math.exp(-SUSPENSION_SPEED*dt));
+    }
+}
 function addWindowPanel(group,width,height,depth,position,rotationY = 0) {
   const glass = new THREE.Mesh( new THREE.BoxGeometry(width, height, depth),windshieldMat);
   glass.position.copy(position);
@@ -1666,97 +1706,91 @@ function buildMIV(group) {
 
   addVehiclePart(group,new THREE.BoxGeometry(3.1, 0.14, 5.85),trimMat,new THREE.Vector3(0, 0.3, 0.1));
 }
-function buildTIV(group) {
-  addVehiclePart(group,new THREE.BoxGeometry(3.45, 0.85, 6.8, 5, 3, 12),bodyMat,new THREE.Vector3(0, 0.9, 0));
-  addVehiclePart(group,new THREE.BoxGeometry(3.6, 0.28, 6.95),darkMetalMat,new THREE.Vector3(0, 0.48, 0));
-  for (const x of [-1.62, 1.62]) {addVehiclePart(group,new THREE.BoxGeometry(0.28, 1.0, 6.2),darkMetalMat,new THREE.Vector3(x, 0.85, 0));}
+function buildTIV(group){
+    const bodyGroup=new THREE.Group();
+    group.add(bodyGroup);
+    const addBodyPart=(...args)=>addVehiclePart(bodyGroup,...args);
 
-  // ---- Main armored crew cabin (fills the hull between the nose and the rear compartment) ----
-  addVehiclePart(group,new THREE.BoxGeometry(3.15, 1.15, 3.15),bodyMat,new THREE.Vector3(0, 1.72, -0.65));
-  addVehiclePart(group,new THREE.BoxGeometry(3.15, 1.55, 2.55),bodyMat,new THREE.Vector3(0, 1.65, 1.75));
-  addVehiclePart(group,new THREE.BoxGeometry(3.35, 0.28, 2.7),darkMetalMat,new THREE.Vector3(0, 2.45, 1.75));
-  addVehiclePart(group,new THREE.BoxGeometry(0.24, 1.5, 2.55),darkMetalMat,new THREE.Vector3(-1.62, 1.65, 1.75));
-  addVehiclePart(group,new THREE.BoxGeometry(0.24, 1.5, 2.55),darkMetalMat,new THREE.Vector3(1.62, 1.65, 1.75));
-  addVehiclePart(group,new THREE.BoxGeometry(3.15, 1.55, 0.25),darkMetalMat,new THREE.Vector3(0, 1.65, 3.05));
-  addVehiclePart(group,new THREE.BoxGeometry(3.4, 0.28, 3.35),darkMetalMat,new THREE.Vector3(0, 2.38, -0.65));
+    addBodyPart(new THREE.BoxGeometry(3.45,0.85,6.8,5,3,12),bodyMat,new THREE.Vector3(0,0.9,0));
+    addBodyPart(new THREE.BoxGeometry(3.6,0.28,6.95),darkMetalMat,new THREE.Vector3(0,0.48,0));
+    for(const x of [-1.62,1.62])addBodyPart(new THREE.BoxGeometry(0.28,1.0,6.2),darkMetalMat,new THREE.Vector3(x,0.85,0));
+    addBodyPart(new THREE.BoxGeometry(3.15,1.15,3.15),bodyMat,new THREE.Vector3(0,1.72,-0.65));
+    addBodyPart(new THREE.BoxGeometry(3.15,1.55,2.55),bodyMat,new THREE.Vector3(0,1.65,1.75));
+    addBodyPart(new THREE.BoxGeometry(3.35,0.28,2.7),darkMetalMat,new THREE.Vector3(0,2.45,1.75));
+    addBodyPart(new THREE.BoxGeometry(0.24,1.5,2.55),darkMetalMat,new THREE.Vector3(-1.62,1.65,1.75));
+    addBodyPart(new THREE.BoxGeometry(0.24,1.5,2.55),darkMetalMat,new THREE.Vector3(1.62,1.65,1.75));
+    addBodyPart(new THREE.BoxGeometry(3.15,1.55,0.25),darkMetalMat,new THREE.Vector3(0,1.65,3.05));
+    addBodyPart(new THREE.BoxGeometry(3.4,0.28,3.35),darkMetalMat,new THREE.Vector3(0,2.38,-0.65));
 
-  // ---- Low pointed wedge nose: two converging armor plates + a plow skid (TIV2 shark-nose prow) ----
-  for (const side of [-1, 1]) {
-    addVehiclePart(group,new THREE.BoxGeometry(1.7, 1.25, 0.14),bodyMat,new THREE.Vector3(side * 0.82, 1.1, -3.05),{ y: side * THREE.MathUtils.degToRad(24) });
-  }
-  addVehiclePart(group,new THREE.BoxGeometry(0.16, 1.3, 0.4),trimMat,new THREE.Vector3(0, 1.1, -3.85));
-  addVehiclePart(group,new THREE.BoxGeometry(1.55, 0.6, 1.3),darkMetalMat,new THREE.Vector3(0, 0.55, -3.35),{ x: THREE.MathUtils.degToRad(-32) });
-  addVehiclePart(group,new THREE.BoxGeometry(1.0, 0.55, 0.12),darkMetalMat,new THREE.Vector3(0, 1.0, -3.42));
-  for (let i = 0; i < 4; i++) {
-    addVehiclePart(group,new THREE.BoxGeometry(0.9, 0.06, 0.1),trimMat,new THREE.Vector3(0, 0.8 + i * 0.14, -3.46));
-  }
-  for (const x of [-0.58, 0.58]) {
-    addVehiclePart(group,new THREE.CylinderGeometry(0.13, 0.13, 0.1, 14),lightMat,new THREE.Vector3(x, 0.95, -3.44),{ x: Math.PI / 2 });
-  }
-  
-
-  // ---- Large sloped ballistic windshield + angled side "cheek" glass ----
-  addVehiclePart(group,new THREE.BoxGeometry(2.5, 1.5, 0.08),windshieldMat,new THREE.Vector3(0, 1.95, -2.25),{ x: THREE.MathUtils.degToRad(-32) });
-  addVehiclePart(group,new THREE.BoxGeometry(2.64, 1.64, 0.14),trimMat,new THREE.Vector3(0, 1.95, -2.33),{ x: THREE.MathUtils.degToRad(-32) });
-  for (const x of [-1.5, 1.5]) {
-    addVehiclePart(group,new THREE.BoxGeometry(1.15, 1.3, 0.08),windshieldMat,new THREE.Vector3(x, 1.85, -1.55),{ y: x > 0 ? THREE.MathUtils.degToRad(55) : THREE.MathUtils.degToRad(-55) });
-    addVehiclePart(group,new THREE.BoxGeometry(0.16, 1.4, 0.3),trimMat,new THREE.Vector3(x, 1.85, -1.95));
-  }
-
-  // Mirror booms
-  for (const x of [-1.75, 1.75]) {
-    addVehiclePart(group,new THREE.CylinderGeometry(0.03,0.03,0.55,6),trimMat,new THREE.Vector3(x, 1.9, -1.9),{ z: THREE.MathUtils.degToRad(x > 0 ? -70 : 70) });
-    addVehiclePart(group,new THREE.BoxGeometry(0.1,0.32,0.22),darkMetalMat,new THREE.Vector3(x > 0 ? x + 0.32 : x - 0.32, 1.9, -1.9));
-  }
-  // Exhaust stacks behind the cab
-  for (const x of [-1.35, 1.35]) {
-    addVehiclePart(group,new THREE.CylinderGeometry(0.09,0.09,1.15,10),darkMetalMat,new THREE.Vector3(x, 2.2, -0.55));
-  }
-  for (const x of [-1.72, 1.72]) {
-    addVehiclePart(group,new THREE.BoxGeometry(0.18, 1.35, 0.22),trimMat,new THREE.Vector3(x, 1.82, -1.95));
-    addVehiclePart(group,new THREE.BoxGeometry(0.18, 1.35, 0.22),trimMat,new THREE.Vector3(x, 1.82, 0.15)
-    );
-  }
-  addVehiclePart(group,new THREE.BoxGeometry(3.55, 0.22, 3.65),darkMetalMat,new THREE.Vector3(0, 2.55, -0.35));
-  for (const x of [-1.58, 1.58]) {
-    addVehiclePart(group,new THREE.BoxGeometry(0.22, 0.5, 3.5),trimMat,new THREE.Vector3(x, 2.78, -0.35));
-  }
-  addLEDBar(group,2.8,new THREE.Vector3(0, 2.72, -1.25));
-  addLEDBar(group,2.5,new THREE.Vector3(0, 2.73, 0.85));
-
-  // ---- Forward glass observation cupola, mounted above the windshield (TIV2 turret pod) ----
-  addVehiclePart(group,new THREE.CylinderGeometry(0.46, 0.5, 0.3, 16),darkMetalMat,new THREE.Vector3(0, 2.85, -1.1));
-  addVehiclePart(group,new THREE.SphereGeometry(0.44, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),windshieldMat,new THREE.Vector3(0, 3.0, -1.1));
-  addVehiclePart(group,new THREE.CylinderGeometry(0.05, 0.05, 0.28, 8),trimMat,new THREE.Vector3(0, 3.45, -1.1));
-  addVehiclePart(group,new THREE.BoxGeometry(0.55, 0.12, 0.24),amberLightMat,new THREE.Vector3(0, 2.9, 0.95));
-
-  // Whip antennas
-  addVehiclePart(group,new THREE.CylinderGeometry(0.018, 0.024, 1.7, 6),trimMat,new THREE.Vector3(-1.35, 3.15, -1.35),{ x: THREE.MathUtils.degToRad(-6) });
-  addVehiclePart(group,new THREE.CylinderGeometry(0.018, 0.024, 1.2, 6),trimMat,new THREE.Vector3(1.3, 2.95, -1.35),{ x: THREE.MathUtils.degToRad(-6) });
-addVehiclePart(group,new THREE.BoxGeometry(3.5, 1.75, 0.32),darkMetalMat,new THREE.Vector3(0, 1.45, 3.38));
-addVehiclePart(group,new THREE.BoxGeometry(3.25, 0.65, 0.28),bodyMat,new THREE.Vector3(0, 2.35, 3.36));
-addVehiclePart(group,new THREE.BoxGeometry(2.8, 0.15, 0.22),redLightMat,new THREE.Vector3(0, 1.95, 3.52));
-for (const x of [-1.45, 1.45]) {
-  addVehiclePart(group,new THREE.BoxGeometry(0.32, 1.8, 0.38),trimMat,new THREE.Vector3(x, 1.45, 3.48));
-}
-addVehiclePart(group,new THREE.BoxGeometry(3.7, 0.38, 0.42),darkMetalMat,new THREE.Vector3(0, 0.62, 3.55));
-addVehiclePart(group,new THREE.BoxGeometry(3.45, 0.22, 0.42),darkMetalMat,new THREE.Vector3(0, 2.72, 3.32));
-for (const x of [-1.82, 1.82]) {
-  for (const z of [-2.15, 0.85, 1.85]) {
-    addWheel(group,x,0.62,z,0.66,0.48
-    );
-  }
-}
-
-  for (const x of [-1.72, 1.72]) {
-    for (const z of [-2.15, 0.0, 2.05]) {
-      addVehiclePart(group,new THREE.BoxGeometry(0.18, 0.95, 1.25),trimMat,new THREE.Vector3(x, 0.95, z)
-      );
+    for(const side of [-1,1]){
+        addBodyPart(new THREE.BoxGeometry(1.7,1.25,0.14),bodyMat,new THREE.Vector3(side*0.82,1.1,-3.05),{y:side*THREE.MathUtils.degToRad(24)});
     }
-  }
-  addVehiclePart(group,new THREE.BoxGeometry(3.7, 0.18, 6.8),trimMat,new THREE.Vector3(0, 0.28, 0));
+
+    addBodyPart(new THREE.BoxGeometry(0.16,1.3,0.4),trimMat,new THREE.Vector3(0,1.1,-3.85));
+    addBodyPart(new THREE.BoxGeometry(1.55,0.6,1.3),darkMetalMat,new THREE.Vector3(0,0.55,-3.35),{x:THREE.MathUtils.degToRad(-32)});
+    addBodyPart(new THREE.BoxGeometry(1.0,0.55,0.12),darkMetalMat,new THREE.Vector3(0,1.0,-3.42));
+
+    for(let i=0;i<4;i++)addBodyPart(new THREE.BoxGeometry(0.9,0.06,0.1),trimMat,new THREE.Vector3(0,0.8+i*0.14,-3.46));
+
+    for(const x of [-0.58,0.58])addBodyPart(new THREE.CylinderGeometry(0.13,0.13,0.1,14),lightMat,new THREE.Vector3(x,0.95,-3.44),{x:Math.PI/2});
+
+    addBodyPart(new THREE.BoxGeometry(2.5,1.5,0.08),windshieldMat,new THREE.Vector3(0,1.95,-2.25),{x:THREE.MathUtils.degToRad(-32)});
+    addBodyPart(new THREE.BoxGeometry(2.64,1.64,0.14),trimMat,new THREE.Vector3(0,1.95,-2.33),{x:THREE.MathUtils.degToRad(-32)});
+
+    for(const x of [-1.5,1.5]){
+        addBodyPart(new THREE.BoxGeometry(1.15,1.3,0.08),windshieldMat,new THREE.Vector3(x,1.85,-1.55),{y:x>0?THREE.MathUtils.degToRad(55):THREE.MathUtils.degToRad(-55)});
+        addBodyPart(new THREE.BoxGeometry(0.16,1.4,0.3),trimMat,new THREE.Vector3(x,1.85,-1.95));
+    }
+
+    for(const x of [-1.75,1.75]){
+        addBodyPart(new THREE.CylinderGeometry(0.03,0.03,0.55,6),trimMat,new THREE.Vector3(x,1.9,-1.9),{z:THREE.MathUtils.degToRad(x>0?-70:70)});
+        addBodyPart(new THREE.BoxGeometry(0.1,0.32,0.22),darkMetalMat,new THREE.Vector3(x>0?x+0.32:x-0.32,1.9,-1.9));
+    }
+
+    for(const x of [-1.35,1.35])addBodyPart(new THREE.CylinderGeometry(0.09,0.09,1.15,10),darkMetalMat,new THREE.Vector3(x,2.2,-0.55));
+
+    for(const x of [-1.72,1.72]){
+        addBodyPart(new THREE.BoxGeometry(0.18,1.35,0.22),trimMat,new THREE.Vector3(x,1.82,-1.95));
+        addBodyPart(new THREE.BoxGeometry(0.18,1.35,0.22),trimMat,new THREE.Vector3(x,1.82,0.15));
+    }
+
+    addBodyPart(new THREE.BoxGeometry(3.55,0.22,3.65),darkMetalMat,new THREE.Vector3(0,2.55,-0.35));
+
+    for(const x of [-1.58,1.58])addBodyPart(new THREE.BoxGeometry(0.22,0.5,3.5),trimMat,new THREE.Vector3(x,2.78,-0.35));
+
+    addLEDBar(bodyGroup,2.8,new THREE.Vector3(0,2.72,-1.25));
+    addLEDBar(bodyGroup,2.5,new THREE.Vector3(0,2.73,0.85));
+
+    addBodyPart(new THREE.CylinderGeometry(0.46,0.5,0.3,16),darkMetalMat,new THREE.Vector3(0,2.85,-1.1));
+    addBodyPart(new THREE.SphereGeometry(0.44,16,10,0,Math.PI*2,0,Math.PI/2),windshieldMat,new THREE.Vector3(0,3.0,-1.1));
+    addBodyPart(new THREE.CylinderGeometry(0.05,0.05,0.28,8),trimMat,new THREE.Vector3(0,3.45,-1.1));
+    addBodyPart(new THREE.BoxGeometry(0.55,0.12,0.24),amberLightMat,new THREE.Vector3(0,2.9,0.95));
+
+    addBodyPart(new THREE.CylinderGeometry(0.018,0.024,1.7,6),trimMat,new THREE.Vector3(-1.35,3.15,-1.35),{x:THREE.MathUtils.degToRad(-6)});
+    addBodyPart(new THREE.CylinderGeometry(0.018,0.024,1.2,6),trimMat,new THREE.Vector3(1.3,2.95,-1.35),{x:THREE.MathUtils.degToRad(-6)});
+
+    addBodyPart(new THREE.BoxGeometry(3.5,1.75,0.32),darkMetalMat,new THREE.Vector3(0,1.45,3.38));
+    addBodyPart(new THREE.BoxGeometry(3.25,0.65,0.28),bodyMat,new THREE.Vector3(0,2.35,3.36));
+    addBodyPart(new THREE.BoxGeometry(2.8,0.15,0.22),redLightMat,new THREE.Vector3(0,1.95,3.52));
+
+    for(const x of [-1.45,1.45])addBodyPart(new THREE.BoxGeometry(0.32,1.8,0.38),trimMat,new THREE.Vector3(x,1.45,3.48));
+
+    addBodyPart(new THREE.BoxGeometry(3.7,0.38,0.42),darkMetalMat,new THREE.Vector3(0,0.62,3.55));
+    addBodyPart(new THREE.BoxGeometry(3.45,0.22,0.42),darkMetalMat,new THREE.Vector3(0,2.72,3.32));
+
+    for(const x of [-1.5,1.5]){
+    for(const z of [-2.15,1.05,2.15])addWheel(group,x,0.62,z,0.66,0.48);
 }
-const TIV_DEPLOY_TIME = 10;
+    for(const x of [-1.72,1.72]){
+        for(const z of [-2.15,0.0,2.05])addBodyPart(new THREE.BoxGeometry(0.18,0.95,1.25),trimMat,new THREE.Vector3(x,0.95,z));
+    }
+
+    addBodyPart(new THREE.BoxGeometry(3.7,0.18,6.8),trimMat,new THREE.Vector3(0,0.28,0));
+
+    bodyGroup.position.y=0.2;
+    bodyGroup.scale.set(0.8,1,1.08);
+}
+const TIV_DEPLOY_TIME = 5;
 // Fraction of the deploy/retract animation at which the armor plate has
 // visually descended far enough to cover the tire (tune to taste).
 const TIV_ARMOR_COVER_THRESHOLD = 0.55;
@@ -1770,6 +1804,10 @@ buildTwistexStyleCar(vehicleStyleGroups[0]);
 buildHeavyDutyChaser(vehicleStyleGroups[1]);
 buildMIV(vehicleStyleGroups[2]);
 buildTIV(vehicleStyleGroups[3]);
+vehicleStyleGroups[0].position.y=0;
+vehicleStyleGroups[1].position.y=0;
+vehicleStyleGroups[2].position.y=0;
+vehicleStyleGroups[3].position.y=0;
 chaserStabilizers = createChaserStabilizers(vehicleStyleGroups[1]);
 
 function createChaserDeploymentButton() {
@@ -1795,78 +1833,99 @@ function createChaserDeploymentButton() {
   return button;
 }
 const chaserDeploymentButton = createChaserDeploymentButton();
-function createChaserStabilizers(group) {
-  const stabilizerGroup = new THREE.Group();
-  const legMat = new THREE.MeshStandardMaterial({ color: 0x1c2226, metalness: 0.8, roughness: 0.3 });
-  const padMat = new THREE.MeshStandardMaterial({ color: 0x33383c, metalness: 0.6, roughness: 0.4 });
+function createChaserStabilizers(group){
+    const stabilizerGroup=new THREE.Group();
+    const legMat=new THREE.MeshStandardMaterial({color:0x1c2226,metalness:0.8,roughness:0.3});
+    const padMat=new THREE.MeshStandardMaterial({color:0x33383c,metalness:0.6,roughness:0.4});
+    const sleeveMat=new THREE.MeshStandardMaterial({color:0x101417,metalness:0.9,roughness:0.25});
+    const legPositions=[[-1.75,-1.9],[1.75,-1.9],[-1.75,2.9],[1.75,2.9]];
 
-  const legPositions = [
-    [-1.75, -1.9],
-    [ 1.75, -1.9],
-    [-1.75,  2.9],
-    [ 1.75,  2.9]
-  ];
+    for(const [x,z] of legPositions){
+        const sleeve=new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.19,0.5,12,1,true),sleeveMat);
+        sleeve.position.set(x,1.55,z);
+        sleeve.rotation.x=0;
+        sleeve.castShadow=true;
+        sleeve.receiveShadow=true;
+        stabilizerGroup.add(sleeve);
 
-  for (const [x, z] of legPositions) {
-    const leg = new THREE.Group();
-    leg.position.set(x, 2.0, z); // retracted, tucked under the body
+        const sleeveRingTop=new THREE.Mesh(new THREE.TorusGeometry(0.18,0.035,8,16),sleeveMat);
+        sleeveRingTop.position.set(x,1.78,z);
+        sleeveRingTop.rotation.x=Math.PI/2;
+        sleeveRingTop.castShadow=true;
+        stabilizerGroup.add(sleeveRingTop);
 
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.3, 8), legMat);
-    shaft.position.y = -0.65;
-    shaft.castShadow = true;
-    leg.add(shaft);
+        const sleeveRingBottom=new THREE.Mesh(new THREE.TorusGeometry(0.18,0.035,8,16),sleeveMat);
+        sleeveRingBottom.position.set(x,1.32,z);
+        sleeveRingBottom.rotation.x=Math.PI/2;
+        sleeveRingBottom.castShadow=true;
+        stabilizerGroup.add(sleeveRingBottom);
 
-    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.3, 8), padMat);
-    spike.position.y = -1.35;
-    spike.rotation.x = Math.PI; // point downward
-    spike.castShadow = true;
-    leg.add(spike);
+        const leg=new THREE.Group();
+        leg.position.set(x,2.0,z);
 
-    stabilizerGroup.add(leg);
-  }
+        const shaft=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.09,1.3,8),legMat);
+        shaft.position.y=-0.65;
+        shaft.castShadow=true;
+        leg.add(shaft);
 
-  group.add(stabilizerGroup);
-  stabilizerGroup.visible = false;
-  return stabilizerGroup;
+        const spike=new THREE.Mesh(new THREE.ConeGeometry(0.16,0.3,8),padMat);
+        spike.position.y=-1.35;
+        spike.rotation.x=Math.PI;
+        spike.castShadow=true;
+        leg.add(spike);
+
+        leg.userData.isChaserStabilizerLeg=true;
+        stabilizerGroup.add(leg);
+    }
+
+    group.add(stabilizerGroup);
+    stabilizerGroup.visible=true;
+    return stabilizerGroup;
 }
-function createTIVDeploymentArmor(group) {
-  const armorGroup = new THREE.Group();
-  const deploymentArmorMat = new THREE.MeshStandardMaterial({color: 0x15191c,metalness: 0.85,roughness: 0.28 });
-  const armorTrimMat = new THREE.MeshStandardMaterial({color: 0x30363a,metalness: 0.9,roughness: 0.22});
-  const wheelPositions = [
-    [-1.82, -2.15],
-    [ 1.82, -2.15],
+function createTIVDeploymentArmor(group){
+    const armorGroup=new THREE.Group();
+    const deploymentArmorMat=new THREE.MeshStandardMaterial({color:0x15191c,metalness:0.85,roughness:0.28});
+    const armorTrimMat=new THREE.MeshStandardMaterial({color:0x30363a,metalness:0.9,roughness:0.22});
 
-    [-1.82,  0.0],
-    [ 1.82,  0.0],
+    for(const x of [-1.82,1.82]){
+        const armor=new THREE.Mesh(new THREE.BoxGeometry(0.62,1.25,1.48),deploymentArmorMat);
+        armor.position.set(x,1.75,-2.15);
+        armor.castShadow=true;
+        armor.receiveShadow=true;
+        armorGroup.add(armor);
 
-    [-1.82,  2.05],
-    [ 1.82,  2.05]
-  ];
+        const reinforcement=new THREE.Mesh(new THREE.BoxGeometry(0.14,1.35,1.58),armorTrimMat);
+        reinforcement.position.set(x+(x>0?0.25:-0.25),1.75,-2.15);
+        reinforcement.castShadow=true;
+        reinforcement.receiveShadow=true;
+        armorGroup.add(reinforcement);
 
-  for (const [x, z] of wheelPositions) {
-    const armor = new THREE.Mesh(new THREE.BoxGeometry( 0.38, 1.25,1.48),deploymentArmorMat);
-    armor.position.set(x,1.75,z);
-    armor.castShadow = true;
-    armor.receiveShadow = true;
-    armorGroup.add(armor);
-    const reinforcement = new THREE.Mesh(new THREE.BoxGeometry(0.12,1.35,1.58),armorTrimMat);
-    reinforcement.position.set(x + (x > 0 ? 0.18 : -0.18),1.75,z);
-    reinforcement.castShadow = true;
-    armorGroup.add(reinforcement);
-  }
+        const rearArmor=new THREE.Mesh(new THREE.BoxGeometry(0.62,1.25,3.7),deploymentArmorMat);
+        rearArmor.position.set(x,1.75,1.15);
+        rearArmor.castShadow=true;
+        rearArmor.receiveShadow=true;
+        armorGroup.add(rearArmor);
 
-  for (const x of [-1.82, 1.82]) {
-    const sideSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.28,0.55,5.75),deploymentArmorMat);
-    sideSkirt.position.set(x,1.75,0);
-    sideSkirt.castShadow = true;
-    armorGroup.add(sideSkirt);
-  }
-  group.add(armorGroup);
-  armorGroup.visible = false;
-  return armorGroup;
+        const rearReinforcement=new THREE.Mesh(new THREE.BoxGeometry(0.14,1.35,3.8),armorTrimMat);
+        rearReinforcement.position.set(x+(x>0?0.25:-0.25),1.75,1.15);
+        rearReinforcement.castShadow=true;
+        rearReinforcement.receiveShadow=true;
+        armorGroup.add(rearReinforcement);
+    }
+
+    for(const x of [-1.82,1.82]){
+        const sideSkirt=new THREE.Mesh(new THREE.BoxGeometry(0.34,0.55,5.75),deploymentArmorMat);
+        sideSkirt.position.set(x,1.75,0);
+        sideSkirt.castShadow=true;
+        sideSkirt.receiveShadow=true;
+        armorGroup.add(sideSkirt);
+    }
+
+    group.add(armorGroup);
+    armorGroup.visible=true;
+    return armorGroup;
 }
-tivDeploymentArmor =createTIVDeploymentArmor(vehicleStyleGroups[3]);
+tivDeploymentArmor=createTIVDeploymentArmor(vehicleStyleGroups[3]);
 function createTIVDeploymentButton() {
   const button = document.createElement('button');
   button.id = 'tivDeploymentButton';
@@ -1894,87 +1953,66 @@ function toggleTIVDeployment() {
   if (currentTierIndex !== 3) return;
   if (tivDeploymentState === 'deploying' || tivDeploymentState === 'retracting') {return;}
   if (tivDeploymentState === 'retracted') {
-    vehicle.velocity = 0;
-    vehicle.externalVelocity.set(0, 0, 0);
-    tivDeploymentState = 'deploying';
-  } else if (tivDeploymentState === 'deployed') {
-    vehicle.velocity = 0;
-    vehicle.externalVelocity.set(0, 0, 0);
-    tivDeploymentState = 'retracting';
-  }
+  vehicle.velocity = 0;
+  vehicle.externalVelocity.set(0, 0, 0);
+  stopDrivingAudio();
+  tivDeploymentState = 'deploying';
+  }else if (tivDeploymentState === 'deployed') {
+  vehicle.velocity = 0;
+  vehicle.externalVelocity.set(0, 0, 0);
+
+  stopDrivingAudio();
+
+  tivDeploymentState = 'retracting';
 }
-function updateTIVDeployment(dt) {
-  if (currentTierIndex !== 3) {
-    if (tivDeploymentArmor) {tivDeploymentArmor.visible = false;}
-    tivDeploymentState = 'retracted';
-    tivDeploymentProgress = 0;
-    return;
-  }
-
-  if (tivDeploymentState === 'deploying') {
-    tivDeploymentProgress += dt / TIV_DEPLOY_TIME;
-    tivDeploymentProgress =THREE.MathUtils.clamp(tivDeploymentProgress,0,1);
-    tivDeploymentArmor.visible = true;
-    const smoothProgress =THREE.MathUtils.smoothstep( tivDeploymentProgress, 0, 1 );
-    tivDeploymentArmor.children.forEach((part) => {
-      const startY = 1.75;
-      const endY = 0.72;
-      if (part.userData.deploymentStartY === undefined) {part.userData.deploymentStartY = startY;}
-      part.position.y =THREE.MathUtils.lerp(startY,endY,smoothProgress);
-    });
-    // Hide the tires only once the armor has actually descended far enough
-    // to cover them, instead of snapping them away at the very end.
-    for (const wheel of tivWheels) {wheel.visible = smoothProgress < TIV_ARMOR_COVER_THRESHOLD;}
-    updateTIVDeploymentButton();
-    if (tivDeploymentProgress >= 1) {
-      tivDeploymentState = 'deployed';
-      for (const wheel of tivWheels) {wheel.visible = false;}
-      vehicle.velocity = 0;
-      vehicle.externalVelocity.set(0, 0, 0);
+}
+function updateTIVDeployment(dt){
+    if(currentTierIndex!==3){
+        tivDeploymentState='retracted';
+        tivDeploymentProgress=0;
+        return;
     }
-    return;
-  }
 
-
-  if (tivDeploymentState === 'retracting') {
-
-    tivDeploymentProgress -= dt / TIV_DEPLOY_TIME;
-    tivDeploymentProgress =THREE.MathUtils.clamp(tivDeploymentProgress,0,1);
-
-    const smoothProgress =THREE.MathUtils.smoothstep(tivDeploymentProgress,0,1);
-
-    tivDeploymentArmor.visible = true;
-    tivDeploymentArmor.children.forEach((part) => {
-      const startY = 1.75;
-      const endY = 0.72;
-      part.position.y =THREE.MathUtils.lerp(startY,endY,smoothProgress);
-    });
-    // Reveal the tires as soon as the armor has actually lifted clear of
-    // them, instead of holding them hidden until fully retracted.
-    for (const wheel of tivWheels) {wheel.visible = smoothProgress < TIV_ARMOR_COVER_THRESHOLD;}
-    updateTIVDeploymentButton();
-    if (tivDeploymentProgress <= 0) {
-      tivDeploymentState = 'retracted';
-      tivDeploymentProgress = 0;
-      tivDeploymentArmor.visible = false;
-      for (const wheel of tivWheels) {
-        wheel.visible = true;
-      }
-      vehicle.velocity = 0;
-      vehicle.externalVelocity.set(0, 0, 0);
-      updateTIVDeploymentButton();
+    if(tivDeploymentState==='deploying'){
+        tivDeploymentProgress=THREE.MathUtils.clamp(tivDeploymentProgress+dt/TIV_DEPLOY_TIME,0,1);
+    }else if(tivDeploymentState==='retracting'){
+        tivDeploymentProgress=THREE.MathUtils.clamp(tivDeploymentProgress-dt/TIV_DEPLOY_TIME,0,1);
     }
-    return;
-  }
 
+    const p=THREE.MathUtils.smoothstep(tivDeploymentProgress,0,1);
+    const armorY=THREE.MathUtils.lerp(1.75,0.72,p);
 
-  if (tivDeploymentState === 'deployed') {
-    tivDeploymentArmor.visible = true;
-    tivDeploymentArmor.children.forEach((part) => {part.position.y = 0.72;});
-    vehicle.velocity = 0;
-    vehicle.externalVelocity.set(0, 0, 0);
+    tivDeploymentArmor.visible=true;
+
+    for(const part of tivDeploymentArmor.children){
+        part.position.y=armorY;
+    }
+
+    if(tivDeploymentState==='deploying'&&tivDeploymentProgress>=1){
+        tivDeploymentState='deployed';
+        tivDeploymentProgress=1;
+        for(const part of tivDeploymentArmor.children)part.position.y=0.72;
+        vehicle.velocity=0;
+        vehicle.externalVelocity.set(0,0,0);
+    }
+
+    if(tivDeploymentState==='retracting'&&tivDeploymentProgress<=0){
+        tivDeploymentState='retracted';
+        tivDeploymentProgress=0;
+        for(const part of tivDeploymentArmor.children)part.position.y=1.75;
+        vehicle.velocity=0;
+        vehicle.externalVelocity.set(0,0,0);
+    }
+
+    if(tivDeploymentState==='deployed'){
+        for(const part of tivDeploymentArmor.children)part.position.y=0.72;
+    }
+
+    if(tivDeploymentState==='retracted'){
+        for(const part of tivDeploymentArmor.children)part.position.y=1.75;
+    }
+
     updateTIVDeploymentButton();
-  }
 }
 function updateTIVDeploymentButton() {
   if (!tivDeploymentButton) return;
@@ -2007,94 +2045,121 @@ function updateTIVDeploymentButton() {
     tivDeploymentButton.textContent = `RETRACTING... (${remaining}s)`;
   }
 }
-function toggleChaserDeployment() {
-  if (currentTierIndex !== 1) return;
-  if (chaserDeploymentState === 'deploying' || chaserDeploymentState === 'retracting') return;
-
-  if (chaserDeploymentState === 'retracted') {
-    vehicle.velocity = 0;
-    vehicle.externalVelocity.set(0, 0, 0);
-    chaserDeploymentState = 'deploying';
-  } else if (chaserDeploymentState === 'deployed') {
-    vehicle.velocity = 0;
-    vehicle.externalVelocity.set(0, 0, 0);
-    chaserDeploymentState = 'retracting';
-  }
-}
-
-function updateChaserDeployment(dt) {
-  if (currentTierIndex !== 1) {
-    if (chaserStabilizers) chaserStabilizers.visible = false;
-    chaserDeploymentState = 'retracted';
-    chaserDeploymentProgress = 0;
-    return;
-  }
-
-  const startY = 2.0;  // tucked under body
-  const endY = 1.3;    // spike tip at ground level
-
-  if (chaserDeploymentState === 'deploying') {
-    chaserDeploymentProgress = THREE.MathUtils.clamp(chaserDeploymentProgress + dt / CHASER_DEPLOY_TIME, 0, 1);
-    chaserStabilizers.visible = true;
-    const smooth = THREE.MathUtils.smoothstep(chaserDeploymentProgress, 0, 1);
-    chaserStabilizers.children.forEach((leg) => { leg.position.y = THREE.MathUtils.lerp(startY, endY, smooth); });
-    updateChaserDeploymentButton();
-    if (chaserDeploymentProgress >= 1) {
-      chaserDeploymentState = 'deployed';
-      vehicle.velocity = 0;
-      vehicle.externalVelocity.set(0, 0, 0);
+function toggleChaserDeployment(){
+    if(currentTierIndex!==1)return;
+    if(chaserDeploymentState==='deploying'||chaserDeploymentState==='retracting')return;
+    if(chaserDeploymentState==='retracted'){
+        vehicle.velocity=0;
+        vehicle.externalVelocity.set(0,0,0);
+        stopDrivingAudio();
+        chaserDeploymentState='deploying';
+    }else if(chaserDeploymentState==='deployed'){
+        vehicle.velocity=0;
+        vehicle.externalVelocity.set(0,0,0);
+        stopDrivingAudio();
+        chaserDeploymentState='retracting';
     }
-    return;
-  }
+}
 
-  if (chaserDeploymentState === 'retracting') {
-    chaserDeploymentProgress = THREE.MathUtils.clamp(chaserDeploymentProgress - dt / CHASER_DEPLOY_TIME, 0, 1);
-    const smooth = THREE.MathUtils.smoothstep(chaserDeploymentProgress, 0, 1);
-    chaserStabilizers.visible = true;
-    chaserStabilizers.children.forEach((leg) => { leg.position.y = THREE.MathUtils.lerp(startY, endY, smooth); });
-    updateChaserDeploymentButton();
-    if (chaserDeploymentProgress <= 0) {
-      chaserDeploymentState = 'retracted';
-      chaserDeploymentProgress = 0;
-      chaserStabilizers.visible = false;
-      updateChaserDeploymentButton();
+function updateChaserDeployment(dt){
+    if(!chaserStabilizers)return;
+
+    const startY=2.0;
+    const endY=1.3;
+
+    const setLegsY=y=>{
+        chaserStabilizers.children.forEach(child=>{
+            if(child.userData.isChaserStabilizerLeg)child.position.y=y;
+        });
+    };
+
+    if(currentTierIndex!==1){
+        chaserStabilizers.visible=true;
+        chaserDeploymentState='retracted';
+        chaserDeploymentProgress=0;
+        setLegsY(startY);
+        return;
     }
-    return;
-  }
 
-  if (chaserDeploymentState === 'deployed') {
-    chaserStabilizers.visible = true;
-    vehicle.velocity = 0;
-    vehicle.externalVelocity.set(0, 0, 0);
-    updateChaserDeploymentButton();
-  }
+    if(chaserDeploymentState==='deploying'){
+        chaserDeploymentProgress=THREE.MathUtils.clamp(chaserDeploymentProgress+dt/CHASER_DEPLOY_TIME,0,1);
+        const smooth=THREE.MathUtils.smoothstep(chaserDeploymentProgress,0,1);
+        chaserStabilizers.visible=true;
+        setLegsY(THREE.MathUtils.lerp(startY,endY,smooth));
+        updateChaserDeploymentButton();
+
+        if(chaserDeploymentProgress>=1){
+            chaserDeploymentState='deployed';
+            setLegsY(endY);
+            vehicle.velocity=0;
+            vehicle.externalVelocity.set(0,0,0);
+        }
+        return;
+    }
+
+    if(chaserDeploymentState==='retracting'){
+        chaserDeploymentProgress=THREE.MathUtils.clamp(chaserDeploymentProgress-dt/CHASER_DEPLOY_TIME,0,1);
+        const smooth=THREE.MathUtils.smoothstep(chaserDeploymentProgress,0,1);
+        chaserStabilizers.visible=true;
+        setLegsY(THREE.MathUtils.lerp(startY,endY,smooth));
+        updateChaserDeploymentButton();
+
+        if(chaserDeploymentProgress<=0){
+            chaserDeploymentState='retracted';
+            chaserDeploymentProgress=0;
+            setLegsY(startY);
+            updateChaserDeploymentButton();
+        }
+        return;
+    }
+
+    if(chaserDeploymentState==='deployed'){
+        chaserStabilizers.visible=true;
+        setLegsY(endY);
+        vehicle.velocity=0;
+        vehicle.externalVelocity.set(0,0,0);
+        updateChaserDeploymentButton();
+        return;
+    }
+
+    if(chaserDeploymentState==='retracted'){
+        chaserStabilizers.visible=true;
+        setLegsY(startY);
+        updateChaserDeploymentButton();
+    }
 }
 
-function updateChaserDeploymentButton() {
-  if (!chaserDeploymentButton) return;
-  if (currentTierIndex !== 1) {
-    chaserDeploymentButton.style.display = 'none';
-    return;
-  }
-  chaserDeploymentButton.style.display = 'block';
+function updateChaserDeploymentButton(){
+    if(!chaserDeploymentButton)return;
+    if(currentTierIndex!==1){
+        chaserDeploymentButton.style.display='none';
+        return;
+    }
 
-  if (chaserDeploymentState === 'retracted') {
-    chaserDeploymentButton.disabled = false;
-    chaserDeploymentButton.textContent = '📡 DEPLOY';
-  } else if (chaserDeploymentState === 'deploying') {
-    chaserDeploymentButton.disabled = true;
-    const remaining = Math.ceil(CHASER_DEPLOY_TIME - chaserDeploymentProgress * CHASER_DEPLOY_TIME);
-    chaserDeploymentButton.textContent = `DEPLOYING... (${remaining}s)`;
-  } else if (chaserDeploymentState === 'deployed') {
-    chaserDeploymentButton.disabled = false;
-    chaserDeploymentButton.textContent = '🔓 UNDEPLOY';
-  } else if (chaserDeploymentState === 'retracting') {
-    chaserDeploymentButton.disabled = true;
-    const remaining = Math.ceil(chaserDeploymentProgress * CHASER_DEPLOY_TIME);
-    chaserDeploymentButton.textContent = `RETRACTING... (${remaining}s)`;
+    chaserDeploymentButton.style.display='block';
+
+    if(chaserDeploymentState==='retracted'){
+        chaserDeploymentButton.disabled=false;
+        chaserDeploymentButton.textContent='📡 DEPLOY';
+    }else if(chaserDeploymentState==='deploying'){
+        chaserDeploymentButton.disabled=true;
+        const remaining=Math.ceil(CHASER_DEPLOY_TIME-chaserDeploymentProgress*CHASER_DEPLOY_TIME);
+        chaserDeploymentButton.textContent=`DEPLOYING... (${remaining}s)`;
+    }else if(chaserDeploymentState==='deployed'){
+        chaserDeploymentButton.disabled=false;
+        chaserDeploymentButton.textContent='🔓 UNDEPLOY';
+    }else if(chaserDeploymentState==='retracting'){
+        chaserDeploymentButton.disabled=true;
+        const remaining=Math.ceil(chaserDeploymentProgress*CHASER_DEPLOY_TIME);
+        chaserDeploymentButton.textContent=`RETRACTING... (${remaining}s)`;
+    }
+}
+function stopDrivingAudio() {
+  if (drivingSound) {
+    drivingSound.pause();
+    drivingSound.currentTime = 0;
   }
 }
-
 vehicleGroup.position.set(0, 0, 20);
 vehicleGroup.rotation.y = Math.PI;
 const vehicleSpawnPoint = vehicleGroup.position.clone();
@@ -2381,6 +2446,7 @@ const RED_ZONE_PULL_SPEED_BY_CLASS = {
   EF4: [80, 30, 0],
   EF5: [160, 80, 5],
 };
+const RED_ZONE_DECELERATION_BY_TIER=[5,5,4,3];
 const RED_ZONE_PULL_RESPONSE = 3;
 const RED_ZONE_TANGENTIAL_SPEED_BY_CLASS = {
   EF1: [0, 0, 0],
@@ -3696,40 +3762,29 @@ vehicleWasMoving = isMoving;
     const distance = offset.length();
     if (distance < 0.001) return;
 
-    const tivUndeployed = currentTierIndex === 3 && tivDeploymentState !== 'deployed';
-    const effectiveStrength = getEffectiveRepel(tornado);
-    const tierDangerRadius = tornado.dangerRadius * DANGER_RADIUS_BY_TIER[currentTierIndex];
-    const inDangerZone = distance <= tierDangerRadius;
-    const inOuterZone = distance > tierDangerRadius && distance <= tornado.outerRadius;
+    const tivUndeployed=currentTierIndex===3&&tivDeploymentState!=='deployed';
+    const effectiveStrength=getEffectiveRepel(tornado);
+    const damageRadiusByTier=[1,1,0.75,0.5];
+    const nearbyRadiusByTier=[1.5,1.5,1.0,1.0];
+    const tierDangerRadius=tornado.dangerRadius*damageRadiusByTier[currentTierIndex];
+    const tierNearbyRadius=tornado.dangerRadius*nearbyRadiusByTier[currentTierIndex];
+    const inDangerZone=distance<=tierDangerRadius;
+    const inNearbyZone=distance>tierDangerRadius&&distance<=tierNearbyRadius;
 
-    tornado.damageTimer += dt;
-    while (tornado.damageTimer >= TORNADO_DAMAGE_INTERVAL) {
-      tornado.damageTimer -= TORNADO_DAMAGE_INTERVAL;
-      if (tivUndeployed) {
-          const damage = inDangerZone
-              ? TIV_UNDEPLOYED_DANGER_DAMAGE[tornado.class.name] ?? 0
-              : TIV_UNDEPLOYED_NEARBY_DAMAGE[tornado.class.name] ?? 0;
-
-          vehicle.health -= damage;
-      } else {
-          const table = inDangerZone
-              ? tornado.class.damageByTier
-              : tornado.class.nearbyDamageByTier;
-
-          vehicle.health -= table[currentTierIndex] ?? 0;
-      }
-  }
-
-    // ---- Damage zones (unchanged gameplay pacing) ----
-    if (inDangerZone || inOuterZone) {
-      tornado.damageTimer += dt;
-      while (tornado.damageTimer >= TORNADO_DAMAGE_INTERVAL) {
-        tornado.damageTimer -= TORNADO_DAMAGE_INTERVAL;
-        const damageTable = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
-        vehicle.health -= damageTable[currentTierIndex];
-      }
-    } else {
-      tornado.damageTimer = 0;
+    if(inDangerZone||inNearbyZone){
+        tornado.damageTimer+=dt;
+        while(tornado.damageTimer>=TORNADO_DAMAGE_INTERVAL){
+            tornado.damageTimer-=TORNADO_DAMAGE_INTERVAL;
+            if(tivUndeployed){
+                const damage=inDangerZone ? TIV_UNDEPLOYED_DANGER_DAMAGE[tornado.class.name]??0 : TIV_UNDEPLOYED_NEARBY_DAMAGE[tornado.class.name]??0;
+                vehicle.health-=damage;
+            }else{
+                const damageTable=inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
+                vehicle.health-=damageTable?.[currentTierIndex]??0;
+            }
+        }
+    }else{
+        tornado.damageTimer=0;
     }
 
     // ---- Vortex force field (continuous, physically shaped) ----
@@ -3786,12 +3841,14 @@ vehicleWasMoving = isMoving;
       }
     }
 
-    const redZonePullSpeed = RED_ZONE_PULL_SPEED_BY_CLASS[tornado.class.name]?.[currentTierIndex] || 0;
-    if (redZonePullSpeed > 0 && distance <= tierDangerRadius && distance > tornado.coreRadius) {
-      const radialDir = offset.clone().normalize();
-      const currentInwardSpeed = -vehicle.externalVelocity.dot(radialDir);
-      const speedCorrection = (redZonePullSpeed - currentInwardSpeed) * RED_ZONE_PULL_RESPONSE * dt;
-      vehicle.externalVelocity.addScaledVector(radialDir, -speedCorrection);
+    const redZonePullSpeed=RED_ZONE_PULL_SPEED_BY_CLASS[tornado.class.name]?.[currentTierIndex]||0;
+    if(redZonePullSpeed>0&&distance<=tierDangerRadius&&distance>tornado.coreRadius){
+        const radialDir=offset.clone().normalize();
+        const currentInwardSpeed=-vehicle.externalVelocity.dot(radialDir);
+        const speedCorrection=(redZonePullSpeed-currentInwardSpeed)*RED_ZONE_PULL_RESPONSE*dt;
+        vehicle.externalVelocity.addScaledVector(radialDir,-speedCorrection);
+        const redZoneDeceleration=RED_ZONE_DECELERATION_BY_TIER[currentTierIndex]||0;
+        vehicle.velocity=Math.sign(vehicle.velocity)*Math.max(0,Math.abs(vehicle.velocity)-redZoneDeceleration*dt);
     }
 
     const redZoneTangentialSpeed = RED_ZONE_TANGENTIAL_SPEED_BY_CLASS[tornado.class.name]?.[currentTierIndex] || 0;
@@ -4960,6 +5017,7 @@ function animate() {
   updateTIVDeployment(dt);
   updateChaserDeployment(dt);
   updateVehicle(dt);
+  updateRoadTireSuspension(dt);
   updateVehicleSmoke(dt);
   updateTornado(dt);
   updateStructures(dt);
