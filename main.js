@@ -117,7 +117,7 @@ rimLight.position.set(-70, 35, -80);
 scene.add(rimLight);
 
 // Ground
-const groundSize = 1000;
+const groundSize = 1200;
 const groundTexture = createSurfaceTexture('#31472a', ['#1e301d', '#49623b', '#6e7540'], 36, 36);
 const groundMaterial = new THREE.MeshStandardMaterial({ color: 0x6f8562, map: groundTexture, roughness: 0.92, metalness: 0.02 });
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(groundSize, groundSize),groundMaterial);
@@ -1249,10 +1249,10 @@ function updateWeather(dt) {
 
 // ---------- Vehicle tiers ----------
 const VEHICLE_TIERS = [
-  { name: 'Stromer', cost: 0, speed: 25, acceleration: 7, deceleration: 10, weight: 1.0, resistance: 0, turn: 2.0, radarRange: 70, probeCapacity: 2, color: 0x996633 },
-  { name: 'Chaser Rig', cost: 7500, speed: 30, acceleration: 9, deceleration: 15, weight: 1.5, resistance: 25, turn: 2.4, radarRange: 1000, probeCapacity: 2, color: 0x3377cc },
-  { name: 'AIV', cost: 30000, speed: 20, acceleration: 7, deceleration: 30, weight: 3, resistance: 100, turn: 1.2, radarRange: 150, probeCapacity: 4, color: 0x555555 },
-  {name: 'TIV',cost: 75000,speed: 18,acceleration: 6,deceleration: 35,weight: 5,resistance: 200,turn: 1,radarRange: 180,probeCapacity: 5,color: 0x222222}
+  { name: 'Sedan', cost: 0, speed: 25, acceleration: 8, deceleration: 10, weight: 1.0, resistance: 0, turn: 2.4, radarRange: 100, probeCapacity: 2, color: 0x996633 },
+  { name: 'Dow-6', cost: 7500, speed: 25, acceleration: 9, deceleration: 15, weight: 1.5, resistance: 25, turn: 1.5, radarRange: 1500, probeCapacity: 2, color: 0x3377cc },
+  { name: 'AIV', cost: 30000, speed: 20, acceleration: 8, deceleration: 30, weight: 3, resistance: 100, turn: 2, radarRange: 200, probeCapacity: 4, color: 0x555555 },
+  {name: 'TIV',cost: 75000,speed: 20,acceleration: 6,deceleration: 35,weight: 5,resistance: 200,turn: 1.2,radarRange: 250,probeCapacity: 5,color: 0x222222}
 ];
 
 let unlockedTiers = [0];
@@ -1271,8 +1271,12 @@ function persistUnlockedTiers() {
 }
 let currentTierIndex = 0;
 let coins = 2000;
-let isChaserDeployed = false;
+const CHASER_DEPLOY_TIME = 5;
+let chaserDeploymentState = 'retracted'; // 'retracted' | 'deploying' | 'deployed' | 'retracting'
+let chaserDeploymentProgress = 0;
+let chaserStabilizers = null;
 let chaserPassiveTimer = 0;
+let tivPassiveTimer = 0;
 const vehicleGroup = new THREE.Group();
 const bodyMat = new THREE.MeshStandardMaterial({color: VEHICLE_TIERS[0].color,metalness: 0.42,roughness: 0.32});
 const trimMat = new THREE.MeshStandardMaterial({color: 0x171b20,metalness: 0.78,roughness: 0.24});
@@ -1428,101 +1432,170 @@ function buildTwistexStyleCar(group) {
 }
 
 function buildHeavyDutyChaser(group) {
-  const radarHousingMat = new THREE.MeshStandardMaterial({ color: 0x444444 });
-  const radarDishMat = new THREE.MeshStandardMaterial({ color: 0x888888 });
+  const radarHousingMat = new THREE.MeshStandardMaterial({ color: 0x444444, metalness: 0.6, roughness: 0.35 });
+  const radarDishMat = new THREE.MeshStandardMaterial({ color: 0x888888, metalness: 0.5, roughness: 0.3 });
+  const brushGuardMat = new THREE.MeshStandardMaterial({ color: 0x1a1d20, metalness: 0.75, roughness: 0.32 });
+  const toolboxMat = new THREE.MeshStandardMaterial({ color: 0x3a4046, metalness: 0.55, roughness: 0.4 });
+  const mudFlapMat = new THREE.MeshStandardMaterial({ color: 0x0c0e10, roughness: 0.9 });
 
-  // ---- Main Chassis (Lifted ground clearance & taller frame) ----
+  // ---- Main Chassis ----
   addVehiclePart(group, new THREE.BoxGeometry(3.0, 0.85, 7.3, 4, 2, 8), bodyMat, new THREE.Vector3(0, 0.95, 0.2));
   addVehiclePart(group, new THREE.BoxGeometry(2.85, 0.22, 7.5), darkMetalMat, new THREE.Vector3(0, 0.52, 0.2));
+  addVehiclePart(group, new THREE.BoxGeometry(2.5, 0.16, 1.4), darkMetalMat, new THREE.Vector3(0, 0.42, -2.4));
 
-  // ---- Shortened Front Hood & Engine Area ----
+  // ---- Front Hood ----
   addVehiclePart(group, new THREE.BoxGeometry(2.85, 0.35, 0.2), darkMetalMat, new THREE.Vector3(0, 1.2, -2.55));
   addVehiclePart(group, new THREE.BoxGeometry(2.7, 0.65, 0.2), darkMetalMat, new THREE.Vector3(0, 0.98, -2.65));
   for (const x of [-1.0, -0.33, 0.33, 1.0]) {
     addVehiclePart(group, new THREE.BoxGeometry(0.18, 0.42, 0.2), trimMat, new THREE.Vector3(x, 1.12, -2.73));
   }
 
-  // ---- Seating / Cab Area ----
+  // ---- Front Brush Guard ----
+  addVehiclePart(group, new THREE.BoxGeometry(2.6, 0.1, 0.1), brushGuardMat, new THREE.Vector3(0, 0.72, -3.05));
+  addVehiclePart(group, new THREE.BoxGeometry(2.6, 0.1, 0.1), brushGuardMat, new THREE.Vector3(0, 1.28, -3.05));
+  for (const x of [-1.25, -0.62, 0, 0.62, 1.25]) {
+    addVehiclePart(group, new THREE.CylinderGeometry(0.04, 0.04, 0.6, 6), brushGuardMat, new THREE.Vector3(x, 1.0, -3.05));
+  }
+  for (const x of [-1.15, 1.15]) {
+    addVehiclePart(group, new THREE.CylinderGeometry(0.045, 0.045, 0.65, 6), brushGuardMat, new THREE.Vector3(x, 1.0, -2.85), { x: THREE.MathUtils.degToRad(20) });
+  }
+  for (const x of [-0.9, 0.9]) {
+    addVehiclePart(group, new THREE.TorusGeometry(0.09, 0.025, 6, 10), brushGuardMat, new THREE.Vector3(x, 0.6, -3.05), { x: Math.PI / 2 });
+  }
+  for (const x of [-0.95, 0.95]) {
+    addVehiclePart(group, new THREE.CylinderGeometry(0.11, 0.11, 0.12, 12), lightMat, new THREE.Vector3(x, 1.32, -3.08), { x: Math.PI / 2 });
+  }
+
+  // ---- Cab ----
   addVehiclePart(group, new THREE.BoxGeometry(2.7, 1.05, 2.1, 4, 3, 5), bodyMat, new THREE.Vector3(0, 1.78, -1.35));
   addVehiclePart(group, new THREE.BoxGeometry(2.88, 0.55, 2.1), bodyMat, new THREE.Vector3(0, 1.25, 0.1));
   addVehiclePart(group, new THREE.BoxGeometry(2.84, 0.14, 2.3), darkMetalMat, new THREE.Vector3(0, 1.45, 0.1));
 
-  // Windows
   addWindowPanel(group, 2.2, 0.65, 0.08, new THREE.Vector3(0, 1.98, -2.38));
   addWindowPanel(group, 1.8, 0.6, 0.08, new THREE.Vector3(-1.37, 1.92, -1.35), Math.PI / 2);
   addWindowPanel(group, 1.8, 0.6, 0.08, new THREE.Vector3(1.37, 1.92, -1.35), -Math.PI / 2);
 
+  for (const x of [-1.55, 1.55]) {
+    addVehiclePart(group, new THREE.CylinderGeometry(0.025, 0.025, 0.3, 6), trimMat, new THREE.Vector3(x, 1.9, -1.9), { z: THREE.MathUtils.degToRad(x > 0 ? -60 : 60) });
+    addVehiclePart(group, new THREE.BoxGeometry(0.1, 0.22, 0.18), darkMetalMat, new THREE.Vector3(x > 0 ? x + 0.22 : x - 0.22, 1.9, -1.9));
+  }
+  for (const x of [-1.5, 1.5]) {
+    addVehiclePart(group, new THREE.BoxGeometry(0.18, 0.06, 1.6), darkMetalMat, new THREE.Vector3(x, 0.68, -0.9));
+  }
+
   // Roof Rack & LED Bar
-  const roofRack = addVehiclePart(group, new THREE.BoxGeometry(2.5, 0.14, 1.9), trimMat, new THREE.Vector3(0, 2.48, -1.1));
+  addVehiclePart(group, new THREE.BoxGeometry(2.5, 0.14, 1.9), trimMat, new THREE.Vector3(0, 2.48, -1.1));
   for (const x of [-1.08, 1.08]) {
     addVehiclePart(group, new THREE.BoxGeometry(0.12, 0.32, 1.95), darkMetalMat, new THREE.Vector3(x, 2.63, -1.1));
   }
   addLEDBar(group, 2.1, new THREE.Vector3(0, 2.63, -1.95));
+  addLEDBar(group, 1.6, new THREE.Vector3(0, 2.63, -0.3));
 
-  // ---- Equipment & Antenna Assembly (Between Cab and Radar) ----
+  // =========================================================
+  // ---- Equipment & Antenna Assembly — now solidly anchored ----
+  // =========================================================
   const equipCenterZ = 0.85;
+  const platformTopY = 1.4;   // raised, single reference surface everything sits ON
 
-  // Mid-Bed Equipment Rack Platform
-  addVehiclePart(group, new THREE.BoxGeometry(2.4, 0.25, 1.2), darkMetalMat, new THREE.Vector3(0, 1.5, equipCenterZ));
+  // Solid raised platform (the "table" everything else rests on)
+  addVehiclePart(group, new THREE.BoxGeometry(2.4, 0.3, 1.3), darkMetalMat, new THREE.Vector3(0, platformTopY - 0.15, equipCenterZ));
+  // Four visible support legs connecting platform down to the chassis — this is what removes the "floating" look
+  for (const x of [-1.0, 1.0]) {
+    for (const z of [equipCenterZ - 0.5, equipCenterZ + 0.5]) {
+      addVehiclePart(group, new THREE.BoxGeometry(0.12, 0.55, 0.12), darkMetalMat, new THREE.Vector3(x, platformTopY - 0.55, z));
+    }
+  }
 
-  // Main Electronics Enclosure Box
-  addVehiclePart(group, new THREE.BoxGeometry(1.2, 0.75, 0.9), bodyMat, new THREE.Vector3(-0.5, 1.98, equipCenterZ));
+  // Electronics enclosure — sits flush on the platform, no gap
+  const enclosureHeight = 0.7;
+  addVehiclePart(group, new THREE.BoxGeometry(1.2, enclosureHeight, 0.85), bodyMat, new THREE.Vector3(-0.5, platformTopY + enclosureHeight / 2, equipCenterZ));
+  for (let i = 0; i < 3; i++) {
+    addVehiclePart(group, new THREE.BoxGeometry(0.75, 0.03, 0.02), darkMetalMat, new THREE.Vector3(-0.5, platformTopY + 0.2 + i * 0.15, equipCenterZ + 0.43));
+  }
+  addVehiclePart(group, new THREE.BoxGeometry(0.5, 0.35, 0.65), toolboxMat, new THREE.Vector3(-0.5, platformTopY + 0.175, equipCenterZ + 0.15));
 
-  // Satellite Antenna Dome (SatCom)
-  addVehiclePart(group, new THREE.SphereGeometry(0.38, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), radarDishMat, new THREE.Vector3(0.55, 2.1, equipCenterZ + 0.1));
-  addVehiclePart(group, new THREE.CylinderGeometry(0.38, 0.38, 0.08, 16), darkMetalMat, new THREE.Vector3(0.55, 2.1, equipCenterZ + 0.1));
+  // Satcom dome — mounted on its own short pedestal on the platform (not hovering)
+  const domeBaseY = platformTopY + 0.06;
+  addVehiclePart(group, new THREE.CylinderGeometry(0.24, 0.28, 0.12, 16), darkMetalMat, new THREE.Vector3(0.6, domeBaseY + 0.06, equipCenterZ));
+  addVehiclePart(group, new THREE.SphereGeometry(0.3, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), radarDishMat, new THREE.Vector3(0.6, domeBaseY + 0.12, equipCenterZ));
 
-  // Whip Antenna Mast
-  addVehiclePart(group, new THREE.CylinderGeometry(0.06, 0.08, 0.5, 8), darkMetalMat, new THREE.Vector3(-0.95, 2.58, equipCenterZ - 0.2));
-  addVehiclePart(group, new THREE.CylinderGeometry(0.012, 0.025, 2.2, 8), trimMat, new THREE.Vector3(-0.95, 3.8, equipCenterZ - 0.2));
+  // Whip antenna — shortened and rooted directly on the platform, no long stray pole
+  addVehiclePart(group, new THREE.CylinderGeometry(0.05, 0.07, 0.35, 8), darkMetalMat, new THREE.Vector3(-0.95, platformTopY + 0.175, equipCenterZ - 0.3));
+  addVehiclePart(group, new THREE.CylinderGeometry(0.01, 0.02, 1.3, 6), trimMat, new THREE.Vector3(-0.95, platformTopY + 1.0, equipCenterZ - 0.3));
 
-  // Auxiliary Sensor Cylinders
-  addVehiclePart(group, new THREE.CylinderGeometry(0.12, 0.12, 0.45, 12), radarHousingMat, new THREE.Vector3(0.55, 2.52, equipCenterZ - 0.3));
+  // Small sensor cylinder, sitting on the dome pedestal instead of floating separately
+  addVehiclePart(group, new THREE.CylinderGeometry(0.1, 0.1, 0.3, 12), radarHousingMat, new THREE.Vector3(0.3, platformTopY + 0.3, equipCenterZ - 0.4));
 
-  // ---- Muscular Wheels & Suspension ----
+  // ---- Side Toolboxes ----
+  for (const x of [-1.55, 1.55]) {
+    addVehiclePart(group, new THREE.BoxGeometry(0.28, 0.5, 2.1), toolboxMat, new THREE.Vector3(x, 1.05, 1.5));
+    for (let i = 0; i < 2; i++) {
+      addVehiclePart(group, new THREE.BoxGeometry(0.3, 0.04, 0.5), darkMetalMat, new THREE.Vector3(x, 0.95 + i * 0.2, 1.05 + i * 0.9));
+    }
+  }
+
+  // ---- Wheels & Fenders ----
   for (const x of [-1.52, 1.52]) {
     for (const z of [-2.0, 1.5, 3.2]) {
       addWheel(group, x, 0.65, z, 0.65, 0.48);
     }
   }
+  for (const x of [-1.7, 1.7]) {
+    for (const z of [-2.0, 1.5, 3.2]) {
+      addVehiclePart(group, new THREE.BoxGeometry(0.14, 0.35, 0.95), darkMetalMat, new THREE.Vector3(x, 0.95, z));
+    }
+  }
+  for (const x of [-1.45, 1.45]) {
+    addVehiclePart(group, new THREE.BoxGeometry(0.4, 0.5, 0.04), mudFlapMat, new THREE.Vector3(x, 0.35, 3.55));
+  }
 
-  // Side Rails & Rear Bumper
+  // ---- Rails, Bumper, Hitch, Exhaust ----
   addVehiclePart(group, new THREE.BoxGeometry(0.18, 0.48, 7.0), darkMetalMat, new THREE.Vector3(-1.52, 1.1, 0.2));
   addVehiclePart(group, new THREE.BoxGeometry(0.18, 0.48, 7.0), darkMetalMat, new THREE.Vector3(1.52, 1.1, 0.2));
-
   addVehiclePart(group, new THREE.BoxGeometry(2.72, 0.18, 0.22), redLightMat, new THREE.Vector3(0, 1.22, 3.96));
   addVehiclePart(group, new THREE.BoxGeometry(2.95, 0.22, 0.38), trimMat, new THREE.Vector3(0, 1.22, 3.87));
+  addVehiclePart(group, new THREE.BoxGeometry(0.4, 0.12, 0.3), darkMetalMat, new THREE.Vector3(0, 0.5, 4.0));
+  addVehiclePart(group, new THREE.CylinderGeometry(0.06, 0.06, 0.15, 8), trimMat, new THREE.Vector3(0, 0.5, 4.15), { x: Math.PI / 2 });
+  addVehiclePart(group, new THREE.CylinderGeometry(0.08, 0.08, 0.9, 10), darkMetalMat, new THREE.Vector3(1.35, 1.85, -0.4));
 
-  // ---- Fixed Base Platform for Radar ----
+  // =========================================================
+  // ---- Rear Radar Base — solid pedestal, dish scaled down ----
+  // =========================================================
   const radarZ = 3.6;
-  addVehiclePart(group, new THREE.CylinderGeometry(0.65, 0.72, 0.3, 20), radarHousingMat, new THREE.Vector3(0, 1.52, radarZ));
+  addVehiclePart(group, new THREE.CylinderGeometry(0.7, 0.78, 0.3, 20), radarHousingMat, new THREE.Vector3(0, 1.52, radarZ));
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2;
+    addVehiclePart(group, new THREE.CylinderGeometry(0.025, 0.025, 0.1, 6), trimMat, new THREE.Vector3(Math.cos(angle) * 0.65, 1.52, radarZ + Math.sin(angle) * 0.65));
+  }
 
-  // ---- ROTATING RADAR ASSEMBLY GROUP ----
   const radarGroup = new THREE.Group();
   radarGroup.name = "radarDishGroup";
   radarGroup.position.set(0, 1.52, radarZ);
   group.add(radarGroup);
 
-  // Rotating Turntable Cylinder
-  addVehiclePart(radarGroup, new THREE.CylinderGeometry(0.45, 0.45, 0.4, 16), darkMetalMat, new THREE.Vector3(0, 0.3, 0));
+  // Turntable
+  addVehiclePart(radarGroup, new THREE.CylinderGeometry(0.42, 0.42, 0.35, 16), darkMetalMat, new THREE.Vector3(0, 0.25, 0));
 
-  // Elevation Yoke & Pivot
-  for (const x of [-0.58, 0.58]) {
-    addVehiclePart(radarGroup, new THREE.BoxGeometry(0.18, 1.15, 0.24), darkMetalMat, new THREE.Vector3(x, 0.86, 0));
+  // Thicker central mast (this is what visually "holds up" the dish instead of thin struts alone)
+  addVehiclePart(radarGroup, new THREE.CylinderGeometry(0.1, 0.13, 1.1, 10), darkMetalMat, new THREE.Vector3(0, 0.85, 0));
+
+  // Elevation Yoke
+  for (const x of [-0.42, 0.42]) {
+    addVehiclePart(radarGroup, new THREE.BoxGeometry(0.15, 0.5, 0.2), darkMetalMat, new THREE.Vector3(x, 1.35, 0));
   }
-  addVehiclePart(radarGroup, new THREE.CylinderGeometry(0.08, 0.08, 1.4, 10), darkMetalMat, new THREE.Vector3(0, 1.36, 0), { z: Math.PI / 2 });
+  addVehiclePart(radarGroup, new THREE.CylinderGeometry(0.06, 0.06, 1.0, 10), darkMetalMat, new THREE.Vector3(0, 1.35, 0), { z: Math.PI / 2 });
 
-  // Parabolic Dish Assembly
-  addVehiclePart(radarGroup, new THREE.CylinderGeometry(1.45, 1.45, 0.14, 28), radarDishMat, new THREE.Vector3(0, 1.36, -0.45), { x: THREE.MathUtils.degToRad(120) });
-  addVehiclePart(radarGroup, new THREE.TorusGeometry(1.45, 0.07, 8, 28), radarHousingMat, new THREE.Vector3(0, 1.36, -0.45), { x: THREE.MathUtils.degToRad(120) });
+      // Dish — back to the original larger radius
+  addVehiclePart(radarGroup, new THREE.CylinderGeometry(1.45, 1.45, 0.14, 28), radarDishMat, new THREE.Vector3(0, 1.55, -0.45), { x: THREE.MathUtils.degToRad(120) });
+  addVehiclePart(radarGroup, new THREE.TorusGeometry(1.45, 0.07, 8, 28), radarHousingMat, new THREE.Vector3(0, 1.55, -0.45), { x: THREE.MathUtils.degToRad(120) });
 
-  // Feed Horn Boom & Center Sensor (Aligned flush with 120-degree tilt)
-  addVehiclePart(radarGroup, new THREE.CylinderGeometry(0.06, 0.06, 0.9, 8), darkMetalMat, new THREE.Vector3(0, 1.6, -0.85), { x: THREE.MathUtils.degToRad(120) });
-  addVehiclePart(radarGroup, new THREE.ConeGeometry(0.16, 0.35, 12), radarHousingMat, new THREE.Vector3(0, 1.8, -1.15), { x: THREE.MathUtils.degToRad(120) });
+  // Feed horn — pushed out a bit further to match the bigger dish
+  addVehiclePart(radarGroup, new THREE.CylinderGeometry(0.06, 0.06, 0.9, 8), darkMetalMat, new THREE.Vector3(0, 1.8, -0.85), { x: THREE.MathUtils.degToRad(120) });
+  addVehiclePart(radarGroup, new THREE.ConeGeometry(0.16, 0.35, 12), radarHousingMat, new THREE.Vector3(0, 2.0, -1.15), { x: THREE.MathUtils.degToRad(120) });
 
-  // Support Struts
+  // Support struts — lengthened to reach the wider dish, kept thick so it still reads as solidly mounted
   for (const side of [-1, 1]) {
-    addVehiclePart(radarGroup, new THREE.CylinderGeometry(0.025, 0.025, 1.0, 6), trimMat, new THREE.Vector3(side * 0.45, 1.5, -0.75), { x: THREE.MathUtils.degToRad(120), z: side * THREE.MathUtils.degToRad(15) });
+    addVehiclePart(radarGroup, new THREE.CylinderGeometry(0.035, 0.035, 1.0, 6), trimMat, new THREE.Vector3(side * 0.45, 1.55, -0.75), { x: THREE.MathUtils.degToRad(120), z: side * THREE.MathUtils.degToRad(15) });
   }
 
   return radarGroup;
@@ -1706,7 +1779,65 @@ buildTwistexStyleCar(vehicleStyleGroups[0]);
 buildHeavyDutyChaser(vehicleStyleGroups[1]);
 buildMIV(vehicleStyleGroups[2]);
 buildTIV(vehicleStyleGroups[3]);
+chaserStabilizers = createChaserStabilizers(vehicleStyleGroups[1]);
 
+function createChaserDeploymentButton() {
+  const button = document.createElement('button');
+  button.id = 'chaserDeployButton';
+  button.textContent = '📡 DEPLOY';
+  button.style.position = 'fixed';
+  button.style.right = '25px';
+  button.style.top = '140px';
+  button.style.zIndex = '9999';
+  button.style.padding = '14px 22px';
+  button.style.border = '2px solid rgba(255,255,255,0.35)';
+  button.style.borderRadius = '10px';
+  button.style.background = 'linear-gradient(135deg, #2a4d7a, #17314f)';
+  button.style.color = '#ffffff';
+  button.style.fontSize = '16px';
+  button.style.fontWeight = '800';
+  button.style.cursor = 'pointer';
+  button.style.boxShadow = '0 5px 18px rgba(0,0,0,0.45)';
+  button.style.display = 'none';
+  button.addEventListener('click', toggleChaserDeployment);
+  document.body.appendChild(button);
+  return button;
+}
+const chaserDeploymentButton = createChaserDeploymentButton();
+function createChaserStabilizers(group) {
+  const stabilizerGroup = new THREE.Group();
+  const legMat = new THREE.MeshStandardMaterial({ color: 0x1c2226, metalness: 0.8, roughness: 0.3 });
+  const padMat = new THREE.MeshStandardMaterial({ color: 0x33383c, metalness: 0.6, roughness: 0.4 });
+
+  const legPositions = [
+    [-1.75, -1.9],
+    [ 1.75, -1.9],
+    [-1.75,  2.9],
+    [ 1.75,  2.9]
+  ];
+
+  for (const [x, z] of legPositions) {
+    const leg = new THREE.Group();
+    leg.position.set(x, 2.0, z); // retracted, tucked under the body
+
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.3, 8), legMat);
+    shaft.position.y = -0.65;
+    shaft.castShadow = true;
+    leg.add(shaft);
+
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.3, 8), padMat);
+    spike.position.y = -1.35;
+    spike.rotation.x = Math.PI; // point downward
+    spike.castShadow = true;
+    leg.add(spike);
+
+    stabilizerGroup.add(leg);
+  }
+
+  group.add(stabilizerGroup);
+  stabilizerGroup.visible = false;
+  return stabilizerGroup;
+}
 function createTIVDeploymentArmor(group) {
   const armorGroup = new THREE.Group();
   const deploymentArmorMat = new THREE.MeshStandardMaterial({color: 0x15191c,metalness: 0.85,roughness: 0.28 });
@@ -1886,23 +2017,90 @@ function updateTIVDeploymentButton() {
   }
 }
 function toggleChaserDeployment() {
-  if (currentTierIndex !== 1) return; // Only works for Chaser Rig
+  if (currentTierIndex !== 1) return;
+  if (chaserDeploymentState === 'deploying' || chaserDeploymentState === 'retracting') return;
 
-  isChaserDeployed = !isChaserDeployed;
-
-  if (isChaserDeployed) {
-    // Stop vehicle movement when deploying
-    vehicle.speed = 0;
+  if (chaserDeploymentState === 'retracted') {
     vehicle.velocity = 0;
-    console.log("Chaser Rig Deployed: Passive earnings active.");
-  } else {
-    console.log("Chaser Rig Undeployed: Passive earnings stopped.");
+    vehicle.externalVelocity.set(0, 0, 0);
+    chaserDeploymentState = 'deploying';
+  } else if (chaserDeploymentState === 'deployed') {
+    vehicle.velocity = 0;
+    vehicle.externalVelocity.set(0, 0, 0);
+    chaserDeploymentState = 'retracting';
+  }
+}
+
+function updateChaserDeployment(dt) {
+  if (currentTierIndex !== 1) {
+    if (chaserStabilizers) chaserStabilizers.visible = false;
+    chaserDeploymentState = 'retracted';
+    chaserDeploymentProgress = 0;
+    return;
   }
 
-  // Update button UI label if you have one
-  const chaserBtn = document.getElementById("chaserDeployButton");
-  if (chaserBtn) {
-    chaserBtn.textContent = isChaserDeployed ? "UNDEPLOY" : "DEPLOY";
+  const startY = 2.0;  // tucked under body
+  const endY = 1.3;    // spike tip at ground level
+
+  if (chaserDeploymentState === 'deploying') {
+    chaserDeploymentProgress = THREE.MathUtils.clamp(chaserDeploymentProgress + dt / CHASER_DEPLOY_TIME, 0, 1);
+    chaserStabilizers.visible = true;
+    const smooth = THREE.MathUtils.smoothstep(chaserDeploymentProgress, 0, 1);
+    chaserStabilizers.children.forEach((leg) => { leg.position.y = THREE.MathUtils.lerp(startY, endY, smooth); });
+    updateChaserDeploymentButton();
+    if (chaserDeploymentProgress >= 1) {
+      chaserDeploymentState = 'deployed';
+      vehicle.velocity = 0;
+      vehicle.externalVelocity.set(0, 0, 0);
+    }
+    return;
+  }
+
+  if (chaserDeploymentState === 'retracting') {
+    chaserDeploymentProgress = THREE.MathUtils.clamp(chaserDeploymentProgress - dt / CHASER_DEPLOY_TIME, 0, 1);
+    const smooth = THREE.MathUtils.smoothstep(chaserDeploymentProgress, 0, 1);
+    chaserStabilizers.visible = true;
+    chaserStabilizers.children.forEach((leg) => { leg.position.y = THREE.MathUtils.lerp(startY, endY, smooth); });
+    updateChaserDeploymentButton();
+    if (chaserDeploymentProgress <= 0) {
+      chaserDeploymentState = 'retracted';
+      chaserDeploymentProgress = 0;
+      chaserStabilizers.visible = false;
+      updateChaserDeploymentButton();
+    }
+    return;
+  }
+
+  if (chaserDeploymentState === 'deployed') {
+    chaserStabilizers.visible = true;
+    vehicle.velocity = 0;
+    vehicle.externalVelocity.set(0, 0, 0);
+    updateChaserDeploymentButton();
+  }
+}
+
+function updateChaserDeploymentButton() {
+  if (!chaserDeploymentButton) return;
+  if (currentTierIndex !== 1) {
+    chaserDeploymentButton.style.display = 'none';
+    return;
+  }
+  chaserDeploymentButton.style.display = 'block';
+
+  if (chaserDeploymentState === 'retracted') {
+    chaserDeploymentButton.disabled = false;
+    chaserDeploymentButton.textContent = '📡 DEPLOY';
+  } else if (chaserDeploymentState === 'deploying') {
+    chaserDeploymentButton.disabled = true;
+    const remaining = Math.ceil(CHASER_DEPLOY_TIME - chaserDeploymentProgress * CHASER_DEPLOY_TIME);
+    chaserDeploymentButton.textContent = `DEPLOYING... (${remaining}s)`;
+  } else if (chaserDeploymentState === 'deployed') {
+    chaserDeploymentButton.disabled = false;
+    chaserDeploymentButton.textContent = '🔓 UNDEPLOY';
+  } else if (chaserDeploymentState === 'retracting') {
+    chaserDeploymentButton.disabled = true;
+    const remaining = Math.ceil(chaserDeploymentProgress * CHASER_DEPLOY_TIME);
+    chaserDeploymentButton.textContent = `RETRACTING... (${remaining}s)`;
   }
 }
 
@@ -2136,6 +2334,13 @@ function applyVehicleTier(index) {
 }
   document.getElementById('vehicleName').textContent = tier.name;
   updateTIVDeploymentButton();
+  updateChaserDeploymentButton();
+  if (index !== 1) {
+    chaserDeploymentState = 'retracted';
+    chaserDeploymentProgress = 0;
+    chaserPassiveTimer = 0;
+    if (chaserStabilizers) chaserStabilizers.visible = false;
+  }
   if (index !== 3) {
 
   tivDeploymentState = 'retracted';
@@ -2204,19 +2409,22 @@ const EF05_CLASS = {
   size: 0.25,
   reward: 50,
   repel: 0.5,
-  repelByTier: [0.5, 0.25, 0],
-  damageByTier: [0, 0, 0],
-  nearbyDamageByTier: [0, 0, 0],
-  coreDecelerationByTier: [0, 0, 0],
+  repelByTier: [0.5, 0.25, 0, 0],
+  damageByTier: [0, 0, 0, 0],
+  nearbyDamageByTier: [0, 0, 0, 0],
+  coreDecelerationByTier: [0, 0, 0, 0],
 };
 
 const TORNADO_CLASSES = [
-  { name: 'EF1', chance: 30, size: 0.5, reward: 100, repel: 1, repelByTier: [1, 0.75, 0.5,0], damageByTier: [4, 1, 0,0], nearbyDamageByTier: [1, 0, 0,0], coreDecelerationByTier: [1, 0, 0,0] },
-  { name: 'EF2', chance: 25, size: 1.0, reward: 400, repel: 2, repelByTier: [10, 5, 1,0], damageByTier: [7, 5, 0,0], nearbyDamageByTier: [2, 1, 0,0], coreDecelerationByTier: [2, 1, 0,0] },
-  { name: 'EF3', chance: 20, size: 1.75, reward: 800, repel: 10, repelByTier: [30, 15, 5,0], damageByTier: [15, 10, 0,0], nearbyDamageByTier: [5, 2, 0,0], coreDecelerationByTier: [6, 3, 0,0], coreRepel: 150 },
-  { name: 'EF4', chance: 15, size: 3, reward: 2000, repel: 50, repelByTier: [85, 45, 15,0], damageByTier: [25, 20, 2,0], nearbyDamageByTier: [10, 5, 0,0], coreDecelerationByTier: [10, 5, 2,0], coreRepel: 250 },
-  { name: 'EF5', chance: 10, size: 5, reward: 4000, repel: 100, repelByTier: [100, 60, 20,0], damageByTier: [40, 30, 6,0], nearbyDamageByTier: [20, 10, 2,0], coreDecelerationByTier: [15, 10, 5,2], coreRepel: 500 },
+  { name: 'EF1', chance: 20, size: 0.5, reward: 100, repel: 1, repelByTier: [1, 0.5, 0, 0], damageByTier: [4, 2, 0, 0], nearbyDamageByTier: [1, 1, 0, 0], coreDecelerationByTier: [1, 1, 0, 0] },
+  { name: 'EF2', chance: 30, size: 1.0, reward: 400, repel: 2, repelByTier: [8, 4, 0, 0], damageByTier: [7, 5, 1, 0], nearbyDamageByTier: [2, 2, 0, 0], coreDecelerationByTier: [2, 2, 0, 0] },
+  { name: 'EF3', chance: 25, size: 1.75, reward: 800, repel: 10, repelByTier: [25, 15, 3, 0], damageByTier: [15, 10, 3, 0], nearbyDamageByTier: [5, 3, 1, 0], coreDecelerationByTier: [6, 4, 2, 0], coreRepel: 150 },
+  { name: 'EF4', chance: 15, size: 3, reward: 2000, repel: 50, repelByTier: [75, 45, 7, 0], damageByTier: [25, 20, 7, 0], nearbyDamageByTier: [10, 6, 2, 0], coreDecelerationByTier: [10, 7, 3, 0], coreRepel: 250 },
+  { name: 'EF5', chance: 10, size: 5, reward: 4000, repel: 100, repelByTier: [100, 65, 15, 0], damageByTier: [40, 30, 15, 1], nearbyDamageByTier: [20, 12, 5, 0], coreDecelerationByTier: [15, 10, 5, 2], coreRepel: 500 },
 ];
+const TIV_UNDEPLOYED_REPEL = { EF1: 0, EF2: 0, EF3: 3, EF4: 7, EF5: 15 };
+const TIV_UNDEPLOYED_DANGER_DAMAGE = { EF1: 0, EF2: 0, EF3: 2, EF4: 5, EF5: 10 };
+const TIV_UNDEPLOYED_NEARBY_DAMAGE = { EF1: 0, EF2: 0, EF3: 1, EF4: 2, EF5: 5 };
 
 function chooseTornadoClass() {
   const roll = Math.random() * 100;
@@ -2506,270 +2714,74 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
 
     cloudPuff.position.set(
     Math.cos(cloudAngle) * cloudRadius,
-
-    isEf1
-        ? THREE.MathUtils.randFloat(38, 42)
-        : 38 +
-          THREE.MathUtils.randFloatSpread(
-              isTinySubtornado ? 3.5 : 2.5
-          ) * tornadoClass.size,
-
-    Math.sin(cloudAngle) * cloudRadius
-);
-
-    cloudPuff.scale.set(
-        THREE.MathUtils.randFloat(1.1, 2.1),
-        THREE.MathUtils.randFloat(0.5, 0.9),
-        THREE.MathUtils.randFloat(0.8, 1.4)
-    );
-
+    isEf1? THREE.MathUtils.randFloat(38, 42): 38 +THREE.MathUtils.randFloatSpread(isTinySubtornado ? 3.5 : 2.5) * tornadoClass.size,
+    Math.sin(cloudAngle) * cloudRadius);
+    cloudPuff.scale.set(THREE.MathUtils.randFloat(1.1, 2.1),THREE.MathUtils.randFloat(0.5, 0.9), THREE.MathUtils.randFloat(0.8, 1.4));
     cloudCluster.add(cloudPuff);
 }
 
-  // Main tornadoes use a fixed local height.
-  // Sub-tornadoes compensate for their smaller scale.
-
-  cloudCluster.position.y =
-    parent
-      ? 22 / tornadoClass.size
-      : 62;
-
-  if (parent) {
-    cloudCluster.scale.setScalar(
-      isTinySubtornado ? 1 : 0.65
-    );
-  }
-
-  if (tornadoClass.size < 1) {
-    cloudCluster.scale.y /=
-      tornadoClass.size;
-  }
-
-  cloudCluster.rotation.y =
-    Math.random() * Math.PI * 2;
-
+  cloudCluster.position.y = parent? 22 / tornadoClass.size: 62;
+  if (parent) {cloudCluster.scale.setScalar(isTinySubtornado ? 1 : 0.65);}
+  if (tornadoClass.size < 1) {cloudCluster.scale.y /=tornadoClass.size;}
+  cloudCluster.rotation.y =Math.random() * Math.PI * 2;
   group.add(cloudCluster);
 
-  // =====================================================
-  // DANGER RING
-  // =====================================================
-
-  const dangerRing = new THREE.Mesh(
-    new THREE.RingGeometry(
-      TORNADO_DANGER_RADIUS,
-      TORNADO_DANGER_RADIUS + 0.5,
-      48
-    ),
-
-    new THREE.MeshBasicMaterial({
-      color: 0xff4d4d,
-      transparent: true,
-      side: THREE.DoubleSide
-    })
-  );
-
-  dangerRing.rotation.x =
-    -Math.PI / 2;
-
-  dangerRing.scale.set(
-    1 / 3,
-    1 / 3,
-    1 / 3
-  );
-
+  const dangerRing = new THREE.Mesh(new THREE.RingGeometry(TORNADO_DANGER_RADIUS,TORNADO_DANGER_RADIUS + 0.5,48),new THREE.MeshBasicMaterial({color: 0xff4d4d, transparent: true, side: THREE.DoubleSide}));
+  dangerRing.rotation.x =-Math.PI / 2;
+  dangerRing.scale.set(1 / 3,1 / 3,1 / 3);
   dangerRing.position.y = 0.05;
-
   group.add(dangerRing);
-
-  // =====================================================
-  // PROBE ZONE
-  // =====================================================
-
-  const probeZone = new THREE.Mesh(
-    new THREE.RingGeometry(
-      9,
-      9.4,
-      48
-    ),
-
-    new THREE.MeshBasicMaterial({
-      color: 0x4dff88,
-      transparent: true,
-      side: THREE.DoubleSide
-    })
-  );
-
-  probeZone.rotation.x =
-    -Math.PI / 2;
-
-  probeZone.scale.set(
-    1 / 3,
-    1 / 3,
-    1 / 3
-  );
-
+  const probeZone = new THREE.Mesh(new THREE.RingGeometry(9,9.4,48),new THREE.MeshBasicMaterial({color: 0x4dff88,transparent: true,side: THREE.DoubleSide}));
+  probeZone.rotation.x =-Math.PI / 2;
+  probeZone.scale.set(1 / 3,1 / 3,1 / 3);
   probeZone.position.y = 0.06;
-
   group.add(probeZone);
-
-  // =====================================================
-  // MATERIAL SETTINGS
-  // =====================================================
-
   group.traverse((object) => {
-
     if (object.material) {
-
-      object.material.userData.baseOpacity =
-        object.material.opacity;
-
-      object.material.fog =
-        tornadoClass.name !== 'EF4' &&
-        tornadoClass.name !== 'EF5';
+      object.material.userData.baseOpacity =object.material.opacity;
+      object.material.fog =tornadoClass.name !== 'EF4' &&tornadoClass.name !== 'EF5';
     }
   });
 
-  // =====================================================
-  // TORNADO OBJECT
-  // =====================================================
-
   const tornado = {
-
     class: tornadoClass,
-
     group,
-
-    baseScale:
-      group.scale.clone(),
-
+    baseScale:group.scale.clone(),
     funnel,
-
     innerFunnel,
-
     tornadoDust,
-
     dustParticles,
-
     debris,
-
     cloudCluster,
-
     dangerRing,
-
     probeZone,
-
     age: 0,
-
-    lifetime:
-      THREE.MathUtils.randFloat(
-        90,
-        270
-      ),
-
+    lifetime:THREE.MathUtils.randFloat(90,270),
     directionTimer: 0,
-
     speedTimer: 0,
-
     damageTimer: 0,
-
     coreHoldTime: 0,
-
-    speed:
-      THREE.MathUtils.randFloat(
-        3,
-        5
-      ),
-
-    dangerRadius:
-      TORNADO_DANGER_RADIUS *
-      tornadoClass.size,
-
-    probeRadius:
-      TORNADO_PROBE_RADIUS *
-      tornadoClass.size,
-
-    outerRadius:
-      TORNADO_DANGER_RADIUS *
-        tornadoClass.size +
-      TORNADO_OUTER_ZONE_WIDTH *
-        tornadoClass.size,
-
-    coreRadius:
-      TORNADO_PROBE_RADIUS *
-      tornadoClass.size *
-      0.45,
-
-    direction:
-      new THREE.Vector2(
-        Math.cos(
-          Math.random() *
-            Math.PI *
-            2
-        ),
-        Math.sin(
-          Math.random() *
-            Math.PI *
-            2
-        )
-      ),
-
+    speed:THREE.MathUtils.randFloat(3,5),
+    dangerRadius:TORNADO_DANGER_RADIUS *tornadoClass.size,
+    probeRadius:TORNADO_PROBE_RADIUS *tornadoClass.size,
+    outerRadius:TORNADO_DANGER_RADIUS *tornadoClass.size +TORNADO_OUTER_ZONE_WIDTH *tornadoClass.size,
+    coreRadius:TORNADO_PROBE_RADIUS *tornadoClass.size *0.45,
+    direction:new THREE.Vector2(Math.cos( Math.random() *Math.PI *2),Math.sin(Math.random() *Math.PI *2)),
     parent,
-
     orbitAngle,
-
     orbitRadius,
-
-    orbitSpeed:
-      THREE.MathUtils.randFloat(
-        0.5,
-        1.2
-      ),
-
-    // Cyclonic / anticyclonic spin
-    spinDirection:
-      Math.random() < 0.5
-        ? 1
-        : -1,
+    orbitSpeed:THREE.MathUtils.randFloat(0.5,1.2),
+    spinDirection:Math.random() < 0.5? 1: -1,
   };
-
   tornadoes.push(tornado);
-
-  // =====================================================
-  // SPAWN SUB-TORNADOES
-  // These DO NOT trigger their own alerts.
-  // =====================================================
-
-  if (
-    !parent &&
-    tornadoClass.name === 'EF5'
-  ) {
-
-    for (let i = 0; i < 3; i++) {
-
-      createTornado(
-        group.position,
-        Math.random() < 0.5
-          ? TORNADO_CLASSES[0]
-          : EF05_CLASS,
-        tornado
-      );
-    }
-
-  } else if (
-    !parent &&
-    tornadoClass.name === 'EF4'
-  ) {
-
-    createTornado(
-      group.position,
-      EF05_CLASS,
-      tornado
-    );
+  if (!parent && tornadoClass.name === 'EF5') {
+    for (let i = 0; i < 3; i++) {createTornado(group.position,Math.random() < 0.5? TORNADO_CLASSES[0]: EF05_CLASS,tornado);}
+  } else if (!parent &&tornadoClass.name === 'EF4') {
+    createTornado(group.position, EF05_CLASS, tornado);
   }
 
   return tornado;
 }
-
 createTornado();
 
 // ---------- Vegetation ----------
@@ -2777,7 +2789,6 @@ const TREE_CAP = 150;
 const VEGETATION_RESPAWN_INTERVAL = 60;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
-
 const treeTrunkGeometry = new THREE.CylinderGeometry(0.22, 0.34, 3.5, 10, 2);
 const treeCrownGeometry = new THREE.ConeGeometry(1.7, 4.2, 12, 3);
 const treeUpperCrownGeometry = new THREE.ConeGeometry(1.25, 3.2, 12, 2);
@@ -2788,22 +2799,9 @@ const treeTrunkMaterials = [0x4a2c1b, 0x5a3822, 0x68432a].map((color) => new THR
 const treeCrownMaterials = [0x244b25, 0x315c2b, 0x3a6730].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
 const treeAutumnMaterials = [0x6b7f31, 0x8a7530, 0x7b4f2a].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.92 }));
 const deadTreeMaterial = new THREE.MeshStandardMaterial({ color: 0x5b4b3d, roughness: 1 });
-
 const trees = [];
-const TREE_FLIGHT_SPEED_BY_CLASS = {
-  EF1: 0,
-  EF2: 2,
-  EF3: 10,
-  EF4: 50,
-  EF5: 100,
-};
-const TREE_FLIGHT_LIFT_BY_CLASS = {
-  EF1: 20,
-  EF2: 30,
-  EF3: 40,
-  EF4: 60,
-  EF5: 80,
-};
+const TREE_FLIGHT_SPEED_BY_CLASS = {EF1: 0,EF2: 2,EF3: 10,EF4: 50,EF5: 100,};
+const TREE_FLIGHT_LIFT_BY_CLASS = {EF1: 20,EF2: 30,EF3: 40,EF4: 60,EF5: 80,};
 const TREE_FLIGHT_DURATION = 5;
 let vegetationRespawnTimer = 0;
 
@@ -3027,27 +3025,10 @@ let activeProbeType = 'dot1';
 
 function createTornadoProbe(position, inCore) {
   const probe = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0x303840,
-    metalness: 0.8,
-    roughness: 0.28
-  });
-  const darkMat = new THREE.MeshStandardMaterial({
-    color: 0x11161a,
-    metalness: 0.65,
-    roughness: 0.35
-  });
-  const sensorMat = new THREE.MeshStandardMaterial({
-    color: inCore ? 0x35ff88 : 0x777f86,
-    emissive: inCore ? 0x20ff70 : 0x111111,
-    emissiveIntensity: inCore ? 2.5 : 0.5
-  });
-  const redMat = new THREE.MeshStandardMaterial({
-    color: 0xff2222,
-    emissive: 0xff0000,
-    emissiveIntensity: 2
-  });
-
+  const bodyMat = new THREE.MeshStandardMaterial({color: 0x303840,metalness: 0.8,roughness: 0.28});
+  const darkMat = new THREE.MeshStandardMaterial({color: 0x11161a,metalness: 0.65,roughness: 0.35});
+  const sensorMat = new THREE.MeshStandardMaterial({color: inCore ? 0x35ff88 : 0x777f86,emissive: inCore ? 0x20ff70 : 0x111111,emissiveIntensity: inCore ? 2.5 : 0.5});
+  const redMat = new THREE.MeshStandardMaterial({color: 0xff2222,emissive: 0xff0000,emissiveIntensity: 2});
   if (activeProbeType === 'dot1') {
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.25, 10),darkMat);
     base.position.y = 0.12;
@@ -3069,256 +3050,99 @@ function createTornadoProbe(position, inCore) {
     probe.userData.antennaTip = antennaTip;
   }
 
-
-  // =========================================================
-  // DOT-5
-  // Probe with rotating wind fans
-  // =========================================================
-
   else if (activeProbeType === 'dot5') {
-
-    const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.45, 0.52, 0.22, 10),
-      darkMat
-    );
-
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.52, 0.22, 10),darkMat);
     base.position.y = 0.11;
     probe.add(base);
-
-
-    const body = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.3, 0.36, 0.5, 10),
-      bodyMat
-    );
-
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 0.5, 10),bodyMat);
     body.position.y = 0.42;
     probe.add(body);
 
-
-    // Central pole
-    const pole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.04, 0.04, 0.8, 8),
-      darkMat
-    );
-
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.8, 8),darkMat);
     pole.position.y = 0.95;
     probe.add(pole);
-
-
-    // ---------- Wind fan ----------
-
     const fan = new THREE.Group();
-
     fan.position.set(0, 1.15, 0);
-
-    // Center hub
-    const hub = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 8, 8),
-      sensorMat
-    );
-
+    const hub = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8),sensorMat);
     fan.add(hub);
-
-
-    // 3 fan blades
     for (let i = 0; i < 3; i++) {
-
-      const blade = new THREE.Mesh(
-        new THREE.BoxGeometry(0.65, 0.06, 0.12),
-        darkMat
-      );
-
+      const blade = new THREE.Mesh( new THREE.BoxGeometry(0.65, 0.06, 0.12), darkMat);
       blade.position.x = 0.32;
       blade.rotation.z = (Math.PI * 2 / 3) * i;
-
       fan.add(blade);
     }
 
     probe.add(fan);
-
-
-    // Red top light
-    const antennaTip = new THREE.Mesh(
-      new THREE.SphereGeometry(0.075, 8, 8),
-      redMat
-    );
-
+    const antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8),redMat);
     antennaTip.position.y = 1.55;
     probe.add(antennaTip);
-
-
     probe.userData.fan = fan;
     probe.userData.antennaTip = antennaTip;
   }
 
 
-  // =========================================================
-  // TWIST-X
-  // Advanced probe with beams + rotating scanner
-  // =========================================================
-
   else if (activeProbeType === 'twistX') {
-
-    const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.55, 0.65, 0.25, 10),
-      darkMat
-    );
-
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 0.25, 10),darkMat);
     base.position.y = 0.12;
     probe.add(base);
-
-
-    // Main body
-    const body = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.4, 0.48, 0.65, 10),
-      bodyMat
-    );
-
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.48, 0.65, 10),bodyMat);
     body.position.y = 0.52;
     probe.add(body);
-
-
-    // Glowing sensor ring
-    const sensorRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.42, 0.05, 8, 24),
-      sensorMat
-    );
-
+    const sensorRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 8, 24),sensorMat);
     sensorRing.rotation.x = Math.PI / 2;
     sensorRing.position.y = 0.72;
-
     probe.add(sensorRing);
-
-
-    // Central antenna
-    const antenna = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.035, 0.035, 0.9, 8),
-      darkMat
-    );
-
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.9, 8),darkMat);
     antenna.position.y = 1.25;
     probe.add(antenna);
-
-
-    // Red warning light
-    const antennaTip = new THREE.Mesh(
-      new THREE.SphereGeometry(0.1, 8, 8),
-      redMat
-    );
-
+    const antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8),redMat);
     antennaTip.position.y = 1.75;
     probe.add(antennaTip);
-
-
-    // ---------- Rotating scanner ----------
-
     const scanner = new THREE.Group();
-
     scanner.position.y = 1.05;
-
-
-    // Horizontal scanner bar
-    const scannerBar = new THREE.Mesh(
-      new THREE.BoxGeometry(1.4, 0.08, 0.08),
-      darkMat
-    );
-
+    const scannerBar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.08),darkMat);
     scanner.add(scannerBar);
-
-
-    // Scanner lights
     for (const x of [-0.65, 0.65]) {
-
-      const light = new THREE.Mesh(
-        new THREE.SphereGeometry(0.08, 8, 8),
-        sensorMat
-      );
-
+      const light = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8),sensorMat);
       light.position.x = x;
-
       scanner.add(light);
     }
-
     probe.add(scanner);
 
 
-    // ---------- Vertical beams ----------
-
-    const beamMat = new THREE.MeshStandardMaterial({
-      color: 0x55ffff,
-      emissive: 0x00ffff,
-      emissiveIntensity: 2,
-      transparent: true,
-      opacity: 0.45
-    });
-
-
+    const beamMat = new THREE.MeshStandardMaterial({color: 0x55ffff,emissive: 0x00ffff,emissiveIntensity: 2,transparent: true,opacity: 0.45});
     for (const x of [-0.55, 0.55]) {
-
-      const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.025, 0.025, 1.4, 8),
-        beamMat
-      );
-
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.4, 8),beamMat);
       beam.position.set(x, 0.75, 0);
-
       probe.add(beam);
     }
-
-
     probe.userData.sensorRing = sensorRing;
     probe.userData.scanner = scanner;
     probe.userData.antennaTip = antennaTip;
   }
-
-
-  // ---------- Common position ----------
-
   probe.position.copy(position);
   probe.position.y = 0;
-
   probe.rotation.y = Math.random() * Math.PI * 2;
-
   return probe;
 }
 function tryDropProbe() {
-  // Still on cooldown
   if (probeCooldown > 0) return;
-
-  // No probes available
   if (probeInventory[activeProbeType] <= 0) {
     document.getElementById('probeStatus').textContent = 'Buy a probe in shop';
     return;
   }
-
-  // Place probe ANYWHERE
-  const marker = createTornadoProbe(
-    vehicle.position.clone(),
-    false
-  );
-
-  // Use one probe
+  const marker = createTornadoProbe(vehicle.position.clone(),false);
   probeInventory[activeProbeType] -= 1;
-
-  // Start cooldown
   probeCooldown = PROBE_COOLDOWN_TIME;
-
-  // Add probe to scene
   scene.add(marker);
-
-  // Track probe
   probeMarkers.push({
     mesh: marker,
     tornado: null,
     probeType: activeProbeType,
-
     hp: PROBE_HP_BY_TYPE[activeProbeType],
     maxHp: PROBE_HP_BY_TYPE[activeProbeType],
-
     earnings: 0,
     blink: Math.random() * Math.PI * 2,
-
-    // 45 second lifetime
     lifetime: PROBE_LIFETIME
   });
 }
@@ -3383,16 +3207,8 @@ const menuToggle = document.getElementById('menuToggle');
 const hudMenu = document.getElementById('hudMenu');
 menuToggle.addEventListener('click', () => {
   const hidden = hudMenu.classList.toggle('hidden');
-  menuToggle.setAttribute(
-    'aria-expanded',
-    String(!hidden)
-  );
-  menuToggle.setAttribute(
-    'aria-label',
-    hidden ? 'Show menu' : 'Hide menu'
-  );
-  menuToggle.textContent = hidden ? '☰' : '×';
-});
+  menuToggle.setAttribute('aria-expanded',String(!hidden));
+  menuToggle.setAttribute('aria-label',hidden ? 'Show menu' : 'Hide menu');menuToggle.textContent = hidden ? '☰' : '×';});
 
 const fullscreenButton = document.getElementById('fullscreenButton');
 fullscreenButton.addEventListener('click', async () => {
@@ -3406,27 +3222,19 @@ fullscreenButton.addEventListener('click', async () => {
     console.warn('Fullscreen is unavailable:', error);
   }
 });
-document.addEventListener('fullscreenchange', () => {
-  fullscreenButton.setAttribute('aria-label', document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen');
-});
+document.addEventListener('fullscreenchange', () => {fullscreenButton.setAttribute('aria-label', document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen');});
 
-// ---------- Input ----------
 const keys = {};
 const virtualInput = { forward: 0, turn: 0 };
-
 let cameraDragging = false;
 let cameraDragPointerId = null;
 let cameraYaw = 0;
 let cameraPitch = 0.3;
 let lastPointerX = 0;
 let lastPointerY = 0;
-window.addEventListener('keydown', (e) => {
-  keys[e.code] = true;
-  if (e.code === 'Space') tryDropProbe();
-});
+window.addEventListener('keydown', (e) => {keys[e.code] = true;if (e.code === 'Space') tryDropProbe();});
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 document.getElementById('probeButton').addEventListener('click', tryDropProbe);
-
 const joystick = document.getElementById('joystick');
 const joystickKnob = document.getElementById('joystickKnob');
 let joystickPointerId = null;
@@ -3498,15 +3306,8 @@ renderer.domElement.addEventListener('pointermove', (e) => {
 });
 renderer.domElement.style.cursor = 'grab';
 
-// ---------- Garage ----------
 const garageEl = document.getElementById('garage');
 const garageListEl = document.getElementById('garageList');
-
-// ---------- Redeem Code ----------
-// Add/remove entries here to control which codes exist and what they grant.
-// unlockAll  -> unlocks every vehicle tier (bypass the grind, up to max tier)
-// unlockTier -> unlocks a single tier by index
-// coins      -> grants a coin bonus
 const REDEEM_CODES = {
   'STORMCHASER': { unlockAll: true, message: 'All vehicle tiers unlocked!' },
   'FREECOINS': { coins: 5000, message: '+5000 coins!' }
@@ -3519,10 +3320,8 @@ try {
 }
 
 function persistRedeemedCodes() {
-  try {
-    localStorage.setItem('redeemedCodes', JSON.stringify(redeemedCodes));
+  try {localStorage.setItem('redeemedCodes', JSON.stringify(redeemedCodes));
   } catch (err) {
-    // Ignore storage failures (e.g. private browsing) — code will still work this session.
   }
 }
 
@@ -3739,6 +3538,13 @@ function resolveStreetLampCollision() {
     vehicle.externalVelocity.z = 0;
   }
 }
+function getEffectiveRepel(tornado) {
+  const tier = VEHICLE_TIERS[currentTierIndex];
+  const tivUndeployed = currentTierIndex === 3 && tivDeploymentState !== 'deployed';
+  if (tivUndeployed) {return TIV_UNDEPLOYED_REPEL[tornado.class.name] || 0;}
+  const base = tornado.class.repelByTier?.[currentTierIndex] ?? tornado.class.repel;
+  return Math.max(0, base - tier.resistance);
+}
 
 function updateVehicle(dt) {
   const previousPosition = vehicle.position.clone();
@@ -3751,15 +3557,12 @@ function updateVehicle(dt) {
   const keyboardTurn = (keys['KeyA'] || keys['ArrowLeft']) ? 1 : (keys['KeyD'] || keys['ArrowRight']) ? -1 : 0;
   const turn = keyboardTurn || -virtualInput.turn;
   const nearestTornado = tornadoes.reduce((nearest, tornado) => {
-    const distance = vehicle.position.distanceTo(tornado.group.position);
-    return !nearest || distance < nearest.distance ? { tornado, distance } : nearest;
-  }, null);
-  // At the top of updateVehicle(dt):
-  if (currentTierIndex === 1 && isChaserDeployed) {
-    vehicle.speed = 0;
+  const distance = vehicle.position.distanceTo(tornado.group.position);
+  return !nearest || distance < nearest.distance ? { tornado, distance } : nearest;}, null);
+  if (currentTierIndex === 1 && chaserDeploymentState !== 'retracted') {
     vehicle.velocity = 0;
-    // Skip vehicle control/movement processing while deployed
-    return; 
+    vehicle.externalVelocity.set(0, 0, 0);
+    return;
   }
 
   // Continuous loss of control authority as you push into stronger wind field,
@@ -3774,7 +3577,6 @@ function updateVehicle(dt) {
       accelerationScale = THREE.MathUtils.clamp(1 - falloff * (effective / 100) * 0.9, 0.12, 1);
     }
   }
-
   if (!tivLocked) {
   if (accelerating) {
     vehicle.velocity +=tier.acceleration *accelerationScale *dt;
@@ -3789,7 +3591,6 @@ function updateVehicle(dt) {
   vehicle.velocity =THREE.MathUtils.clamp(vehicle.velocity,-tier.speed * 0.5,tier.speed
     );
 } else {vehicle.velocity = 0;}
-
 
 const isMoving = Math.abs(vehicle.velocity) > 0.5;
 if (isMoving && !vehicleWasMoving) {
@@ -3846,9 +3647,21 @@ vehicleWasMoving = isMoving;
     const distance = offset.length();
     if (distance < 0.001) return;
 
-    const baseRepel = tornado.class.repelByTier?.[currentTierIndex] ?? tornado.class.repel;
-    const effectiveStrength = Math.max(0, baseRepel - tier.resistance);
+    const tivUndeployed = currentTierIndex === 3 && tivDeploymentState !== 'deployed';
+    const effectiveStrength = getEffectiveRepel(tornado);
     const tierDangerRadius = tornado.dangerRadius * DANGER_RADIUS_BY_TIER[currentTierIndex];
+
+    while (tornado.damageTimer >= TORNADO_DAMAGE_INTERVAL) {
+      tornado.damageTimer -= TORNADO_DAMAGE_INTERVAL;
+      if (tivUndeployed) {
+        vehicle.health -= inDangerZone
+          ? (TIV_UNDEPLOYED_DANGER_DAMAGE[tornado.class.name] || 0)
+          : (TIV_UNDEPLOYED_NEARBY_DAMAGE[tornado.class.name] || 0);
+      } else {
+        const table = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
+        vehicle.health -= table[currentTierIndex] ?? 0;
+      }
+    }
 
     // ---- Damage zones (unchanged gameplay pacing) ----
     const inDangerZone = distance <= tierDangerRadius;
@@ -4090,10 +3903,7 @@ function updateTornado(dt) {
 }
 
 function updateProbes(dt) {
-  if (probeCooldown > 0) {
-    probeCooldown -= dt;
-  }
-
+  if (probeCooldown > 0) {probeCooldown -= dt;}
   if (probeInventory[activeProbeType] <= 0) {
     probeStatus.textContent = 'Buy a probe in shop';
 } else if (probeCooldown > 0) {
@@ -4106,7 +3916,6 @@ function updateProbes(dt) {
   for (let i = probeMarkers.length - 1; i >= 0; i--) {
     const p = probeMarkers[i];
     p.lifetime -= dt;
-
     if (p.lifetime <= 0) {
       scene.remove(p.mesh);
       probeMarkers.splice(i, 1);
@@ -4115,7 +3924,6 @@ function updateProbes(dt) {
 
     let activeTornado = null;
     let closestDistance = Infinity;
-
     for (const tornado of tornadoes) {
       if (!tornado || !tornado.group) continue;
       const distance = p.mesh.position.distanceTo(tornado.group.position);
@@ -4167,44 +3975,26 @@ function updateProbes(dt) {
 }
 
 function updateHUD() {
-  // Target the exact HTML ID: coinCount
   const coinValueEl = document.getElementById('coinCount');
-  if (coinValueEl) {
-    coinValueEl.textContent = coins;
-  }
-
-  // Health
+  if (coinValueEl) {coinValueEl.textContent = coins;}
   const healthPercent = THREE.MathUtils.clamp(vehicle.health / vehicle.maxHealth, 0, 1) * 100;
   document.getElementById('healthValue').textContent = Math.ceil(vehicle.health);
   document.getElementById('healthFill').style.width = `${healthPercent}%`;
-
-  // Speed
   const maxSpeed = VEHICLE_TIERS[currentTierIndex].speed;
   const currentSpeed = Math.abs(vehicle.velocity);
   document.getElementById('speedValue').textContent = currentSpeed.toFixed(0);
   document.getElementById('speedMax').textContent = maxSpeed;
   document.getElementById('speedFill').style.width = `${THREE.MathUtils.clamp(currentSpeed / maxSpeed, 0, 1) * 100}%`;
-
-  // Tornado Counts
   const classCounts = Object.fromEntries(TORNADO_CLASSES.map((tornadoClass) => [tornadoClass.name, 0]));
   tornadoes.forEach((tornado) => { classCounts[tornado.class.name] += 1; });
   document.getElementById('tornadoTotal').textContent = tornadoes.length;
-  TORNADO_CLASSES.forEach((tornadoClass) => {
-    document.getElementById(`${tornadoClass.name.toLowerCase()}Count`).textContent = classCounts[tornadoClass.name];
-  });
-
-  // Storm Distance & Radar
+  TORNADO_CLASSES.forEach((tornadoClass) => {document.getElementById(`${tornadoClass.name.toLowerCase()}Count`).textContent = classCounts[tornadoClass.name];});
   const nearestTornado = tornadoes.reduce((nearest, tornado) => {
     const distance = vehicle.position.distanceTo(tornado.group.position);
-    return !nearest || distance < nearest.distance ? { tornado, distance } : nearest;
-  }, null);
-
+    return !nearest || distance < nearest.distance ? { tornado, distance } : nearest;}, null);
   document.getElementById('stormDist').textContent = nearestTornado ? nearestTornado.distance.toFixed(0) : '--';
-  const pct = nearestTornado
-    ? THREE.MathUtils.clamp(1 - (nearestTornado.distance - nearestTornado.tornado.probeRadius) / 60, 0, 1) * 100
-    : 0;
+  const pct = nearestTornado? THREE.MathUtils.clamp(1 - (nearestTornado.distance - nearestTornado.tornado.probeRadius) / 60, 0, 1) * 100: 0;
   document.getElementById('radarFill').style.width = pct + '%';
-
   updateRepairButton();
 }
 
@@ -4225,29 +4015,16 @@ const MINIMAP_PERIMETER_STYLES = {
 };
 
 function getMinimapPerimeterStyle(tornado, scale = 1) {
-  const baseStyle = MINIMAP_PERIMETER_STYLES[tornado.class.name] || {
-    stroke: 'rgba(255,255,255,0.6)',
-    lineWidth: 1
-  };
-
-  return {
-    stroke: baseStyle.stroke,
-    lineWidth: Math.max(baseStyle.lineWidth, scale * baseStyle.lineWidth)
-  };
+  const baseStyle = MINIMAP_PERIMETER_STYLES[tornado.class.name] || {stroke: 'rgba(255,255,255,0.6)',lineWidth: 1};
+  return {stroke: baseStyle.stroke,lineWidth: Math.max(baseStyle.lineWidth, scale * baseStyle.lineWidth)};
 }
 
 function minimapWorldToScreen(x, z, centerX, centerY, scale, headingSin, headingCos) {
   const dx = x - vehicle.position.x;
   const dz = z - vehicle.position.z;
-
   const localRight = dx * headingCos - dz * headingSin;
   const localForward = dx * headingSin + dz * headingCos;
-
-  return {
-    x: -localRight * scale,
-    y: -localForward * scale,
-    distance: Math.hypot(dx, dz)
-  };
+  return {x: -localRight * scale,y: -localForward * scale,distance: Math.hypot(dx, dz)};
 }
 
 function drawMinimapRoads(scale) {
@@ -4477,26 +4254,13 @@ function drawMinimapTrees(scale, centerX, centerY, headingSin, headingCos) {
 function drawMinimapProbes(scale, centerX, centerY, headingSin, headingCos) {
   probeMarkers.forEach((probe) => {
     if (!probe.mesh) return;
-
     const pos = probe.mesh.position;
-
-    const point = minimapWorldToScreen(
-      pos.x,
-      pos.z,
-      centerX,
-      centerY,
-      scale,
-      headingSin,
-      headingCos
-    );
-
+    const point = minimapWorldToScreen(pos.x,pos.z,centerX,centerY,scale,headingSin,headingCos);
     if (point.distance > MINIMAP_RANGE) return;
-
     minimapCtx.beginPath();
     minimapCtx.arc(point.x, point.y, 2.5, 0, Math.PI * 2);
     minimapCtx.fillStyle = '#ffffff';
     minimapCtx.fill();
-
     minimapCtx.strokeStyle = '#63d8ff';
     minimapCtx.lineWidth = 1;
     minimapCtx.stroke();
@@ -4505,49 +4269,88 @@ function drawMinimapProbes(scale, centerX, centerY, headingSin, headingCos) {
 
 function drawMinimapTornadoes(scale, centerX, centerY, headingSin, headingCos) {
   tornadoes.forEach((tornado) => {
-    const point = minimapWorldToScreen(
-      tornado.group.position.x,
-      tornado.group.position.z,
-      centerX,
-      centerY,
-      scale,
-      headingSin,
-      headingCos
-    );
-
+    const point = minimapWorldToScreen(tornado.group.position.x,tornado.group.position.z,centerX,centerY,scale,headingSin,headingCos);
     if (point.distance > MINIMAP_RANGE + tornado.dangerRadius) return;
-
     const color = MINIMAP_COLORS[tornado.class.name] || '#ffffff';
-
     minimapCtx.beginPath();
-    minimapCtx.arc(
-      point.x,
-      point.y,
-      tornado.dangerRadius * scale,
-      0,
-      Math.PI * 2
-    );
-
+    minimapCtx.arc(point.x,point.y,tornado.dangerRadius * scale,0,Math.PI * 2);
     const perimeterStyle = getMinimapPerimeterStyle(tornado);
     minimapCtx.strokeStyle = perimeterStyle.stroke;
     minimapCtx.lineWidth = perimeterStyle.lineWidth;
     minimapCtx.stroke();
-
+    drawTornadoDirectionIndicator(tornado,p,tornado.dangerRadius * scale,headingSin,headingCos);
     if (point.distance <= MINIMAP_RANGE) {
       minimapCtx.beginPath();
-      minimapCtx.arc(
-        point.x,
-        point.y,
-        3 + tornado.class.size * 1.2,
-        0,
-        Math.PI * 2
-      );
+      minimapCtx.arc(point.x,point.y,3 + tornado.class.size * 1.2,0,Math.PI * 2);
       minimapCtx.fillStyle = color;
       minimapCtx.fill();
     }
   });
 }
-
+function drawTornadoDirectionIndicator(tornado,point,radius,headingSin,headingCos) {
+  const direction = tornado.direction;
+  if (!direction) return;
+  const dx = direction.x;
+  const dz = direction.y;
+  const length = Math.hypot(dx, dz);
+  if (length < 0.001) return;
+  const vx = dx / length;
+  const vz = dz / length;
+  const localRight =vx * headingCos -vz * headingSin;
+  const localForward = vx * headingSin + vz * headingCos;
+  const dirX = -localRight;
+  const dirY = -localForward;
+  const dirLength = Math.hypot(dirX, dirY);
+  if (dirLength < 0.001) return;
+  const nx = dirX / dirLength;
+  const ny = dirY / dirLength;
+  const tipX = point.x + nx * radius;
+  const tipY = point.y + ny * radius;
+  const triangleLength = 8;
+  const triangleWidth = 5;
+  const baseX = tipX - nx * triangleLength;
+  const baseY = tipY - ny * triangleLength;
+  const px = -ny;
+  const py = nx;
+  minimapCtx.beginPath();
+  minimapCtx.moveTo(tipX, tipY);
+  minimapCtx.lineTo(baseX + px * triangleWidth,baseY + py * triangleWidth);
+  minimapCtx.lineTo(baseX - px * triangleWidth,baseY - py * triangleWidth);
+  minimapCtx.closePath();
+  minimapCtx.fillStyle = '#ffffff';
+  minimapCtx.fill();
+}
+function drawFullMapTornadoDirectionIndicator(tornado,x,y,radius) {
+  const direction = tornado.direction;
+  if (!direction) return;
+  const dx = direction.x;
+  const dz = direction.y;
+  const length = Math.hypot(dx, dz);
+  if (length < 0.001) return;
+  const vx = dx / length;
+  const vz = dz / length;
+  const dirX = -vx;
+  const dirY = -vz;
+  const dirLength = Math.hypot(dirX, dirY);
+  if (dirLength < 0.001) return;
+  const nx = dirX / dirLength;
+  const ny = dirY / dirLength;
+  const tipX = x + nx * radius;
+  const tipY = y + ny * radius;
+  const triangleLength = 10;
+  const triangleWidth = 6;
+  const baseX = tipX - nx * triangleLength;
+  const baseY = tipY - ny * triangleLength;
+  const px = -ny;
+  const py = nx;
+  fullMapCtx.beginPath();
+  fullMapCtx.moveTo(tipX, tipY);
+  fullMapCtx.lineTo(baseX + px * triangleWidth,baseY + py * triangleWidth);
+  fullMapCtx.lineTo( baseX - px * triangleWidth, baseY - py * triangleWidth);
+  fullMapCtx.closePath();
+  fullMapCtx.fillStyle = '#ffffff';
+  fullMapCtx.fill();
+}
 function updateMinimap() {
   const width = minimapCanvas.width;
   const height = minimapCanvas.height;
@@ -4678,47 +4481,61 @@ function updateMinimap() {
   }
 
   tornadoes.forEach((tornado) => {
-    const dx = tornado.group.position.x - vehicle.position.x;
-    const dz = tornado.group.position.z - vehicle.position.z;
-    const distance = Math.hypot(dx, dz);
+  const dx = tornado.group.position.x - vehicle.position.x;
+  const dz = tornado.group.position.z - vehicle.position.z;
+  const distance = Math.hypot(dx, dz);
 
-    if (distance > MINIMAP_RANGE + tornado.dangerRadius) return;
+  if (distance > MINIMAP_RANGE + tornado.dangerRadius) return;
 
-    const p = worldToLocal(
-      tornado.group.position.x,
-      tornado.group.position.z
-    );
+  const p = worldToLocal(
+    tornado.group.position.x,
+    tornado.group.position.z
+  );
 
-    const color = MINIMAP_COLORS[tornado.class.name] || '#ffffff';
+  const color = MINIMAP_COLORS[tornado.class.name] || '#ffffff';
 
+  const tornadoRadius = tornado.dangerRadius * scale;
+
+  minimapCtx.beginPath();
+
+  minimapCtx.arc(
+    p.x,
+    p.y,
+    tornadoRadius,
+    0,
+    Math.PI * 2
+  );
+
+  const perimeterStyle = getMinimapPerimeterStyle(tornado);
+
+  minimapCtx.strokeStyle = perimeterStyle.stroke;
+  minimapCtx.lineWidth = perimeterStyle.lineWidth;
+  minimapCtx.stroke();
+
+  // Direction indicator
+  drawTornadoDirectionIndicator(
+    tornado,
+    p,
+    tornadoRadius,
+    headingSin,
+    headingCos
+  );
+
+  if (distance <= MINIMAP_RANGE) {
     minimapCtx.beginPath();
+
     minimapCtx.arc(
       p.x,
       p.y,
-      tornado.dangerRadius * scale,
+      3 + tornado.class.size * 1.2,
       0,
       Math.PI * 2
     );
 
-    const perimeterStyle = getMinimapPerimeterStyle(tornado);
-    minimapCtx.strokeStyle = perimeterStyle.stroke;
-    minimapCtx.lineWidth = perimeterStyle.lineWidth;
-    minimapCtx.stroke();
-
-    if (distance <= MINIMAP_RANGE) {
-      minimapCtx.beginPath();
-      minimapCtx.arc(
-        p.x,
-        p.y,
-        3 + tornado.class.size * 1.2,
-        0,
-        Math.PI * 2
-      );
-
-      minimapCtx.fillStyle = color;
-      minimapCtx.fill();
-    }
-  });
+    minimapCtx.fillStyle = color;
+    minimapCtx.fill();
+  }
+});
 
   minimapCtx.save();
 minimapCtx.translate(centerX, centerY);
@@ -4735,21 +4552,14 @@ minimapCtx.fill();
 
 minimapCtx.restore();
 }
-
-
 function drawFullMap() {
   const width = fullMapCanvas.width;
   const height = fullMapCanvas.height;
   const centerX = width / 2;
   const centerY = height / 2;
   const scale = Math.min(width, height) / groundSize;
-  const worldToFullMap = (x, z) => ({
-    x: centerX - x * scale,
-    y: centerY - z * scale
-  });
-
+  const worldToFullMap = (x, z) => ({x: centerX - x * scale,y: centerY - z * scale});
   fullMapCtx.clearRect(0, 0, width, height);
-
   fullMapCtx.fillStyle = '#182b25';
   fullMapCtx.fillRect(0, 0, width, height);
 
@@ -4757,34 +4567,26 @@ function drawFullMap() {
   for (let world = -TORNADO_BOUNDARY;world <= TORNADO_BOUNDARY;world += 100) {
     const x = centerX + world * scale;
     const y = centerY - world * scale;
-
     fullMapCtx.strokeStyle = 'rgba(180, 220, 190, 0.14)';
     fullMapCtx.lineWidth = 1;
-
     fullMapCtx.beginPath();
-
     fullMapCtx.moveTo(x, 0);
     fullMapCtx.lineTo(x, height);
-
     fullMapCtx.moveTo(0, y);
     fullMapCtx.lineTo(width, y);
-
     fullMapCtx.stroke();
   }
 
   structures.forEach((structure) => {
     if (structure.type !== 'building' || structure.destroyed || !structure.object) return;
-
     const pos = structure.object.position;
     const point = worldToFullMap(pos.x, pos.z);
     const dims = structure.object.userData?.dimensions;
     const buildingWidth = Math.max(3, (dims?.width || 8) * scale);
     const buildingDepth = Math.max(3, (dims?.depth || 8) * scale);
-
     fullMapCtx.save();
     fullMapCtx.translate(point.x, point.y);
     fullMapCtx.rotate(-(structure.object.rotation?.y || 0));
-
     fullMapCtx.fillStyle = '#77736b';
     fullMapCtx.strokeStyle = '#4f4a43';
     fullMapCtx.lineWidth = 1;
@@ -4806,14 +4608,11 @@ function drawFullMap() {
 
   trees.forEach((tree) => {
     if (!tree || tree.userData?.flight) return;
-
     const point = worldToFullMap(tree.position.x, tree.position.z);
-
     fullMapCtx.beginPath();
     fullMapCtx.arc(point.x, point.y, 2, 0, Math.PI * 2);
     fullMapCtx.fillStyle = '#3d8c55';
     fullMapCtx.fill();
-
     fullMapCtx.strokeStyle = '#1d5427';
     fullMapCtx.lineWidth = 0.6;
     fullMapCtx.stroke();
@@ -4901,25 +4700,51 @@ function drawFullMap() {
   });
 
   tornadoes.forEach((tornado) => {
-    const { x, y } = worldToFullMap(
-      tornado.group.position.x,
-      tornado.group.position.z
-    );
-    const color =MINIMAP_COLORS[tornado.class.name] || '#ffffff';
+  const { x, y } = worldToFullMap(
+    tornado.group.position.x,
+    tornado.group.position.z
+  );
 
-    fullMapCtx.beginPath();
-    fullMapCtx.arc(x,y,tornado.dangerRadius * scale,0,Math.PI * 2);
-    const perimeterStyle = getMinimapPerimeterStyle(tornado, 2);
-    fullMapCtx.strokeStyle = perimeterStyle.stroke;
-    fullMapCtx.lineWidth = perimeterStyle.lineWidth;
-    fullMapCtx.stroke();
+  const color = MINIMAP_COLORS[tornado.class.name] || '#ffffff';
+  const tornadoRadius = tornado.dangerRadius * scale;
 
-    fullMapCtx.beginPath();
-    fullMapCtx.arc(x,y,5 + tornado.class.size * 1.8,0,Math.PI * 2);
+  // Tornado danger perimeter
+  fullMapCtx.beginPath();
+  fullMapCtx.arc(
+    x,
+    y,
+    tornadoRadius,
+    0,
+    Math.PI * 2
+  );
 
-    fullMapCtx.fillStyle = color;
-    fullMapCtx.fill();
-  });
+  const perimeterStyle = getMinimapPerimeterStyle(tornado, 2);
+
+  fullMapCtx.strokeStyle = perimeterStyle.stroke;
+  fullMapCtx.lineWidth = perimeterStyle.lineWidth;
+  fullMapCtx.stroke();
+
+  // Movement direction arrow
+  drawFullMapTornadoDirectionIndicator(
+    tornado,
+    x,
+    y,
+    tornadoRadius
+  );
+
+  // Tornado center
+  fullMapCtx.beginPath();
+  fullMapCtx.arc(
+    x,
+    y,
+    5 + tornado.class.size * 1.8,
+    0,
+    Math.PI * 2
+  );
+
+  fullMapCtx.fillStyle = color;
+  fullMapCtx.fill();
+});
 
   const player = worldToFullMap(vehicle.position.x, vehicle.position.z);
 
@@ -4938,95 +4763,40 @@ function toggleFullMap() {
 }
 
 minimapCanvas.addEventListener('click', toggleFullMap);
-fullMapClose.addEventListener('click', (event) => {
-  event.stopPropagation();
-  fullMap.classList.add('hidden');
-});
+fullMapClose.addEventListener('click', (event) => {event.stopPropagation();fullMap.classList.add('hidden');});
 fullMap.addEventListener('click', (event) => {if (event.target === fullMap) fullMap.classList.add('hidden');});
 window.addEventListener('keydown', (event) => {if (event.code === 'Escape') fullMap.classList.add('hidden');});
-
 const cameraBasePosition = new THREE.Vector3();
 const cameraShakeOffset = new THREE.Vector3();
 
 function updateCamera(dt) {
   const cameraAngle = vehicle.heading + cameraYaw;
   const cameraDistance = 11;
-
-  const horizontalDistance =
-    Math.cos(cameraPitch) * cameraDistance;
-
-  const camOffset = new THREE.Vector3(
-    -Math.sin(cameraAngle) * horizontalDistance,
-    4 + Math.sin(cameraPitch) * cameraDistance,
-    -Math.cos(cameraAngle) * horizontalDistance
-  );
-
+  const horizontalDistance =Math.cos(cameraPitch) * cameraDistance;
+  const camOffset = new THREE.Vector3(-Math.sin(cameraAngle) * horizontalDistance,4 + Math.sin(cameraPitch) * cameraDistance,-Math.cos(cameraAngle) * horizontalDistance);
   const desired = vehicle.position.clone().add(camOffset);
-
   const followSpeed = 1 - Math.exp(-8 * dt);
-
   cameraBasePosition.lerp(desired, followSpeed);
-
   let shakeAmount = 0;
-
   tornadoes.forEach((tornado) => {
-    const offset = vehicle.position
-      .clone()
-      .sub(tornado.group.position);
-
+    const offset = vehicle.position.clone().sub(tornado.group.position);
     offset.y = 0;
-
     const distance = offset.length();
-
-    const isViolentTornado =
-      tornado.class.name === 'EF4' ||
-      tornado.class.name === 'EF5';
-
-    const tierDangerRadius =
-      tornado.dangerRadius *
-      DANGER_RADIUS_BY_TIER[currentTierIndex];
-
-    const shakeRadius = isViolentTornado
-      ? (tornado.probeRadius + tierDangerRadius) / 2
-      : tierDangerRadius;
-
+    const isViolentTornado =tornado.class.name === 'EF4' ||tornado.class.name === 'EF5';
+    const tierDangerRadius =tornado.dangerRadius *DANGER_RADIUS_BY_TIER[currentTierIndex];
+    const shakeRadius = isViolentTornado? (tornado.probeRadius + tierDangerRadius) / 2: tierDangerRadius;
     if (distance < shakeRadius) {
-      const proximity =
-        1 - distance / shakeRadius;
-
-      const coreProximity =
-        THREE.MathUtils.clamp(
-          1 -
-            distance /
-              Math.max(tornado.coreRadius, 0.001),
-          0,
-          1
-        );
-
-      const classShake =
-        SCREEN_SHAKE_BY_CLASS[tornado.class.name] || 0;
-
-      const coreBoost = isViolentTornado
-        ? 1 +
-          SCREEN_SHAKE_CORE_BOOST *
-            coreProximity *
-            coreProximity
-        : 1;
-
-      shakeAmount = Math.max(
-        shakeAmount,
-        proximity * classShake * coreBoost
-      );
+      const proximity =1 - distance / shakeRadius;
+      const coreProximity =THREE.MathUtils.clamp(1 -distance /Math.max(tornado.coreRadius, 0.001),0,1);
+      const classShake =SCREEN_SHAKE_BY_CLASS[tornado.class.name] || 0;
+      const coreBoost = isViolentTornado ? 1 +SCREEN_SHAKE_CORE_BOOST *coreProximity *coreProximity: 1;
+      shakeAmount = Math.max(shakeAmount,proximity * classShake * coreBoost);
     }
   });
-
   cameraShakeOffset.set(0, 0, 0);
 
   if (shakeAmount > 0) {
-    const shake =
-      SCREEN_SHAKE_STRENGTH *
-      Math.min(shakeAmount, 1);
-
+    const shake =SCREEN_SHAKE_STRENGTH *Math.min(shakeAmount, 1);
     cameraShakeOffset.set(
       THREE.MathUtils.randFloatSpread(shake),
       THREE.MathUtils.randFloatSpread(shake),
@@ -5036,12 +4806,7 @@ function updateCamera(dt) {
 
   camera.position.copy(cameraBasePosition);
   camera.position.add(cameraShakeOffset);
-
-  camera.lookAt(
-    vehicle.position.x,
-    vehicle.position.y + 1,
-    vehicle.position.z
-  );
+  camera.lookAt(vehicle.position.x,vehicle.position.y + 1,vehicle.position.z);
 }
 
 function animate() {
@@ -5049,27 +4814,38 @@ function animate() {
 
   const dt = Math.min(clock.getDelta(), 0.05);
 
-  // Passive Earnings for Chaser Rig (25 coins/sec)
-  if (currentTierIndex === 1) {
+  if (currentTierIndex === 1 && chaserDeploymentState === 'deployed' && tornadoes.length > 0) {
     chaserPassiveTimer += dt;
     if (chaserPassiveTimer >= 1.0) {
       const secondsPassed = Math.floor(chaserPassiveTimer);
-      coins += secondsPassed * 25;
+      coins += secondsPassed * 40;
       chaserPassiveTimer -= secondsPassed;
+      updateCoinsUI();
     }
   } else {
     chaserPassiveTimer = 0;
   }
-
-  const radar = vehicleGroup.getObjectByName("radarDishGroup");
-  if (radar) {
-    radar.rotation.y += 0.03;
+  if (currentTierIndex === 3 && tivDeploymentState === 'deployed') {
+    const inRange = tornadoes.some(t => vehicle.position.distanceTo(t.group.position) <= t.outerRadius);
+    if (inRange) {
+      tivPassiveTimer += dt;
+      if (tivPassiveTimer >= 1.0) {
+        const secondsPassed = Math.floor(tivPassiveTimer);
+        coins += secondsPassed * 75;
+        tivPassiveTimer -= secondsPassed;
+        updateCoinsUI();
+      }
+    }
+  } else {
+    tivPassiveTimer = 0;
   }
 
+  const radar = vehicleGroup.getObjectByName("radarDishGroup");
+  if (radar && currentTierIndex === 1 && chaserDeploymentState === 'deployed') {radar.rotation.y += 0.03;}
   updateTIVDeployment(dt);
+  updateChaserDeployment(dt);
   updateVehicle(dt);
   updateVehicleSmoke(dt);
-
   updateTornado(dt);
   updateStructures(dt);
   updateStreetLamps(dt);
@@ -5078,14 +4854,9 @@ function animate() {
   updateRain(dt);
   updateWeather(dt);
   updateProbes(dt);
-
   updateHUD();
   updateMinimap();
-
-  if (!fullMap.classList.contains('hidden')) {
-    drawFullMap();
-  }
-
+  if (!fullMap.classList.contains('hidden')) {drawFullMap();}
   updateCamera(dt);
   composer.render();
 }
