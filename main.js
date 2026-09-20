@@ -2468,1496 +2468,772 @@ function createChaserStabilizers(group) {
     stabilizerGroup.visible = true;
     return stabilizerGroup;
 }
-
-/* =============================================================================
-   MIV / AIV armored intercept vehicle (tier 2) - TIV1-style drop-in replacement for buildMIV.
-
-   Look (from your TIV1 reference): Ford-style nose with a big black grille, armored cab with a
-   split windshield, and a LOW sloped armor canopy behind it (sloped on 3 sides, like a frustum)
-   instead of a tall van box. Thick armor plates run along both sides and wrap over the tires,
-   so the upper part of every tire is hidden behind them.
-
-   Layout: 6 tires = 2 on the front axle + 4 on a rear tandem (2 axles x 2 tires).
-
-   Tuning knobs (top of buildMIV):
-     PLATE_ARCH_R  smaller = plates hide more of each tire (0.52 hides the outer ring, tire radius is 0.6)
-     PLATE_BOTTOM  lower = plates reach further down toward the ground
-
-   Install: replace your old buildMIV() with everything below. It is self-contained
-   (own miv* helpers) and only needs the three imports you already have:
-     RoundedBoxGeometry, toCreasedNormals, mergeGeometries
-   and the game's existing addWheel(), addLEDBar(), lightMat and ROAD_SURFACE_Y.
-
-   Sized to your existing tier-2 anchors, so applyVehicleTier() / SMOKE_SETTINGS stay as is:
-     headlights (+-0.85, 0.85, -3.3)  -> lamps sit in the front bumper at exactly that spot
-     tail lights (+-1.2, 0.85, 3.28)  -> the rear face is at z = 3.28, lights poke out of it
-     exhaust smoke (-0.65, 0.65, 3.35) -> the exhaust tip is right there
-
-   Coordinates: -Z is the front, +Z the rear, Y is up (ground = 0.08 road surface).
-   ========================================================================== */
-
-const _mivQ = new THREE.Quaternion();
-const _mivE = new THREE.Euler();
-const _mivP = new THREE.Vector3();
-const _mivOne = new THREE.Vector3(1, 1, 1);
-const _mivSc = new THREE.Vector3(1, 1, 1);
-
-function mivMatrix(x, y, z, rot = null, scale = null) {
-    _mivE.set((rot && rot.x) || 0, (rot && rot.y) || 0, (rot && rot.z) || 0);
-    _mivQ.setFromEuler(_mivE);
-    return new THREE.Matrix4().compose(
-        _mivP.set(x, y, z),
-        _mivQ,
-        scale ? _mivSc.set(scale.x, scale.y, scale.z) : _mivOne
-    );
-}
-
-function mivRoundedBox(w, h, d, r = 0.05, seg = 1) {
-    const radius = Math.max(
-        0.002,
-        Math.min(r, w / 2 - 0.002, h / 2 - 0.002, d / 2 - 0.002)
-    );
-
-    return new RoundedBoxGeometry(w, h, d, seg, radius);
-}
-
-// Side-view outline (x = world Z, y = world Y) extruded across the vehicle's width.
-function mivProfile(shape, width, bevel = 0.05) {
-    const depth = Math.max(width - bevel * 2, 0.01);
-
-    const geo = new THREE.ExtrudeGeometry(shape, {
-        depth,
-        steps: 1,
-        curveSegments: 12,
-        bevelEnabled: true,
-        bevelThickness: bevel,
-        bevelSize: bevel,
-        bevelOffset: -bevel,
-        bevelSegments: 2
-    });
-
-    geo.rotateY(-Math.PI / 2);
-    geo.translate(depth / 2, 0, 0);
-
-    return toCreasedNormals(geo, 0.7);
-}
-
-// Front-view cross-section (x, y) extruded along Z, centred on z = 0.
-function mivSection(shape, length, bevel = 0.05) {
-    const depth = Math.max(length - bevel * 2, 0.01);
-
-    const geo = new THREE.ExtrudeGeometry(shape, {
-        depth,
-        steps: 1,
-        curveSegments: 8,
-        bevelEnabled: true,
-        bevelThickness: bevel,
-        bevelSize: bevel,
-        bevelOffset: -bevel,
-        bevelSegments: 2
-    });
-
-    geo.translate(0, 0, -depth / 2);
-
-    return toCreasedNormals(geo, 0.7);
-}
-
-// Truncated pyramid (flat-shaded, sharp edges): the sloped armor canopy.
-function mivFrustum(bx, tx, yb, yt, zf, zr, tzf, tzr) {
-    const v = [
-        [-bx, yb, zf],
-        [bx, yb, zf],
-        [bx, yb, zr],
-        [-bx, yb, zr],
-
-        [-tx, yt, tzf],
-        [tx, yt, tzf],
-        [tx, yt, tzr],
-        [-tx, yt, tzr]
-    ].map(a => new THREE.Vector3(a[0], a[1], a[2]));
-
-    const centre = new THREE.Vector3(
-        0,
-        (yb + yt) / 2,
-        (zf + zr) / 2
-    );
-
-    const quads = [
-        [4, 5, 6, 7],
-        [0, 1, 5, 4],
-        [3, 2, 6, 7],
-        [0, 3, 7, 4],
-        [1, 2, 6, 5]
-    ];
-
-    const pos = [];
-
-    for (const [i0, i1, i2, i3] of quads) {
-        for (const tri of [[i0, i1, i2], [i0, i2, i3]]) {
-            let [a, b, c] = tri.map(i => v[i]);
-
-            const n = new THREE.Vector3()
-                .subVectors(b, a)
-                .cross(new THREE.Vector3().subVectors(c, a));
-
-            const mid = new THREE.Vector3()
-                .add(a)
-                .add(b)
-                .add(c)
-                .multiplyScalar(1 / 3);
-
-            if (n.dot(mid.sub(centre)) < 0) {
-                [b, c] = [c, b];
-            }
-
-            pos.push(
-                a.x, a.y, a.z,
-                b.x, b.y, b.z,
-                c.x, c.y, c.z
-            );
-        }
-    }
-
-    const geo = new THREE.BufferGeometry();
-
-    geo.setAttribute(
-        'position',
-        new THREE.Float32BufferAttribute(pos, 3)
-    );
-
-    geo.setAttribute(
-        'uv',
-        new THREE.Float32BufferAttribute(
-            new Array((pos.length / 3) * 2).fill(0),
-            2
-        )
-    );
-
-    geo.computeVertexNormals();
-
-    return geo;
-}
-
-// Merges static parts into one mesh per material (few draw calls).
-function mivBatcher(target) {
-    const buckets = new Map();
-
-    return {
-        add(geometry, material, matrix) {
-            const g = geometry.index
-                ? geometry.toNonIndexed()
-                : geometry.clone();
-
-            g.applyMatrix4(matrix);
-
-            for (const name of Object.keys(g.attributes)) {
-                if (
-                    name !== 'position' &&
-                    name !== 'normal' &&
-                    name !== 'uv'
-                ) {
-                    g.deleteAttribute(name);
-                }
-            }
-
-            if (!buckets.has(material)) {
-                buckets.set(material, []);
-            }
-
-            buckets.get(material).push(g);
-        },
-
-        flush() {
-            for (const [material, list] of buckets) {
-                const merged = mergeGeometries(list, false);
-
-                list.forEach(g => g.dispose());
-
-                if (!merged) {
-                    continue;
-                }
-
-                const mesh = new THREE.Mesh(merged, material);
-
-                mesh.castShadow = true;
-                mesh.receiveShadow = true;
-
-                target.add(mesh);
-            }
-
-            buckets.clear();
-        }
-    };
-}
-
-function mivStrut(batcher, a, b, radius, mat) {
-    const dir = new THREE.Vector3().subVectors(b, a);
-    const len = dir.length();
-
-    const quat = new THREE.Quaternion().setFromUnitVectors(
-        new THREE.Vector3(0, 1, 0),
-        dir.normalize()
-    );
-
-    const mid = new THREE.Vector3()
-        .addVectors(a, b)
-        .multiplyScalar(0.5);
-
-    batcher.add(
-        new THREE.CylinderGeometry(radius, radius, len, 6),
-        mat,
-        new THREE.Matrix4().compose(
-            mid,
-            quat,
-            _mivOne
-        )
-    );
-}
-
-
-function buildMIV(group) {
-
-    // ======================================================================
-    // TIV1-style visual redesign.
-    //
-    // IMPORTANT: vehicle logic is intentionally unchanged:
-    //   - 6 wheels: 2 front + 4 rear tandem
-    //   - existing wheel positions / addWheel() are preserved
-    //   - existing light/tail/exhaust anchors are preserved
-    //   - only the body geometry and styling are redesigned
-    //
-    // Coordinate system:
-    //   -Z = front, +Z = rear, Y = up, road surface = ROAD_SURFACE_Y
-    //
-    // Reference-derived silhouette targets:
-    //   1. Low wedge nose instead of a van front.
-    //   2. Strongly raked split windshield.
-    //   3. Low, faceted armored cabin/canopy.
-    //   4. Continuous side armor skirt: wheels remain underneath it and
-    //      are NOT cut out with visible fender arches.
-    //   5. Long, low rear deck with a shallow armored taper.
-    // ======================================================================
-
-
-    const TIRE_R = 0.60;
-    const TIRE_W = 0.44;
-
-    const WHEEL_Y = ROAD_SURFACE_Y + TIRE_R;
-    const WHEEL_X = 1.20;
-
-    const FRONT_AXLE_Z = -2.30;
-
-    // 4 rear wheels = 2 axles x 2 wheels
-    const REAR_AXLES = [1.05, 2.50];
-
-
-    // Existing tier-2 anchors -- DO NOT MOVE.
-    const NOSE_Z = -3.30;
-    const TAIL_Z = 3.28;
-
-
-    // ----------------------------------------------------------------------
-    // Main proportions
-    // ----------------------------------------------------------------------
-
-    const HULL_BOTTOM = 0.48;
-    const HULL_TOP = 1.42;
-
-    const SIDE_ARMOR_TOP = 1.55;
-    const SIDE_ARMOR_BOTTOM = 0.10;
-
-    const HULL_HALF_W = 1.38;
-
-    const SIDE_ARMOR_X = 1.54;
-    const SIDE_ARMOR_T = 0.13;
-
-
-    // ----------------------------------------------------------------------
-    // Cabin / canopy dimensions
-    // ----------------------------------------------------------------------
-
-    const CAB_FRONT_Z = -1.92;
-    const CAB_REAR_Z = -0.35;
-
-    const CAB_BASE_Y = HULL_TOP;
-
-    const CAB_SHOULDER_Y = 2.02;
-
-    const WINDSHIELD_DZ = 0.67;
-
-    // Windshield angle from horizontal
-    const WINDSHIELD_SLOPE_DEG = 25.5;
-
-    const CAB_ROOF_Y =
-        CAB_SHOULDER_Y +
-        Math.tan(
-            THREE.MathUtils.degToRad(
-                WINDSHIELD_SLOPE_DEG
-            )
-        ) * WINDSHIELD_DZ;
-
-    const CAB_HALF_W = 1.25;
-
-
-    // Rear deck intentionally kept low
-    const REAR_DECK_TOP = 1.50;
-
-    const CANOPY_TOP = 2.18;
-
-
-    // ----------------------------------------------------------------------
-    // Reference-style slope angles
-    // ----------------------------------------------------------------------
-
-    const NOSE_SLOPE_DEG = 35.0;
-    const REAR_DECK_TAPER_DEG = 11.3;
-    const ROOF_TAPER_DEG = 16.0;
-
-
-    // ----------------------------------------------------------------------
-    // Materials
-    // ----------------------------------------------------------------------
-
-    const white = new THREE.MeshStandardMaterial({
-        color: 0xe3e3df,
-        metalness: 0.50,
-        roughness: 0.38
-    });
-
-    const white2 = new THREE.MeshStandardMaterial({
-        color: 0xc7c9c8,
-        metalness: 0.65,
-        roughness: 0.32
-    });
-
-    const armorDark = new THREE.MeshStandardMaterial({
-        color: 0x303335,
-        metalness: 0.75,
-        roughness: 0.28
-    });
-
-    const blackMat = new THREE.MeshStandardMaterial({
-        color: 0x0c0e10,
-        metalness: 0.40,
-        roughness: 0.50
-    });
-
-    const glass = new THREE.MeshStandardMaterial({
-        color: 0x344b55,
-        metalness: 0.35,
-        roughness: 0.20
-    });
-
-    const chromeMat = new THREE.MeshStandardMaterial({
-        color: 0xd5d8da,
-        metalness: 0.95,
-        roughness: 0.16
-    });
-
-    const domeMat = new THREE.MeshStandardMaterial({
-        color: 0x7fd8e6,
-        metalness: 0.10,
-        roughness: 0.15,
-        transparent: true,
-        opacity: 0.72
-    });
-
-    const dishMat = new THREE.MeshStandardMaterial({
-        color: 0xf1f2f2,
-        metalness: 0.20,
-        roughness: 0.35,
-        side: THREE.DoubleSide
-    });
-
-    const lampWhite = new THREE.MeshStandardMaterial({
-        color: 0xf0f1f1,
-        metalness: 0.10,
-        roughness: 0.30
-    });
-
-
-    // ----------------------------------------------------------------------
-    // Body group / helpers
-    // ----------------------------------------------------------------------
-
-    const bodyGroup = new THREE.Group();
-
-    group.add(bodyGroup);
-
-    const body = mivBatcher(bodyGroup);
-
-    const add = (
-        geo,
-        mat,
-        x,
-        y,
-        z,
-        rot = null,
-        scale = null
-    ) => {
-        body.add(
-            geo,
-            mat,
-            mivMatrix(
-                x,
-                y,
-                z,
-                rot,
-                scale
-            )
-        );
-    };
-
-    const box = (
-        w,
-        h,
-        d,
-        mat,
-        x,
-        y,
-        z,
-        rot = null
-    ) => {
-        add(
-            new THREE.BoxGeometry(w, h, d),
-            mat,
-            x,
-            y,
-            z,
-            rot
-        );
-    };
-
-    const rbox = (
-        w,
-        h,
-        d,
-        r,
-        mat,
-        x,
-        y,
-        z,
-        rot = null,
-        seg = 1
-    ) => {
-        add(
-            mivRoundedBox(w, h, d, r, seg),
-            mat,
-            x,
-            y,
-            z,
-            rot
-        );
-    };
-
-    const cyl = (
-        r1,
-        r2,
-        h,
-        mat,
-        x,
-        y,
-        z,
-        rot = null,
-        radial = 10,
-        scale = null
-    ) => {
-        add(
-            new THREE.CylinderGeometry(
-                r1,
-                r2,
-                h,
-                radial
-            ),
-            mat,
-            x,
-            y,
-            z,
-            rot,
-            scale
-        );
-    };
-
-
-    // ======================================================================
-    // 1) LOW CENTRAL HULL
-    // ======================================================================
-
-    const hull = new THREE.Shape();
-
-    hull.moveTo(NOSE_Z, 0.58);
-
-    hull.lineTo(-3.08, 0.82);
-
-    hull.lineTo(-2.32, HULL_TOP);
-
-    hull.lineTo(-1.95, HULL_TOP);
-
-    hull.lineTo(2.72, HULL_TOP);
-
-    hull.lineTo(TAIL_Z, 1.34);
-
-    hull.lineTo(TAIL_Z, 0.58);
-
-    hull.closePath();
-
-    add(
-        mivProfile(
-            hull,
-            HULL_HALF_W * 2,
-            0.045
-        ),
-        white,
-        0,
-        0,
-        0
-    );
-
-
-    // Dark under-armor band
-    const underHull = new THREE.Shape();
-
-    underHull.moveTo(
-        NOSE_Z + 0.04,
-        0.48
-    );
-
-    underHull.lineTo(
-        -2.65,
-        0.56
-    );
-
-    underHull.lineTo(
-        -2.25,
-        0.70
-    );
-
-    underHull.lineTo(
-        2.95,
-        0.70
-    );
-
-    underHull.lineTo(
-        TAIL_Z,
-        0.62
-    );
-
-    underHull.lineTo(
-        TAIL_Z,
-        0.48
-    );
-
-    underHull.closePath();
-
-    add(
-        mivProfile(
-            underHull,
-            HULL_HALF_W * 2 + 0.02,
-            0.03
-        ),
-        armorDark,
-        0,
-        0,
-        0
-    );
-
-
-    // ======================================================================
-    // 2) CONTINUOUS SIDE ARMOR / WHEEL SKIRTS
-    // ======================================================================
-
-    // IMPORTANT:
-    // No wheel arches.
-    //
-    // The six tires are still present at exactly the original coordinates,
-    // but the armor sits outside them and visually hides their upper/side
-    // area like the reference vehicle.
-
-    const sidePlate = new THREE.Shape();
-
-    sidePlate.moveTo(
-        -3.12,
-        SIDE_ARMOR_BOTTOM
-    );
-
-    sidePlate.lineTo(
-        -3.08,
-        1.48
-    );
-
-    sidePlate.lineTo(
-        -2.42,
-        1.57
-    );
-
-    sidePlate.lineTo(
-        -1.82,
-        SIDE_ARMOR_TOP
-    );
-
-    sidePlate.lineTo(
-        2.55,
-        SIDE_ARMOR_TOP
-    );
-
-    sidePlate.lineTo(
-        3.18,
-        1.40
-    );
-
-    sidePlate.lineTo(
-        TAIL_Z,
-        SIDE_ARMOR_BOTTOM
-    );
-
-    sidePlate.closePath();
-
-    const sidePlateGeo = mivProfile(
-        sidePlate,
-        SIDE_ARMOR_T,
-        0.035
-    );
-
-    for (const s of [-1, 1]) {
-        add(
-            sidePlateGeo,
-            white2,
-            s * SIDE_ARMOR_X,
-            0,
-            0
-        );
-    }
-
-
-    // Lower dark strip
-    const skirt = new THREE.Shape();
-
-    skirt.moveTo(
-        -3.10,
-        SIDE_ARMOR_BOTTOM + 0.02
-    );
-
-    skirt.lineTo(
-        -3.06,
-        0.52
-    );
-
-    skirt.lineTo(
-        -2.55,
-        0.60
-    );
-
-    skirt.lineTo(
-        2.95,
-        0.60
-    );
-
-    skirt.lineTo(
-        TAIL_Z - 0.03,
-        0.54
-    );
-
-    skirt.lineTo(
-        TAIL_Z - 0.03,
-        SIDE_ARMOR_BOTTOM + 0.02
-    );
-
-    skirt.closePath();
-
-    const skirtGeo = mivProfile(
-        skirt,
-        SIDE_ARMOR_T + 0.025,
-        0.025
-    );
-
-    for (const s of [-1, 1]) {
-        add(
-            skirtGeo,
-            armorDark,
-            s * (SIDE_ARMOR_X + 0.01),
-            0,
-            0
-        );
-    }
-
-
-    // ======================================================================
-    // 3) FRONT WEDGE / NOSE
-    // ======================================================================
-
-    const noseRun = 0.95;
-
-    const noseRise =
-        Math.tan(
-            THREE.MathUtils.degToRad(
-                NOSE_SLOPE_DEG
-            )
-        ) * noseRun;
-
-    const noseTopY =
-        0.76 + noseRise;
-
-
-    const nose = new THREE.Shape();
-
-    nose.moveTo(
-        -3.31,
-        0.60
-    );
-
-    nose.lineTo(
-        -3.08,
-        noseTopY - 0.04
-    );
-
-    nose.lineTo(
-        -2.32,
-        1.42
-    );
-
-    nose.lineTo(
-        -1.92,
-        1.42
-    );
-
-    nose.lineTo(
-        -1.92,
-        1.12
-    );
-
-    nose.lineTo(
-        -3.31,
-        0.60
-    );
-
-    nose.closePath();
-
-    add(
-        mivProfile(
-            nose,
-            2.55,
-            0.04
-        ),
-        white2,
-        0,
-        0,
-        0
-    );
-
-
-    // Black grille
-    rbox(
-        1.55,
-        0.46,
-        0.06,
-        0.035,
-        blackMat,
-        0,
-        1.17,
-        -3.315
-    );
-
-    for (let i = 0; i < 3; i++) {
-        box(
-            1.36,
-            0.025,
-            0.018,
-            chromeMat,
-            0,
-            1.03 + i * 0.13,
-            -3.35
-        );
-    }
-
-    cyl(
-        0.095,
-        0.095,
-        0.035,
-        chromeMat,
-        0,
-        1.20,
-        -3.365,
-        {
-            x: Math.PI / 2
-        },
-        14,
-        {
-            x: 1.6,
-            y: 1,
-            z: 1
-        }
-    );
-
-
-    // Armored bumper
-    rbox(
-        3.00,
-        0.42,
-        0.30,
-        0.045,
-        armorDark,
-        0,
-        0.80,
-        -3.45
-    );
-
-    for (const s of [-1, 1]) {
-
-        rbox(
-            0.58,
-            0.42,
-            0.14,
-            0.035,
-            armorDark,
-            s * 1.48,
-            0.80,
-            -3.36,
-            {
-                y: -s * 0.70
-            }
-        );
-
-        rbox(
-            0.42,
-            0.20,
-            0.05,
-            0.025,
-            lightMat,
-            s * 0.85,
-            0.85,
-            -3.61
-        );
-
-        rbox(
-            0.34,
-            0.18,
-            0.07,
-            0.035,
-            lampWhite,
-            s * 1.08,
-            1.48,
-            -3.28
-        );
-    }
-
-
-    // ======================================================================
-    // 4) ARMORED CAB WITH STRONGLY RAKED SPLIT WINDSHIELD
-    // ======================================================================
-
-    const cab = new THREE.Shape();
-
-    cab.moveTo(
-        CAB_FRONT_Z,
-        CAB_BASE_Y
-    );
-
-    cab.lineTo(
-        CAB_FRONT_Z,
-        CAB_SHOULDER_Y
-    );
-
-    cab.lineTo(
-        -1.25,
-        CAB_ROOF_Y
-    );
-
-    cab.lineTo(
-        -0.55,
-        CAB_ROOF_Y
-    );
-
-    cab.lineTo(
-        -0.28,
-        CAB_SHOULDER_Y
-    );
-
-    cab.lineTo(
-        CAB_REAR_Z,
-        CAB_BASE_Y
-    );
-
-    cab.closePath();
-
-    add(
-        mivProfile(
-            cab,
-            CAB_HALF_W * 2,
-            0.055
-        ),
-        white,
-        0,
-        0,
-        0
-    );
-
-
-    // Split windshield
-    const windshieldDz = WINDSHIELD_DZ;
-
-    const windshieldDy =
-        CAB_ROOF_Y -
-        CAB_SHOULDER_Y;
-
-    const windshieldAngle =
-        Math.atan2(
-            windshieldDy,
-            windshieldDz
-        );
-
-    const windshieldLen =
-        Math.hypot(
-            windshieldDz,
-            windshieldDy
-        );
-
-    const windshieldMidZ =
-        (CAB_FRONT_Z - 1.25) / 2;
-
-    const windshieldMidY =
-        (CAB_SHOULDER_Y + CAB_ROOF_Y) / 2;
-
-
-    for (const s of [-1, 1]) {
-
-        box(
-            0.96,
-            windshieldLen - 0.11,
-            0.045,
-            glass,
-            s * 0.61,
-            windshieldMidY,
-            windshieldMidZ,
-            {
-                x: windshieldAngle
-            }
-        );
-    }
-
-
-    // Side windows
-    for (const s of [-1, 1]) {
-
-        const sideWindow =
-            new THREE.Shape();
-
-        sideWindow.moveTo(
-            s * (CAB_HALF_W + 0.012),
-            2.03
-        );
-
-        sideWindow.lineTo(
-            s * (CAB_HALF_W + 0.012),
-            2.26
-        );
-
-        sideWindow.lineTo(
-            s * 0.36,
-            2.29
-        );
-
-        sideWindow.lineTo(
-            s * 0.28,
-            2.05
-        );
-
-        sideWindow.closePath();
-
-        add(
-            mivSection(
-                sideWindow,
-                0.72,
-                0.018
-            ),
-            glass,
-            0,
-            0,
-            -0.88
-        );
-
-
-        // Door seam
-        box(
-            0.018,
-            0.54,
-            0.025,
-            blackMat,
-            s * (CAB_HALF_W + 0.018),
-            1.78,
-            -0.76
-        );
-
-
-        // Door handle
-        rbox(
-            0.04,
-            0.045,
-            0.18,
-            0.012,
-            chromeMat,
-            s * (CAB_HALF_W + 0.025),
-            1.84,
-            -0.72
-        );
-
-
-        // Compact armored mirror
-        mivStrut(
-            body,
-            new THREE.Vector3(
-                s * CAB_HALF_W,
-                2.10,
-                -1.58
-            ),
-            new THREE.Vector3(
-                s * 1.48,
-                2.10,
-                -1.66
-            ),
-            0.023,
-            armorDark
-        );
-
-        rbox(
-            0.11,
-            0.23,
-            0.17,
-            0.035,
-            armorDark,
-            s * 1.54,
-            2.10,
-            -1.68
-        );
-    }
-
-
-    // ======================================================================
-    // 5) LOW FACETED REAR ARMOR / CANOPY
-    // ======================================================================
-
-    const rearDeck =
-        new THREE.Shape();
-
-    const rearDeckDrop =
-        Math.tan(
-            THREE.MathUtils.degToRad(
-                REAR_DECK_TAPER_DEG
-            )
-        ) *
-        (TAIL_Z - 2.62);
-
-    const rearDeckTailY =
-        REAR_DECK_TOP -
-        rearDeckDrop;
-
-
-    rearDeck.moveTo(
-        -0.42,
-        REAR_DECK_TOP
-    );
-
-    rearDeck.lineTo(
-        2.62,
-        REAR_DECK_TOP
-    );
-
-    rearDeck.lineTo(
-        TAIL_Z,
-        rearDeckTailY
-    );
-
-    rearDeck.lineTo(
-        TAIL_Z,
-        0.92
-    );
-
-    rearDeck.lineTo(
-        2.85,
-        1.02
-    );
-
-    rearDeck.lineTo(
-        -0.42,
-        1.20
-    );
-
-    rearDeck.closePath();
-
-    add(
-        mivProfile(
-            rearDeck,
-            2.45,
-            0.045
-        ),
-        white,
-        0,
-        0,
-        0
-    );
-
-
-    // Low three-sided armored canopy
-    const canopyTopRearZ =
-        2.75 -
-        (
-            (CANOPY_TOP - 1.46) /
-            Math.tan(
-                THREE.MathUtils.degToRad(
-                    90 - ROOF_TAPER_DEG
-                )
-            )
-        );
-
-
-    add(
-        mivFrustum(
-            1.42,
-            1.02,
-            1.46,
-            CANOPY_TOP,
-            -0.55,
-            2.75,
-            -0.30,
-            canopyTopRearZ
-        ),
-        white,
-        0,
-        0,
-        0
-    );
-
-
-    // Front/rear canopy facets
-    const canopyFront =
-        new THREE.Shape();
-
-    canopyFront.moveTo(
-        -0.55,
-        1.47
-    );
-
-    canopyFront.lineTo(
-        -0.30,
-        CANOPY_TOP
-    );
-
-    canopyFront.lineTo(
-        0.30,
-        CANOPY_TOP
-    );
-
-    canopyFront.lineTo(
-        0.55,
-        1.47
-    );
-
-    canopyFront.closePath();
-
-    add(
-        mivSection(
-            canopyFront,
-            0.10,
-            0.025
-        ),
-        white2,
-        0,
-        0,
-        -0.54
-    );
-
-
-    // Small rear armored window / panel
-    rbox(
-        1.22,
-        0.30,
-        0.045,
-        0.025,
-        glass,
-        0,
-        1.84,
-        2.48
-    );
-
-
-    // Side armor ledges
-    for (const s of [-1, 1]) {
-
-        const ledge =
-            new THREE.Shape();
-
-        ledge.moveTo(
-            s * CAB_HALF_W,
-            SIDE_ARMOR_TOP
-        );
-
-        ledge.lineTo(
-            s * 1.48,
-            SIDE_ARMOR_TOP
-        );
-
-        ledge.lineTo(
-            s * 1.42,
-            1.78
-        );
-
-        ledge.lineTo(
-            s * CAB_HALF_W,
-            1.88
-        );
-
-        ledge.closePath();
-
-        add(
-            mivSection(
-                ledge,
-                1.35,
-                0.022
-            ),
-            white2,
-            0,
-            0,
-            -0.15
-        );
-    }
-
-
-    // ======================================================================
-    // 6) REAR BUMPER / EXISTING TAIL + EXHAUST ANCHORS
-    // ======================================================================
-
-    for (const s of [-1, 1]) {
-
-        box(
-            0.62,
-            0.28,
-            0.02,
-            blackMat,
-            s * 1.20,
-            0.85,
-            TAIL_Z + 0.005
-        );
-    }
-
-
-    rbox(
-        0.50,
-        0.22,
-        0.30,
-        0.04,
-        armorDark,
-        -1.05,
-        0.62,
-        TAIL_Z + 0.14
-    );
-
-    rbox(
-        1.80,
-        0.22,
-        0.30,
-        0.04,
-        armorDark,
-        0.40,
-        0.62,
-        TAIL_Z + 0.14
-    );
-
-
-    // Exhaust tip
-    cyl(
-        0.06,
-        0.06,
-        0.35,
-        chromeMat,
-        -0.65,
-        0.65,
-        TAIL_Z + 0.05,
-        {
-            x: Math.PI / 2
-        }
-    );
-
-
-    // ======================================================================
-    // 7) ROOF EQUIPMENT
-    // ======================================================================
-
-    addLEDBar(
-        bodyGroup,
-        2.0,
-        new THREE.Vector3(
-            0,
-            CAB_ROOF_Y + 0.06,
-            -1.15
-        )
-    );
-
-
-    // Short armored antenna bases + antennas
-    for (const s of [-1, 1]) {
-
-        rbox(
-            0.15,
-            0.10,
-            0.15,
-            0.025,
-            armorDark,
-            s * 0.82,
-            CANOPY_TOP + 0.04,
-            1.55
-        );
-
-        cyl(
-            0.025,
-            0.025,
-            1.10,
-            blackMat,
-            s * 0.82,
-            CANOPY_TOP + 0.60,
-            1.55,
-            null,
-            6
-        );
-    }
-
-
-    // Compact sensor dish
-    cyl(
-        0.045,
-        0.045,
-        0.30,
-        armorDark,
-        -0.50,
-        CANOPY_TOP + 0.15,
-        0.55
-    );
-
-
-    const dishPts = [];
-
-    for (let i = 0; i <= 8; i++) {
-
-        const r =
-            (0.42 * i) / 8;
-
-        dishPts.push(
-            new THREE.Vector2(
-                r,
-                0.12 *
-                (r / 0.42) ** 2
-            )
-        );
-    }
-
-
-    add(
-        new THREE.LatheGeometry(
-            dishPts,
-            20
-        ),
-        dishMat,
-        -0.50,
-        CANOPY_TOP + 0.32,
-        0.55,
-        {
-            x: -0.60
-        }
-    );
-
-
-    // Radome
-    cyl(
-        0.40,
-        0.40,
-        0.09,
-        armorDark,
-        0.50,
-        CANOPY_TOP + 0.04,
-        0.58,
-        null,
-        16
-    );
-
-
-    add(
-        new THREE.SphereGeometry(
-            0.36,
-            14,
-            8,
-            0,
-            Math.PI * 2,
-            0,
-            Math.PI / 2
-        ),
-        domeMat,
-        0.50,
-        CANOPY_TOP + 0.09,
-        0.58
-    );
-
-
-    body.flush();
-
-
-    // ======================================================================
-    // 8) WHEELS -- EXACTLY THE ORIGINAL VEHICLE LOGIC / POSITIONS
-    // ======================================================================
-
-    for (const s of [-1, 1]) {
-
-        // Front axle
-        addWheel(
-            group,
-            s * WHEEL_X,
-            WHEEL_Y,
-            FRONT_AXLE_Z,
-            TIRE_R,
-            TIRE_W
-        );
-
-        // Two rear axles
-        for (const z of REAR_AXLES) {
-
-            addWheel(
-                group,
-                s * WHEEL_X,
-                WHEEL_Y,
-                z,
-                TIRE_R,
-                TIRE_W
-            );
-        }
-    }
-
-
-    return bodyGroup;
-}
-
-function buildTIV(group){
+function buildMIV(group){
     const bodyGroup=new THREE.Group();
     group.add(bodyGroup);
 
     const addBodyPart=(...args)=>addVehiclePart(bodyGroup,...args);
 
+    const white=new THREE.MeshStandardMaterial({
+        color:0xe3e3df,
+        metalness:0.5,
+        roughness:0.38
+    });
+
+    const bodyMat=new THREE.MeshStandardMaterial({
+        color:0xc7c9c8,
+        metalness:0.65,
+        roughness:0.32
+    });
+
+    const armorDark=new THREE.MeshStandardMaterial({
+        color:0x303335,
+        metalness:0.75,
+        roughness:0.28
+    });
+
+    const black=new THREE.MeshStandardMaterial({
+        color:0x111315,
+        metalness:0.65,
+        roughness:0.35
+    });
+
+    const steel=new THREE.MeshStandardMaterial({
+        color:0x686d6f,
+        metalness:0.85,
+        roughness:0.3
+    });
+
+    const red=new THREE.MeshStandardMaterial({
+        color:0xb51e26,
+        metalness:0.35,
+        roughness:0.4
+    });
+
+    const glass=new THREE.MeshStandardMaterial({
+        color:0x344b55,
+        metalness:0.35,
+        roughness:0.2
+    });
+
+    const makePrism=(vertices,indices,material)=>{
+        const geometry=new THREE.BufferGeometry();
+        geometry.setAttribute(
+            'position',
+            new THREE.BufferAttribute(new Float32Array(vertices),3)
+        );
+        geometry.setIndex(indices);
+        geometry.computeVertexNormals();
+
+        const mesh=new THREE.Mesh(geometry,material);
+        mesh.castShadow=true;
+        mesh.receiveShadow=true;
+        bodyGroup.add(mesh);
+        return mesh;
+    };
+
+    const makeBolt=(side,x,y,z,r=0.035)=>{
+        addBodyPart(
+            new THREE.CylinderGeometry(r,r,0.035,8),
+            steel,
+            new THREE.Vector3(side*x,y,z),
+            {z:Math.PI/2}
+        );
+    };
+
+    const makeSidePanel=(side)=>{
+        const x=side;
+
+        makePrism(
+            [
+                x*1.72,0.62,-2.55,
+                x*1.72,0.62,1.95,
+                x*1.72,1.72,-1.72,
+                x*1.72,1.72,0.95,
+
+                x*1.62,0.62,-2.55,
+                x*1.62,0.62,1.95,
+                x*1.62,1.72,-1.72,
+                x*1.62,1.72,0.95
+            ],
+            [
+                0,1,2,
+                1,3,2,
+                4,6,5,
+                5,6,7,
+                0,4,5,
+                0,5,1,
+                2,3,7,
+                2,7,6,
+                0,2,6,
+                0,6,4,
+                1,5,7,
+                1,7,3
+            ],
+            white
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.035,0.045,3.85),
+            steel,
+            new THREE.Vector3(x*1.735,0.93,-0.3)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.035,0.045,3.45),
+            steel,
+            new THREE.Vector3(x*1.735,1.42,-0.35)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.08,0.08,2.25),
+            black,
+            new THREE.Vector3(x*1.76,1.08,1.05)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.1,0.55,0.08),
+            steel,
+            new THREE.Vector3(x*1.77,1.02,-1.55)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.1,0.55,0.08),
+            steel,
+            new THREE.Vector3(x*1.77,1.02,0.55)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.1,0.5,0.08),
+            steel,
+            new THREE.Vector3(x*1.77,1.43,-1.72)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.1,0.5,0.08),
+            steel,
+            new THREE.Vector3(x*1.77,1.43,0.95)
+        );
+
+        for(const z of [-2.25,-1.65,-1.05,-0.45,0.15,0.75,1.35]){
+            makeBolt(side,1.79,0.78,z,0.025);
+        }
+
+        for(const z of [-1.65,-1.05,-0.45,0.15,0.75]){
+            makeBolt(side,1.79,1.52,z,0.025);
+        }
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.14,0.08,0.75),
+            armorDark,
+            new THREE.Vector3(x*1.79,0.67,-2.0)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.14,0.08,0.75),
+            armorDark,
+            new THREE.Vector3(x*1.79,0.67,0.95)
+        );
+    };
+
+    addBodyPart(
+        new THREE.BoxGeometry(3.35,0.78,6.9),
+        white,
+        new THREE.Vector3(0,0.9,0)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(3.55,0.18,7.15),
+        bodyMat,
+        new THREE.Vector3(0,0.51,0)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(3.15,0.16,6.95),
+        armorDark,
+        new THREE.Vector3(0,0.36,0)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(3.15,0.22,1.25),
+        bodyMat,
+        new THREE.Vector3(0,1.05,-2.55),
+        {x:THREE.MathUtils.degToRad(-18)}
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.95,0.18,0.95),
+        armorDark,
+        new THREE.Vector3(0,0.78,-3.05),
+        {x:THREE.MathUtils.degToRad(-8)}
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(3.25,0.9,1.15),
+        white,
+        new THREE.Vector3(0,1.08,-2.55),
+        {x:THREE.MathUtils.degToRad(-18)}
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.25,0.42,0.12),
+        armorDark,
+        new THREE.Vector3(0,1.12,-3.13),
+        {x:THREE.MathUtils.degToRad(-18)}
+    );
+
+    for(const x of [-1.08,1.08]){
+        addBodyPart(
+            new THREE.CylinderGeometry(0.16,0.16,0.12,16),
+            lightMat,
+            new THREE.Vector3(x,1.0,-3.28),
+            {x:Math.PI/2}
+        );
+    }
+
+    addBodyPart(
+        new THREE.BoxGeometry(3.05,1.1,2.35),
+        white,
+        new THREE.Vector3(0,1.48,-1.35),
+        {x:THREE.MathUtils.degToRad(-5)}
+    );
+
+    const windshieldLeft=new THREE.Mesh(
+        new THREE.BoxGeometry(1.15,0.82,0.07),
+        glass
+    );
+
+    windshieldLeft.position.set(-0.62,1.78,-2.02);
+    windshieldLeft.rotation.x=THREE.MathUtils.degToRad(-28);
+    windshieldLeft.rotation.z=THREE.MathUtils.degToRad(-2);
+    bodyGroup.add(windshieldLeft);
+
+    const windshieldRight=new THREE.Mesh(
+        new THREE.BoxGeometry(1.15,0.82,0.07),
+        glass
+    );
+
+    windshieldRight.position.set(0.62,1.78,-2.02);
+    windshieldRight.rotation.x=THREE.MathUtils.degToRad(-28);
+    windshieldRight.rotation.z=THREE.MathUtils.degToRad(2);
+    bodyGroup.add(windshieldRight);
+
+    addBodyPart(
+        new THREE.BoxGeometry(0.12,0.9,0.14),
+        bodyMat,
+        new THREE.Vector3(0,1.77,-2.02),
+        {x:THREE.MathUtils.degToRad(-28)}
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.55,0.12,0.14),
+        bodyMat,
+        new THREE.Vector3(0,2.17,-1.88),
+        {x:THREE.MathUtils.degToRad(-28)}
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.55,0.12,0.14),
+        bodyMat,
+        new THREE.Vector3(0,1.38,-2.17),
+        {x:THREE.MathUtils.degToRad(-28)}
+    );
+
+    for(const side of [-1,1]){
+        addBodyPart(
+            new THREE.BoxGeometry(0.28,1.25,2.35),
+            white,
+            new THREE.Vector3(side*1.52,1.52,-0.9)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.3,0.22,2.5),
+            bodyMat,
+            new THREE.Vector3(side*1.55,2.05,-0.9)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.3,0.18,2.45),
+            armorDark,
+            new THREE.Vector3(side*1.56,1.02,-0.9)
+        );
+
+        const sideWindow=new THREE.Mesh(
+            new THREE.BoxGeometry(0.07,0.62,1.45),
+            glass
+        );
+
+        sideWindow.position.set(side*1.68,1.63,-0.92);
+        bodyGroup.add(sideWindow);
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.12,0.12,1.55),
+            bodyMat,
+            new THREE.Vector3(side*1.71,1.99,-0.92)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.12,0.12,1.55),
+            bodyMat,
+            new THREE.Vector3(side*1.71,1.27,-0.92)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.22,0.65,0.25),
+            bodyMat,
+            new THREE.Vector3(side*1.57,1.58,-2.02)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.22,0.65,0.25),
+            bodyMat,
+            new THREE.Vector3(side*1.57,1.58,0.15)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.05,0.85,0.04),
+            black,
+            new THREE.Vector3(side*1.75,1.5,-1.72)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.05,0.85,0.04),
+            black,
+            new THREE.Vector3(side*1.75,1.5,0.05)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.07,0.07,0.32),
+            steel,
+            new THREE.Vector3(side*1.77,1.62,-1.02)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.07,0.07,0.32),
+            steel,
+            new THREE.Vector3(side*1.77,1.62,-0.72)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.07,0.07,0.32),
+            steel,
+            new THREE.Vector3(side*1.77,1.62,-0.42)
+        );
+    }
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.7,0.25,1.0),
+        bodyMat,
+        new THREE.Vector3(0,2.08,-0.15),
+        {x:THREE.MathUtils.degToRad(22)}
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.85,0.12,1.05),
+        armorDark,
+        new THREE.Vector3(0,1.98,-0.1),
+        {x:THREE.MathUtils.degToRad(22)}
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.75,0.22,0.85),
+        white,
+        new THREE.Vector3(0,1.95,0.35),
+        {x:THREE.MathUtils.degToRad(22)}
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.75,0.65,1.45),
+        white,
+        new THREE.Vector3(0,1.42,1.55)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.85,0.15,1.55),
+        bodyMat,
+        new THREE.Vector3(0,1.77,1.55)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.5,0.45,0.9),
+        armorDark,
+        new THREE.Vector3(0,1.45,2.35)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.75,0.2,0.75),
+        bodyMat,
+        new THREE.Vector3(0,1.3,2.85)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.95,0.22,0.22),
+        armorDark,
+        new THREE.Vector3(0,1.02,3.42)
+    );
+
+    for(const x of [-1.05,1.05]){
+        addBodyPart(
+            new THREE.BoxGeometry(0.38,0.2,0.08),
+            redLightMat,
+            new THREE.Vector3(x,1.28,3.45)
+        );
+    }
+
+    for(const side of [-1,1.06]){
+        makeSidePanel(side);
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.18,0.12,0.75),
+            red,
+            new THREE.Vector3(side*1.8,1.18,-0.85)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.18,0.12,0.55),
+            red,
+            new THREE.Vector3(side*1.8,1.18,0.15)
+        );
+    }
+
+    addBodyPart(
+        new THREE.BoxGeometry(3.45,0.15,6.95),
+        bodyMat,
+        new THREE.Vector3(0,0.27,0)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.85,0.18,0.28),
+        armorDark,
+        new THREE.Vector3(0,0.72,-3.42)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(3.0,0.28,0.32),
+        black,
+        new THREE.Vector3(0,0.63,-3.48)
+    );
+
+    for(const x of [-1.1,1.1]){
+        addBodyPart(
+            new THREE.CylinderGeometry(0.14,0.14,0.1,16),
+            lightMat,
+            new THREE.Vector3(x,0.98,-3.47),
+            {x:Math.PI/2}
+        );
+    }
+
+    for(const side of [-1,1]){
+        addBodyPart(
+            new THREE.CylinderGeometry(0.035,0.035,0.42,8),
+            trimMat,
+            new THREE.Vector3(side*1.75,1.88,-1.95),
+            {z:side*THREE.MathUtils.degToRad(-68)}
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.18,0.13,0.3),
+            armorDark,
+            new THREE.Vector3(side*1.96,1.88,-1.95)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.08,0.5,0.08),
+            steel,
+            new THREE.Vector3(side*1.78,0.88,-2.0)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.08,0.5,0.08),
+            steel,
+            new THREE.Vector3(side*1.78,0.88,-0.2)
+        );
+
+        addBodyPart(
+            new THREE.BoxGeometry(0.08,0.5,0.08),
+            steel,
+            new THREE.Vector3(side*1.78,0.88,1.6)
+        );
+    }
+
+    addLEDBar(
+        bodyGroup,
+        2.5,
+        new THREE.Vector3(0,2.38,-0.25)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(0.9,0.14,0.55),
+        armorDark,
+        new THREE.Vector3(0,2.32,0.35),
+        {x:THREE.MathUtils.degToRad(22)}
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(0.65,0.05,0.65),
+        black,
+        new THREE.Vector3(0,2.42,0.38),
+        {x:THREE.MathUtils.degToRad(22)}
+    );
+
+    addBodyPart(
+        new THREE.CylinderGeometry(0.18,0.18,0.08,12),
+        steel,
+        new THREE.Vector3(0,2.53,0.38)
+    );
+
+    addBodyPart(
+        new THREE.CylinderGeometry(0.025,0.025,0.9,6),
+        trimMat,
+        new THREE.Vector3(-0.95,2.2,0.15),
+        {x:THREE.MathUtils.degToRad(-8)}
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(0.65,0.08,0.08),
+        steel,
+        new THREE.Vector3(-0.95,2.47,0.15),
+        {x:THREE.MathUtils.degToRad(-8)}
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(1.2,0.05,0.65),
+        armorDark,
+        new THREE.Vector3(0,1.83,1.5)
+    );
+
+    for(const side of [-1,1]){
+        addBodyPart(
+            new THREE.BoxGeometry(0.65,0.08,0.08),
+            steel,
+            new THREE.Vector3(side*0.95,1.92,1.5)
+        );
+
+        addBodyPart(
+            new THREE.CylinderGeometry(0.045,0.045,0.08,8),
+            steel,
+            new THREE.Vector3(side*0.95,1.95,1.5),
+            {x:Math.PI/2}
+        );
+    }
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.1,0.06,0.04),
+        black,
+        new THREE.Vector3(0,1.88,2.29)
+    );
+
+    for(const x of [-0.85,-0.28,0.28,0.85]){
+        addBodyPart(
+            new THREE.CylinderGeometry(0.025,0.025,0.08,8),
+            steel,
+            new THREE.Vector3(x,1.93,2.3),
+            {x:Math.PI/2}
+        );
+    }
+
+    addBodyPart(
+        new THREE.BoxGeometry(0.9,0.08,0.06),
+        armorDark,
+        new THREE.Vector3(0,1.37,2.84)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(0.18,0.55,0.08),
+        steel,
+        new THREE.Vector3(-0.4,1.42,2.9)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(0.18,0.55,0.08),
+        steel,
+        new THREE.Vector3(0.4,1.42,2.9)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(2.3,0.08,0.08),
+        black,
+        new THREE.Vector3(0,0.95,3.43)
+    );
+
+    for(const x of [-0.9,-0.45,0,0.45,0.9]){
+        addBodyPart(
+            new THREE.CylinderGeometry(0.025,0.025,0.08,8),
+            steel,
+            new THREE.Vector3(x,1.0,3.44),
+            {x:Math.PI/2}
+        );
+    }
+
+    addBodyPart(
+        new THREE.BoxGeometry(0.45,0.08,0.3),
+        black,
+        new THREE.Vector3(-1.15,1.05,3.5)
+    );
+
+    addBodyPart(
+        new THREE.BoxGeometry(0.45,0.08,0.3),
+        black,
+        new THREE.Vector3(1.15,1.05,3.5)
+    );
+
+    for(const x of [-1.1,1.1]){
+        addWheel(group,x,0.58,-2.75,0.61,0.38);
+        addWheel(group,x,0.58,1.8,0.61,0.38);
+        addWheel(group,x,0.58,2.95,0.61,0.38);
+    }
+
+    const mastGroup=new THREE.Group();
+    bodyGroup.add(mastGroup);
+
+    const mastBaseY=2.48;
+    const mastX=0.9;
+    const mastZ=0.75;
+
+    mastGroup.add(
+        new THREE.Mesh(
+            new THREE.CylinderGeometry(0.13,0.18,0.12,12),
+            black
+        )
+    );
+
+    mastGroup.position.set(mastX,mastBaseY,mastZ);
+
+    const mastPole=new THREE.Mesh(
+        new THREE.CylinderGeometry(0.025,0.035,2.55,8),
+        steel
+    );
+    mastPole.position.y=1.3;
+    mastGroup.add(mastPole);
+
+    const mastLower=new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055,0.07,0.38,8),
+        black
+    );
+    mastLower.position.y=0.24;
+    mastGroup.add(mastLower);
+
+    const mastCross=new THREE.Mesh(
+        new THREE.BoxGeometry(0.55,0.035,0.035),
+        steel
+    );
+    mastCross.position.y=2.42;
+    mastGroup.add(mastCross);
+
+    const sensorHousing=new THREE.Mesh(
+        new THREE.CylinderGeometry(0.075,0.09,0.16,10),
+        black
+    );
+    sensorHousing.position.y=2.56;
+    mastGroup.add(sensorHousing);
+
+    const sensorCap=new THREE.Mesh(
+        new THREE.SphereGeometry(0.075,10,6),
+        steel
+    );
+    sensorCap.position.y=2.66;
+    mastGroup.add(sensorCap);
+
+    const vaneStem=new THREE.Mesh(
+        new THREE.CylinderGeometry(0.018,0.018,0.28,6),
+        steel
+    );
+    vaneStem.position.set(0.17,2.64,0);
+    mastGroup.add(vaneStem);
+
+    const vane=new THREE.Mesh(
+        new THREE.BoxGeometry(0.42,0.025,0.07),
+        bodyMat
+    );
+    vane.position.set(0.38,2.76,0);
+    mastGroup.add(vane);
+
+    const vaneTip=new THREE.Mesh(
+        new THREE.ConeGeometry(0.035,0.12,6),
+        redLightMat
+    );
+    vaneTip.rotation.z=-Math.PI/2;
+    vaneTip.position.set(0.6,2.76,0);
+    mastGroup.add(vaneTip);
+
+    const anemometerStem=new THREE.Mesh(
+        new THREE.CylinderGeometry(0.018,0.018,0.22,6),
+        steel
+    );
+    anemometerStem.position.y=2.78;
+    mastGroup.add(anemometerStem);
+
+    for(let i=0;i<3;i++){
+        const a=i*Math.PI*2/3;
+        const arm=new THREE.Mesh(
+            new THREE.BoxGeometry(0.28,0.018,0.018),
+            steel
+        );
+        arm.position.set(
+            Math.cos(a)*0.12,
+            2.89,
+            Math.sin(a)*0.12
+        );
+        arm.rotation.y=-a;
+        mastGroup.add(arm);
+
+        const cup=new THREE.Mesh(
+            new THREE.SphereGeometry(0.055,8,5),
+            black
+        );
+        cup.scale.z=0.55;
+        cup.position.set(
+            Math.cos(a)*0.25,
+            2.89,
+            Math.sin(a)*0.25
+        );
+        mastGroup.add(cup);
+    }
+
+    const mastAntenna=new THREE.Mesh(
+        new THREE.CylinderGeometry(0.012,0.016,0.75,6),
+        black
+    );
+    mastAntenna.position.y=3.18;
+    mastGroup.add(mastAntenna);
+
+    const mastTip=new THREE.Mesh(
+        new THREE.SphereGeometry(0.025,8,6),
+        redLightMat
+    );
+    mastTip.position.y=3.56;
+    mastGroup.add(mastTip);
+
+    for(const side of [-1,1]){
+        const support=new THREE.Mesh(
+            new THREE.CylinderGeometry(0.018,0.018,0.65,6),
+            steel
+        );
+        support.position.set(side*0.2,0.7,0);
+        support.rotation.z=side*THREE.MathUtils.degToRad(18);
+        mastGroup.add(support);
+    }
+    mastGroup.position.set(1,1.9,1);
+    bodyGroup.position.y=0.15;
+    bodyGroup.scale.set(0.9,1.35,1.28);
+
+    return bodyGroup;
+}
+function buildTIV(group){
+    const bodyGroup=new THREE.Group();
+    group.add(bodyGroup);
+    const addBodyPart=(...args)=>addVehiclePart(bodyGroup,...args);
     const rounded=(x,y,z,r=0.08)=>{
         return new RoundedBoxGeometry(x,y,z,5,r);
     };
-
     const makeWedge=(width,height,length,pos,material,rot={})=>{
         const w=width/2;
         const h=height/2;
         const l=length/2;
-
         const v=new Float32Array([
-            -w,-h,-l,
-             w,-h,-l,
-             w,h,-l,
-            -w,h,-l,
-            -w,-h,l,
-             w,-h,l,
-             w,h,l,
-            -w,h,l
+            -w,-h,-l,w,-h,-l,w,h,-l,-w,h,-l,
+            -w,-h,l,w,-h,l,w,h,l,-w,h,l
         ]);
-
         const g=new THREE.BufferGeometry();
         g.setAttribute('position',new THREE.BufferAttribute(v,3));
         g.setIndex([
@@ -3969,73 +3245,61 @@ function buildTIV(group){
             4,0,3,4,3,7
         ]);
         g.computeVertexNormals();
-
         const mesh=new THREE.Mesh(g,material);
         mesh.position.copy(pos);
         mesh.rotation.set(rot.x||0,rot.y||0,rot.z||0);
         mesh.castShadow=true;
         mesh.receiveShadow=true;
         bodyGroup.add(mesh);
-
         return mesh;
     };
-
     const armorSide=(side)=>{
         addBodyPart(
             rounded(0.32,1.12,6.35,0.09),
             bodyMat,
             new THREE.Vector3(side*1.56,0.94,0)
         );
-
         addBodyPart(
             rounded(0.18,0.94,6.12,0.055),
             darkMetalMat,
             new THREE.Vector3(side*1.71,0.91,0)
         );
-
         addBodyPart(
             rounded(0.24,0.52,6.02,0.06),
             trimMat,
             new THREE.Vector3(side*1.61,0.63,0)
         );
-
         addBodyPart(
             rounded(0.22,0.78,1.50,0.055),
             trimMat,
             new THREE.Vector3(side*1.72,0.94,-2.18)
         );
-
         addBodyPart(
             rounded(0.22,0.78,1.50,0.055),
             trimMat,
             new THREE.Vector3(side*1.72,0.94,0.05)
         );
-
         addBodyPart(
             rounded(0.22,0.78,1.50,0.055),
             trimMat,
             new THREE.Vector3(side*1.72,0.94,2.18)
         );
     };
-
     addBodyPart(
         rounded(3.28,0.74,6.82,0.14),
         bodyMat,
         new THREE.Vector3(0,0.84,0)
     );
-
     addBodyPart(
         rounded(3.48,0.20,7.02,0.07),
         darkMetalMat,
         new THREE.Vector3(0,0.48,0)
     );
-
     addBodyPart(
         rounded(3.32,0.18,6.88,0.055),
         trimMat,
         new THREE.Vector3(0,0.31,0)
     );
-
     makeWedge(
         3.16,
         1.24,
@@ -4044,21 +3308,18 @@ function buildTIV(group){
         bodyMat,
         {x:THREE.MathUtils.degToRad(-17)}
     );
-
     addBodyPart(
         rounded(2.82,0.20,0.86,0.065),
         darkMetalMat,
         new THREE.Vector3(0,0.77,-3.30),
         {x:THREE.MathUtils.degToRad(-8)}
     );
-
     addBodyPart(
         rounded(2.32,0.34,0.14,0.04),
         darkMetalMat,
         new THREE.Vector3(0,1.02,-3.48),
         {x:THREE.MathUtils.degToRad(-17)}
     );
-
     for(const x of [-0.96,0.96]){
         addBodyPart(
             new THREE.CylinderGeometry(0.15,0.15,0.11,18),
@@ -4067,139 +3328,117 @@ function buildTIV(group){
             {x:Math.PI/2}
         );
     }
-
     addBodyPart(
         rounded(3.02,1.02,2.22,0.13),
         bodyMat,
         new THREE.Vector3(0,1.51,-1.17),
         {x:THREE.MathUtils.degToRad(-6)}
     );
-
     const windshield=new THREE.Mesh(
         rounded(2.42,0.86,0.075,0.035),
         windshieldMat
     );
-
     windshield.position.set(0,1.70,-2.05);
     windshield.rotation.x=THREE.MathUtils.degToRad(-24);
     windshield.castShadow=false;
     windshield.receiveShadow=false;
     bodyGroup.add(windshield);
-
     addBodyPart(
         rounded(2.58,0.11,0.13,0.035),
         trimMat,
         new THREE.Vector3(0,2.07,-1.91),
         {x:THREE.MathUtils.degToRad(-24)}
     );
-
     addBodyPart(
         rounded(2.58,0.11,0.13,0.035),
         trimMat,
         new THREE.Vector3(0,1.31,-2.20),
         {x:THREE.MathUtils.degToRad(-24)}
     );
-
     for(const side of [-1,1]){
         addBodyPart(
             rounded(0.26,1.25,2.12,0.08),
             bodyMat,
             new THREE.Vector3(side*1.45,1.52,-0.84)
         );
-
         addBodyPart(
             rounded(0.24,0.20,2.22,0.055),
             trimMat,
             new THREE.Vector3(side*1.48,2.07,-0.84)
         );
-
         addBodyPart(
             rounded(0.24,0.18,2.18,0.05),
             darkMetalMat,
             new THREE.Vector3(side*1.48,1.02,-0.84)
         );
-
         const sideWindow=new THREE.Mesh(
             rounded(0.075,0.66,1.50,0.025),
             windshieldMat
         );
-
         sideWindow.position.set(side*1.59,1.57,-0.84);
         sideWindow.castShadow=false;
         sideWindow.receiveShadow=false;
         bodyGroup.add(sideWindow);
-
         addBodyPart(
             rounded(0.11,0.11,1.60,0.035),
             trimMat,
             new THREE.Vector3(side*1.63,1.92,-0.84)
         );
-
         addBodyPart(
             rounded(0.11,0.11,1.60,0.035),
             trimMat,
             new THREE.Vector3(side*1.63,1.21,-0.84)
         );
-
         addBodyPart(
             rounded(0.24,0.72,0.27,0.055),
             trimMat,
             new THREE.Vector3(side*1.51,1.52,-1.94)
         );
-
         addBodyPart(
             rounded(0.24,0.72,0.27,0.055),
             trimMat,
             new THREE.Vector3(side*1.51,1.52,0.20)
         );
     }
-
     addBodyPart(
         rounded(2.72,0.70,1.42,0.11),
         bodyMat,
         new THREE.Vector3(0,1.47,1.04),
         {x:THREE.MathUtils.degToRad(12)}
     );
-
     addBodyPart(
         rounded(2.92,0.20,1.52,0.06),
         darkMetalMat,
         new THREE.Vector3(0,1.84,1.04),
         {x:THREE.MathUtils.degToRad(12)}
     );
-
     addBodyPart(
         rounded(2.72,0.76,1.28,0.11),
         bodyMat,
         new THREE.Vector3(0,1.29,2.02)
     );
-
     addBodyPart(
         rounded(2.82,0.18,1.38,0.055),
         trimMat,
         new THREE.Vector3(0,1.68,2.02)
     );
-
     addBodyPart(
         rounded(2.52,0.44,0.80,0.08),
         darkMetalMat,
         new THREE.Vector3(0,1.42,2.72),
         {x:THREE.MathUtils.degToRad(-12)}
     );
-
     addBodyPart(
         rounded(2.72,0.22,0.74,0.07),
         bodyMat,
         new THREE.Vector3(0,1.11,3.23),
         {x:THREE.MathUtils.degToRad(-10)}
     );
-
     addBodyPart(
         rounded(2.88,0.20,0.24,0.06),
         darkMetalMat,
         new THREE.Vector3(0,0.91,3.51)
     );
-
     for(const x of [-0.98,0.98]){
         addBodyPart(
             rounded(0.40,0.20,0.09,0.035),
@@ -4207,82 +3446,154 @@ function buildTIV(group){
             new THREE.Vector3(x,1.17,3.56)
         );
     }
-
     for(const side of [-1,1]){
         armorSide(side);
     }
-
     addBodyPart(
         rounded(3.40,0.16,6.88,0.06),
         trimMat,
         new THREE.Vector3(0,0.25,0)
     );
-
     addLEDBar(
         bodyGroup,
         2.34,
         new THREE.Vector3(0,2.15,-0.68)
     );
-
     addBodyPart(
         rounded(2.00,0.16,0.54,0.055),
         darkMetalMat,
         new THREE.Vector3(0,2.21,0.37)
     );
-
     addBodyPart(
         rounded(0.66,0.14,0.44,0.045),
         trimMat,
         new THREE.Vector3(0,2.31,0.37)
     );
-
-    addBodyPart(
-        new THREE.CylinderGeometry(0.065,0.065,0.44,10),
-        trimMat,
-        new THREE.Vector3(0,2.55,0.37)
-    );
-
-    addBodyPart(
-        new THREE.CylinderGeometry(0.15,0.18,0.21,14),
-        darkMetalMat,
-        new THREE.Vector3(0,2.80,0.37)
-    );
-
-    addBodyPart(
-        new THREE.SphereGeometry(0.125,14,10),
-        windshieldMat,
-        new THREE.Vector3(0,2.94,0.37)
-    );
-
-    addBodyPart(
-        new THREE.CylinderGeometry(0.028,0.028,0.78,8),
-        trimMat,
-        new THREE.Vector3(-0.92,2.50,0.32),
-        {x:THREE.MathUtils.degToRad(-8)}
-    );
-
-    addBodyPart(
-        new THREE.CylinderGeometry(0.028,0.028,0.68,8),
-        trimMat,
-        new THREE.Vector3(0.92,2.47,0.32),
-        {x:THREE.MathUtils.degToRad(8)}
-    );
-
+    const makeTallMast=(x,y,z)=>{
+        const mastGroup=new THREE.Group();
+        bodyGroup.add(mastGroup);
+        mastGroup.add(
+            new THREE.Mesh(
+                new THREE.CylinderGeometry(0.13,0.18,0.12,12),
+                darkMetalMat
+            )
+        );
+        const mastPole=new THREE.Mesh(
+            new THREE.CylinderGeometry(0.025,0.035,2.55,8),
+            trimMat
+        );
+        mastPole.position.y=1.3;
+        mastGroup.add(mastPole);
+        const mastLower=new THREE.Mesh(
+            new THREE.CylinderGeometry(0.055,0.07,0.38,8),
+            darkMetalMat
+        );
+        mastLower.position.y=0.24;
+        mastGroup.add(mastLower);
+        const mastCross=new THREE.Mesh(
+            new THREE.BoxGeometry(0.55,0.035,0.035),
+            trimMat
+        );
+        mastCross.position.y=2.42;
+        mastGroup.add(mastCross);
+        const sensorHousing=new THREE.Mesh(
+            new THREE.CylinderGeometry(0.075,0.09,0.16,10),
+            darkMetalMat
+        );
+        sensorHousing.position.y=2.56;
+        mastGroup.add(sensorHousing);
+        const sensorCap=new THREE.Mesh(
+            new THREE.SphereGeometry(0.075,10,6),
+            trimMat
+        );
+        sensorCap.position.y=2.66;
+        mastGroup.add(sensorCap);
+        const vaneStem=new THREE.Mesh(
+            new THREE.CylinderGeometry(0.018,0.018,0.28,6),
+            trimMat
+        );
+        vaneStem.position.set(0.17,2.64,0);
+        mastGroup.add(vaneStem);
+        const vane=new THREE.Mesh(
+            new THREE.BoxGeometry(0.42,0.025,0.07),
+            bodyMat
+        );
+        vane.position.set(0.38,2.76,0);
+        mastGroup.add(vane);
+        const vaneTip=new THREE.Mesh(
+            new THREE.ConeGeometry(0.035,0.12,6),
+            redLightMat
+        );
+        vaneTip.rotation.z=-Math.PI/2;
+        vaneTip.position.set(0.6,2.76,0);
+        mastGroup.add(vaneTip);
+        const anemometerStem=new THREE.Mesh(
+            new THREE.CylinderGeometry(0.018,0.018,0.22,6),
+            trimMat
+        );
+        anemometerStem.position.y=2.78;
+        mastGroup.add(anemometerStem);
+        for(let i=0;i<3;i++){
+            const a=i*Math.PI*2/3;
+            const arm=new THREE.Mesh(
+                new THREE.BoxGeometry(0.28,0.018,0.018),
+                trimMat
+            );
+            arm.position.set(
+                Math.cos(a)*0.12,
+                2.89,
+                Math.sin(a)*0.12
+            );
+            arm.rotation.y=-a;
+            mastGroup.add(arm);
+            const cup=new THREE.Mesh(
+                new THREE.SphereGeometry(0.055,8,5),
+                darkMetalMat
+            );
+            cup.scale.z=0.55;
+            cup.position.set(
+                Math.cos(a)*0.25,
+                2.89,
+                Math.sin(a)*0.25
+            );
+            mastGroup.add(cup);
+        }
+        const mastAntenna=new THREE.Mesh(
+            new THREE.CylinderGeometry(0.012,0.016,0.75,6),
+            darkMetalMat
+        );
+        mastAntenna.position.y=3.18;
+        mastGroup.add(mastAntenna);
+        const mastTip=new THREE.Mesh(
+            new THREE.SphereGeometry(0.025,8,6),
+            redLightMat
+        );
+        mastTip.position.y=3.56;
+        mastGroup.add(mastTip);
+        for(const side of [-1,1]){
+            const support=new THREE.Mesh(
+                new THREE.CylinderGeometry(0.018,0.018,0.65,6),
+                trimMat
+            );
+            support.position.set(side*0.2,0.7,0);
+            support.rotation.z=side*THREE.MathUtils.degToRad(18);
+            mastGroup.add(support);
+        }
+        mastGroup.position.set(x,y,z);
+    };
+    makeTallMast(-1,1.25,3.25);
+    makeTallMast(1,1.25,3.25);
     for(const x of [-1.2,1.2]){
         addWheel(group,x,0.50,-2.58,0.62,0.44);
         addWheel(group,x,0.50,1.25,0.62,0.44);
         addWheel(group,x,0.50,2.48,0.62,0.44);
     }
-
     bodyGroup.position.y=0.15;
-    bodyGroup.scale.set(1.18,1.18,1.28);
-
+    bodyGroup.scale.set(0.9,1.35,1.28);
     return bodyGroup;
 }
 
 const TIV_DEPLOY_TIME = 5;
-// Fraction of the deploy/retract animation at which the armor plate has
-// visually descended far enough to cover the tire (tune to taste).
 const TIV_ARMOR_COVER_THRESHOLD = 0.55;
 let tivDeploymentState = 'retracted';
 let tivDeploymentProgress = 0;
@@ -4388,25 +3699,59 @@ function createTIVDeploymentArmor(group){
         rearTrim.receiveShadow=true;
         armorGroup.add(rearTrim);
 
-        const skirt=new THREE.Mesh(
-            rounded(0.32,0.72,6.05,0.075),
-            deploymentArmorMat
-        );
-
-        skirt.position.set(x*1.9,0.58,0);
-        skirt.castShadow=true;
-        skirt.receiveShadow=true;
-        armorGroup.add(skirt);
-
-        const skirtTrim=new THREE.Mesh(
-            rounded(0.09,0.76,6.15,0.035),
+        const spikeSleeve=new THREE.Mesh(
+            rounded(0.38,0.58,0.42,0.05),
             armorTrimMat
         );
 
-        skirtTrim.position.set(x*2,0.58,0);
-        skirtTrim.castShadow=true;
-        skirtTrim.receiveShadow=true;
-        armorGroup.add(skirtTrim);
+        spikeSleeve.position.set(x*1.82,0.72,3.8);
+        spikeSleeve.rotation.z=x*THREE.MathUtils.degToRad(3);
+        spikeSleeve.castShadow=true;
+        spikeSleeve.receiveShadow=true;
+        armorGroup.add(spikeSleeve);
+
+        const spikeBracket=new THREE.Mesh(
+            rounded(0.46,0.24,0.52,0.04),
+            deploymentArmorMat
+        );
+
+        spikeBracket.position.set(x*1.78,0.38,3.8);
+        spikeBracket.rotation.z=x*THREE.MathUtils.degToRad(3);
+        spikeBracket.castShadow=true;
+        spikeBracket.receiveShadow=true;
+        armorGroup.add(spikeBracket);
+
+        const spikeLeg=new THREE.Mesh(
+            rounded(0.26,1.75,0.26,0.035),
+            deploymentArmorMat
+        );
+
+        spikeLeg.position.set(x*1.82,-0.32,3.8);
+        spikeLeg.castShadow=true;
+        spikeLeg.receiveShadow=true;
+        armorGroup.add(spikeLeg);
+
+        const spikeFoot=new THREE.Mesh(
+            rounded(0.62,0.12,0.62,0.035),
+            armorTrimMat
+        );
+
+        spikeFoot.position.set(x*1.82,-1.22,3.8);
+        spikeFoot.castShadow=true;
+        spikeFoot.receiveShadow=true;
+        armorGroup.add(spikeFoot);
+
+        const spikeTip=new THREE.Mesh(
+            new THREE.ConeGeometry(0.12,0.42,6),
+            deploymentArmorMat
+        );
+
+        spikeTip.position.set(x*1.82,-1.49,3.8);
+        spikeTip.rotation.x=Math.PI;
+        spikeTip.castShadow=true;
+        spikeTip.receiveShadow=true;
+        armorGroup.add(spikeTip);
+
     }
 
     const rearDeploymentArmor=new THREE.Group();
@@ -4718,7 +4063,7 @@ const SMOKE_SETTINGS = [
   {
     rate: 0.08,
     size: 0.55,
-    life: 0.5,
+    life: 0.15,
     spread: 0.28,
     rise: 1.2,
     rearOffset: 2.55,
@@ -4729,7 +4074,7 @@ const SMOKE_SETTINGS = [
   {
     rate: 0.04,
     size: 0.6,
-    life: 0.7,
+    life: 0.3,
     spread: 0.4,
     rise: 1.5,
     rearOffset: 3.35,
@@ -4740,7 +4085,7 @@ const SMOKE_SETTINGS = [
   {
     rate: 0.05,
     size: 0.5,
-    life: 0.7,
+    life: 0.2,
     spread: 0.35,
     rise: 1.35,
     rearOffset: 3.35,
@@ -4750,7 +4095,7 @@ const SMOKE_SETTINGS = [
   {
     rate: 0.055,
     size: 0.9,
-    life: 1.1,
+    life: 0.2,
     spread: 0.45,
     rise: 1.4,
     rearOffset: 3.5,
@@ -4950,7 +4295,7 @@ applyVehicleTier(0);
 // ---------- Tornado ----------
 const TORNADO_DANGER_RADIUS = 40;
 const TORNADO_PROBE_RADIUS = 28;
-const DANGER_RADIUS_BY_TIER = [1.4, 1.2, 1.8,0.8];
+const DANGER_RADIUS_BY_TIER = [1.4, 1.2, 1,0.8];
 const TORNADO_CHECK_INTERVAL = 90;
 const TORNADO_DIRECTION_INTERVAL = 20;
 const TORNADO_DIRECTION_CHANCE = 0.5;
@@ -4968,9 +4313,9 @@ const VORTEX_DRAG_SCALE = 1.5;         // how much forward speed bleeds off in t
 const VORTEX_EJECTION_SCALE = 1.5;     // extra radial kick for violent (EF4/EF5) cores
 const VORTEX_LIFT_SCALE = 40;          // upward draft strength at the vortex core
 const VORTEX_LIFT_BY_CLASS_AND_TIER = {
-  EF3: [20, 5, null],
-  EF4: [40, 20, null],
-  EF5: [null, 40, null],
+  EF3: [20, 5, null,null],
+  EF4: [40, 20, null,null],
+  EF5: [100, 40, null,null],
 };
 const VEHICLE_GRAVITY = 18.8;
 const CORE_LAUNCH_UPWARD_SPEED = 18;
@@ -4978,18 +4323,18 @@ const CORE_LAUNCH_SPEED_BY_CLASS = {EF3:6, EF4: 24, EF5: 32 };
 const CORE_LAUNCH_DELAY = 1.25;
 const PROBE_ZONE_DRAG_SCALE = 5.5;     // extra speed loss inside the green probe line
 const RED_ZONE_PULL_SPEED_BY_CLASS = {
-  EF3: [40, 15, 0],
-  EF4: [80, 30, 0],
-  EF5: [160, 80, 5],
+  EF3: [40, 15, 0,0],
+  EF4: [80, 30, 0,0],
+  EF5: [160, 80, 5,0],
 };
 const RED_ZONE_DECELERATION_BY_TIER=[5,5,4,3];
 const RED_ZONE_PULL_RESPONSE = 3;
 const RED_ZONE_TANGENTIAL_SPEED_BY_CLASS = {
-  EF1: [0, 0, 0],
-  EF2: [5, 0, 0],
-  EF3: [30, 10, 0],
-  EF4: [60, 30, 0],
-  EF5: [120, 90, 0],
+  EF1: [0, 0, 0,0],
+  EF2: [5, 0, 0,0],
+  EF3: [30, 10, 0,0],
+  EF4: [60, 30, 0,0],
+  EF5: [100, 60, 5,0],
 };
 const RED_ZONE_TANGENTIAL_RESPONSE = 3;
 
@@ -5010,14 +4355,14 @@ const EF05_CLASS = {
 
 const TORNADO_CLASSES = [
   { name: 'EF1', chance: 20, size: 0.5, reward: 100, repel: 1, repelByTier: [1, 0.5, 0, 0], damageByTier: [4, 2, 0, 0], nearbyDamageByTier: [1, 1, 0, 0], coreDecelerationByTier: [1, 1, 0, 0] },
-  { name: 'EF2', chance: 30, size: 1.0, reward: 400, repel: 2, repelByTier: [8, 4, 0, 0], damageByTier: [7, 5, 1, 0], nearbyDamageByTier: [2, 2, 0, 0], coreDecelerationByTier: [2, 2, 0, 0] },
-  { name: 'EF3', chance: 25, size: 1.75, reward: 800, repel: 10, repelByTier: [25, 15, 3, 0], damageByTier: [15, 10, 3, 0], nearbyDamageByTier: [5, 3, 1, 0], coreDecelerationByTier: [6, 4, 2, 0], coreRepel: 150 },
+  { name: 'EF2', chance: 30, size: 1.0, reward: 400, repel: 2, repelByTier: [8, 4, 0, 0], damageByTier: [7, 5, 0, 0], nearbyDamageByTier: [2, 2, 0, 0], coreDecelerationByTier: [2, 2, 0, 0] },
+  { name: 'EF3', chance: 25, size: 1.75, reward: 800, repel: 10, repelByTier: [25, 15, 3, 0], damageByTier: [15, 10, 1, 0], nearbyDamageByTier: [5, 3, 0, 0], coreDecelerationByTier: [6, 4, 2, 0], coreRepel: 150 },
   { name: 'EF4', chance: 15, size: 3, reward: 2000, repel: 50, repelByTier: [75, 45, 7, 0], damageByTier: [25, 20, 7, 0], nearbyDamageByTier: [10, 6, 2, 0], coreDecelerationByTier: [10, 7, 3, 0], coreRepel: 250 },
-  { name: 'EF5', chance: 10, size: 5, reward: 4000, repel: 100, repelByTier: [100, 65, 15, 0], damageByTier: [40, 30, 15, 1], nearbyDamageByTier: [20, 12, 5, 0], coreDecelerationByTier: [15, 10, 5, 2], coreRepel: 500 },
+  { name: 'EF5', chance: 10, size: 5, reward: 4000, repel: 100, repelByTier: [100, 65, 15, 0], damageByTier: [40, 30, 12, 1], nearbyDamageByTier: [20, 12, 5, 0], coreDecelerationByTier: [15, 10, 5, 2], coreRepel: 500 },
 ];
-const TIV_UNDEPLOYED_REPEL = { EF1: 0, EF2: 0, EF3: 3, EF4: 7, EF5: 15 };
-const TIV_UNDEPLOYED_DANGER_DAMAGE = { EF1: 0, EF2: 0, EF3: 2, EF4: 5, EF5: 10 };
-const TIV_UNDEPLOYED_NEARBY_DAMAGE = { EF1: 0, EF2: 0, EF3: 1, EF4: 2, EF5: 5 };
+const TIV_UNDEPLOYED_REPEL = { EF1: 0, EF2: 0, EF3: 0, EF4: 3, EF5: 7 };
+const TIV_UNDEPLOYED_DANGER_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 2, EF5: 5 };
+const TIV_UNDEPLOYED_NEARBY_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 1, EF5: 2 };
 
 function chooseTornadoClass() {
   const roll = Math.random() * 100;
