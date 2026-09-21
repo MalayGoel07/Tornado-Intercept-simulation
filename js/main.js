@@ -1925,6 +1925,7 @@ function sedanStrut(batcher, a, b, radius, mat) {
     batcher.add(new THREE.CylinderGeometry(radius, radius, len, 6), mat, new THREE.Matrix4().compose(mid, quat, _sedanS));
 }
 function buildTwistexStyleCar(group) {
+    group.scale.set(0.9, 0.9, 0.9);
     const WHEEL_R = 0.40;
     const WHEEL_W = 0.30;
     const WHEEL_Y = ROAD_SURFACE_Y + WHEEL_R;     // 0.48, same rest height the suspension uses
@@ -2188,6 +2189,7 @@ function chaserStripedBar(parent, w, h, d, x, y, z, stripeFaces, repeat, vertica
 }
 
 function buildHeavyDutyChaser(group) {
+    group.scale.set(0.9, 0.9, 0.9);
     const TIRE_R = 0.72;
     const WHEEL_Y = ROAD_SURFACE_Y + TIRE_R;   // matches updateRoadTireSuspension()
     const FRONT_AXLE_Z = -2.4;
