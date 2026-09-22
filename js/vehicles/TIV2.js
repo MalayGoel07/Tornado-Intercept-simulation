@@ -139,7 +139,7 @@ function tivBatcher(target) {
                 if (!merged) continue;
                 const mesh = new THREE.Mesh(merged, material);
                 mesh.castShadow = !material.transparent;
-                mesh.receiveShadow = true;
+                mesh.receiveShadow = false;
                 target.add(mesh);
             }
             buckets.clear();
@@ -238,7 +238,7 @@ function tiv2Materials() {
         interior: new THREE.MeshStandardMaterial({ color: 0x06080a, metalness: 0.2, roughness: 0.8, side: THREE.DoubleSide }),
         glass: new THREE.MeshPhysicalMaterial({
             color: 0x1c2a33, metalness: 0.3, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.03,
-            transparent: true, opacity: 0.68, side: THREE.DoubleSide
+            transparent: false, opacity: 0.68, side: THREE.DoubleSide
         }),
         glassBlue: new THREE.MeshPhysicalMaterial({
             color: 0x16283f, metalness: 0.3, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03,
@@ -805,7 +805,7 @@ function tiv2MakeHydraulic(parent, M, opts = {}) {
     const eyeA = new THREE.Mesh(geo.eye, M.darkSteel);
     const eyeB = new THREE.Mesh(geo.eye, M.darkSteel);
     for (const m of [barrel, rodMesh, eyeA, eyeB]) {
-        m.castShadow = true;
+        m.castShadow = false;
         parent.add(m);
     }
     eyeA.scale.setScalar(eyeR);

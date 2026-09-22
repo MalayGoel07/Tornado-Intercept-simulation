@@ -106,7 +106,7 @@ scene.add(hemiLight);
 scene.add(new THREE.AmbientLight(0x687b9c, 0.25));
 const sun = new THREE.DirectionalLight(0xffe6bd, 2.2);
 sun.position.set(60, 100, 40);
-sun.castShadow = true;
+sun.castShadow = false;
 sun.shadow.mapSize.set(512, 512);
 sun.shadow.camera.left = -100;
 sun.shadow.camera.right = 100;
@@ -139,9 +139,12 @@ const structures = [];
 const largeDebris = [];
 const HOUSE_CAP = 50;
 const HOUSE_RESPAWN_INTERVAL = 60;
-const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.25 };
-const ROAD_SIDEWALK_WIDTH = 1.25;
-const ZEBRA_CROSSING_WIDTH = 2.5;
+const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.85 };
+const ROAD_SIDEWALK_WIDTH = 1.7;
+const ROAD_CURB_HEIGHT = 0.16;
+const ROAD_CURB_WIDTH = 0.2;
+const ROAD_GUTTER_WIDTH = 0.34;
+const ZEBRA_CROSSING_WIDTH = 3.1;
 
 let houseRespawnTimer = 0;
 const asphaltTexture = createSurfaceTexture('#383c40', ['#22262a', '#4c5052', '#5b5c58'], 48, 4);
@@ -169,23 +172,79 @@ const houseGlassMaterial = new THREE.MeshStandardMaterial({color: 0x9dc8e8,emiss
 const houseGarageMaterial = new THREE.MeshStandardMaterial({color: 0x303437,roughness: 0.75});
 const houseMetalMaterial = new THREE.MeshStandardMaterial({color: 0x73777a,roughness: 0.62,metalness: 0.45});
 
+const roadCurbMaterial = new THREE.MeshStandardMaterial({ color: 0xbdb9ac, roughness: 0.85 });
+const roadGutterMaterial = new THREE.MeshStandardMaterial({ color: 0x2c2e30, roughness: 0.9 });
+const roadDrainMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1c1e, roughness: 0.6, metalness: 0.4 });
+const stopLineMaterial = new THREE.MeshStandardMaterial({ color: 0xe8e5d8, roughness: 0.75 });
+const signPostMaterial = new THREE.MeshStandardMaterial({ color: 0x8b8d8f, metalness: 0.7, roughness: 0.35 });
+const stopSignMaterial = new THREE.MeshStandardMaterial({ color: 0xb5121b, roughness: 0.55, metalness: 0.1 });
+const stopSignTrimMaterial = new THREE.MeshStandardMaterial({ color: 0xf1efe6, roughness: 0.5 });
+
+const sidingTextures = [
+  createSurfaceTexture('#9b6f52', ['#7f5a41', '#b1815f', '#8c6349'], 3, 22),
+  createSurfaceTexture('#687d8c', ['#54656f', '#7a92a3', '#5f717d'], 3, 22),
+  createSurfaceTexture('#927f67', ['#786655', '#a5917a', '#8a7561'], 3, 22),
+];
+buildingMaterials.forEach((mat, i) => { mat.map = sidingTextures[i]; mat.needsUpdate = true; });
+const shingleTexture = createSurfaceTexture('#34383b', ['#25282a', '#404448', '#2c2f31'], 10, 30);
+houseRoofMaterial.map = shingleTexture;
+houseRoofMaterial.needsUpdate = true;
+const brickFoundationTexture = createSurfaceTexture('#8a7e72', ['#6f6459', '#a09284', '#7a6e62'], 20, 4);
+houseTrimMaterial.map = null;
+const foundationMaterial = new THREE.MeshStandardMaterial({ color: 0xb7ada0, map: brickFoundationTexture, roughness: 0.88 });
+const shutterMaterial = new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.75 });
+const gutterMaterial = new THREE.MeshStandardMaterial({ color: 0x54595d, metalness: 0.5, roughness: 0.4 });
+const ventMaterial = new THREE.MeshStandardMaterial({ color: 0x1c1e20, roughness: 0.7, metalness: 0.2 });
+const mailboxPostMaterial = new THREE.MeshStandardMaterial({ color: 0x3c3f42, metalness: 0.4, roughness: 0.5 });
+const mailboxMaterial = new THREE.MeshStandardMaterial({ color: 0x2e5f3b, roughness: 0.55, metalness: 0.15 });
+
 function addStreetLamp(road, position, side, isHorizontal) {
   const lamp = new THREE.Group();
   lamp.position.copy(position);
   if (!isHorizontal) lamp.rotation.y = Math.PI / 2;
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 7, 10), lampPoleMaterial);
-  pole.position.y = 3.5;
-  pole.castShadow = false;
-  lamp.add(pole);
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1.35), lampPoleMaterial);
-  arm.position.set(0, 6.75, -side * 0.65);
+
+  const base = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.22, 0.46, 2, 0.04), lampPoleMaterial);
+  base.position.y = 0.11;
+  lamp.add(base);
+  const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.22, 0.05, 12), lampPoleMaterial);
+  basePlate.position.y = 0.24;
+  lamp.add(basePlate);
+
+  const poleLower = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.14, 4.2, 10), lampPoleMaterial);
+  poleLower.position.y = 2.35;
+  lamp.add(poleLower);
+  const poleUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.115, 3.1, 10), lampPoleMaterial);
+  poleUpper.position.y = 6.0;
+  lamp.add(poleUpper);
+  const accessPlate = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.32, 0.03), lampPoleMaterial);
+  accessPlate.position.set(0, 1.0, 0.14);
+  lamp.add(accessPlate);
+
+  const armBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.5, 8), lampPoleMaterial);
+  armBase.position.set(0, 7.35, -side * 0.18);
+  armBase.rotation.x = side * 1.05;
+  lamp.add(armBase);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 1.55, 8), lampPoleMaterial);
+  arm.position.set(0, 7.62, -side * 0.95);
+  arm.rotation.x = side * 1.35;
   lamp.add(arm);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.32), lampPoleMaterial);
-  head.position.set(0, 6.68, -side * 1.3);
+
+  const head = new THREE.Mesh(new RoundedBoxGeometry(0.55, 0.18, 0.4, 2, 0.03), lampPoleMaterial);
+  head.position.set(0, 7.48, -side * 1.68);
   lamp.add(head);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 6), lampGlowMaterial);
-  bulb.position.set(0, 6.52, -side * 1.3);
+  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.03, 0.34), lampGlowMaterial);
+  lens.position.set(0, 7.38, -side * 1.68);
+  lamp.add(lens);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 6), lampGlowMaterial);
+  bulb.position.set(0, 7.34, -side * 1.68);
   lamp.add(bulb);
+
+  const bannerArm = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.55, 6), lampPoleMaterial);
+  bannerArm.position.set(0, 4.9, side * 0.28);
+  bannerArm.rotation.x = -side * 1.2;
+  lamp.add(bannerArm);
+
+  lamp.traverse((obj) => { obj.castShadow = false; obj.receiveShadow = false; });
   road.add(lamp);
   lamp.userData = { active: true, collisionRadius: 0.42, road };
   streetLamps.push(lamp);
@@ -205,7 +264,40 @@ function addRoad(position, size) {
   const isHorizontal = size.x > size.z;
   const roadLength = isHorizontal ? size.x : size.z;
   const roadWidth = isHorizontal ? size.z : size.x;
+
   for (const side of [-1, 1]) {
+    const gutter = new THREE.Mesh(
+      new THREE.BoxGeometry(
+        isHorizontal ? roadLength : ROAD_GUTTER_WIDTH,
+        0.03,
+        isHorizontal ? ROAD_GUTTER_WIDTH : roadLength
+      ),
+      roadGutterMaterial
+    );
+    gutter.position.set(
+      isHorizontal ? 0 : side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2),
+      0.075,
+      isHorizontal ? side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2) : 0
+    );
+    road.add(gutter);
+
+    const curb = new THREE.Mesh(
+      new RoundedBoxGeometry(
+        isHorizontal ? roadLength : ROAD_CURB_WIDTH,
+        ROAD_CURB_HEIGHT,
+        isHorizontal ? ROAD_CURB_WIDTH : roadLength,
+        1,
+        0.025
+      ),
+      roadCurbMaterial
+    );
+    curb.position.set(
+      isHorizontal ? 0 : side * (roadWidth / 2 + ROAD_CURB_WIDTH / 2),
+      ROAD_CURB_HEIGHT / 2 + 0.02,
+      isHorizontal ? side * (roadWidth / 2 + ROAD_CURB_WIDTH / 2) : 0
+    );
+    road.add(curb);
+
     const sidewalk = new THREE.Mesh(
       new THREE.BoxGeometry(
         isHorizontal ? roadLength : ROAD_SIDEWALK_WIDTH,
@@ -215,32 +307,77 @@ function addRoad(position, size) {
       sidewalkMaterial
     );
     sidewalk.position.set(
-      isHorizontal ? 0 : side * (roadWidth / 2 + ROAD_SIDEWALK_WIDTH / 2),
-      0.055,
-      isHorizontal ? side * (roadWidth / 2 + ROAD_SIDEWALK_WIDTH / 2) : 0
+      isHorizontal ? 0 : side * (roadWidth / 2 + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH / 2),
+      ROAD_CURB_HEIGHT + 0.035,
+      isHorizontal ? side * (roadWidth / 2 + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH / 2) : 0
     );
     sidewalk.receiveShadow = false;
     road.add(sidewalk);
+
+    const seamCount = Math.max(2, Math.round(roadLength / 4));
+    for (let i = 0; i < seamCount; i++) {
+      const t = (i + 0.5) / seamCount - 0.5;
+      const seam = new THREE.Mesh(
+        new THREE.BoxGeometry(
+          isHorizontal ? 0.03 : ROAD_SIDEWALK_WIDTH * 0.94,
+          0.02,
+          isHorizontal ? ROAD_SIDEWALK_WIDTH * 0.94 : 0.03
+        ),
+        roadGutterMaterial
+      );
+      seam.position.set(
+        isHorizontal ? t * roadLength : sidewalk.position.x,
+        ROAD_CURB_HEIGHT + 0.075,
+        isHorizontal ? sidewalk.position.z : t * roadLength
+      );
+      road.add(seam);
+    }
   }
 
-  const dashLength = 5;
-  const dashSpacing = 13;
-  for (let offset = -roadLength / 2 + dashLength; offset < roadLength / 2; offset += dashSpacing) {
-    const line = new THREE.Mesh(
-      new THREE.BoxGeometry(isHorizontal ? dashLength : 0.16, 0.025, isHorizontal ? 0.16 : dashLength),
-      roadLineMaterial
-    );
-    line.position.set(isHorizontal ? offset : 0, 0.095, isHorizontal ? 0 : offset);
-    road.add(line);
+  const laneCenter = roadWidth * 0.16;
+  for (const side of [-1, 1]) {
+    for (let offset = -roadLength / 2 + 4; offset < roadLength / 2; offset += 3.2) {
+      const dashLen = 3.0;
+      const dash = new THREE.Mesh(
+        new THREE.BoxGeometry(isHorizontal ? dashLen : 0.14, 0.022, isHorizontal ? 0.14 : dashLen),
+        roadLineMaterial
+      );
+      dash.position.set(
+        isHorizontal ? offset : side * laneCenter,
+        0.096,
+        isHorizontal ? side * laneCenter : offset
+      );
+      road.add(dash);
+    }
   }
 
   for (const side of [-1, 1]) {
-    const edge = new THREE.Mesh(
-      new THREE.BoxGeometry(isHorizontal ? size.x : 0.12, 0.06, isHorizontal ? 0.12 : size.z),
-      roadEdgeMaterial
+    const edgeLine = new THREE.Mesh(
+      new THREE.BoxGeometry(isHorizontal ? roadLength : 0.14, 0.022, isHorizontal ? 0.14 : roadLength),
+      roadLineMaterial
     );
-    edge.position.set(isHorizontal ? 0 : side * (size.x / 2 - 0.2), 0.07, isHorizontal ? side * (size.z / 2 - 0.2) : 0);
-    road.add(edge);
+    edgeLine.position.set(
+      isHorizontal ? 0 : side * (roadWidth / 2 - 0.3),
+      0.096,
+      isHorizontal ? side * (roadWidth / 2 - 0.3) : 0
+    );
+    road.add(edgeLine);
+  }
+
+  const drainSpacing = 24;
+  for (let offset = -roadLength / 2 + 12; offset < roadLength / 2; offset += drainSpacing) {
+    if (Math.abs(offset - Math.round(offset / ROAD_LAYOUT.spacing) * ROAD_LAYOUT.spacing) < 14) continue;
+    const side = Math.round(offset / drainSpacing) % 2 === 0 ? -1 : 1;
+    const drain = new THREE.Mesh(
+      new THREE.BoxGeometry(isHorizontal ? 0.7 : ROAD_GUTTER_WIDTH * 0.9, 0.02, isHorizontal ? ROAD_GUTTER_WIDTH * 0.9 : 0.7),
+      roadDrainMaterial
+    );
+    drain.position.set(
+      isHorizontal ? offset : side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2),
+      0.082,
+      isHorizontal ? side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2) : offset
+    );
+    road.add(drain);
   }
 
   const lampSpacing = 45;
@@ -248,7 +385,7 @@ function addRoad(position, size) {
   for (let offset = -roadLength / 2 + 38;offset < roadLength / 2 - 20;offset += lampSpacing) {
     if (Math.abs( offset -Math.round(offset / ROAD_LAYOUT.spacing) * ROAD_LAYOUT.spacing) < 16) continue;
     const side = lampIndex++ % 2 === 0 ? -1 : 1;
-    const shoulderOffset =(isHorizontal ? size.z : size.x) / 2 + 1.25;
+    const shoulderOffset =(isHorizontal ? size.z : size.x) / 2 + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH + 0.4;
     addStreetLamp(road,new THREE.Vector3(isHorizontal ? offset : side * shoulderOffset,0,isHorizontal ? side * shoulderOffset : offset),side,isHorizontal);
   }
 
@@ -276,13 +413,37 @@ function generateRoads(count, spacing, roadLength) {
 
 generateRoads(ROAD_LAYOUT.count, ROAD_LAYOUT.spacing, ROAD_LAYOUT.length);
 
+function addStopSign(x, z, facing) {
+  const sign = new THREE.Group();
+  sign.position.set(x, 0, z);
+  sign.rotation.y = facing;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.5, 8), signPostMaterial);
+  post.position.y = 1.25;
+  sign.add(post);
+  const octagon = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.035, 8), stopSignMaterial);
+  octagon.rotation.x = Math.PI / 2;
+  octagon.rotation.z = Math.PI / 8;
+  octagon.position.set(0, 2.35, 0.02);
+  sign.add(octagon);
+  const trim = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.4, 8), stopSignTrimMaterial);
+  trim.rotation.z = Math.PI / 8;
+  trim.position.set(0, 2.35, 0.04);
+  sign.add(trim);
+  sign.traverse((obj) => { obj.castShadow = false; obj.receiveShadow = false; });
+  scene.add(sign);
+  return sign;
+}
+
 function addIntersectionCrosswalks() {
   const roadWidth = ROAD_LAYOUT.halfWidth * 2;
-  const intersectionSize = roadWidth + ROAD_SIDEWALK_WIDTH * 2;
+  const shoulderWidth = (ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH) * 2;
+  const intersectionSize = roadWidth + shoulderWidth;
   const crossingLength = roadWidth + 0.9;
   const stripeWidth = 0.42;
   const stripeGap = 0.55;
   const approachOffset = intersectionSize / 2 + ZEBRA_CROSSING_WIDTH / 2;
+  const stopLineOffset = approachOffset - ZEBRA_CROSSING_WIDTH / 2 - 0.55;
+  const signOffset = intersectionSize / 2 + 0.5;
 
   for (let xIndex = -ROAD_LAYOUT.count; xIndex <= ROAD_LAYOUT.count; xIndex++) {
     for (let zIndex = -ROAD_LAYOUT.count; zIndex <= ROAD_LAYOUT.count; zIndex++) {
@@ -297,10 +458,10 @@ function addIntersectionCrosswalks() {
       scene.add(patch);
 
       for (const direction of [
-        { x: 0, z: -approachOffset, horizontal: true },
-        { x: 0, z: approachOffset, horizontal: true },
-        { x: -approachOffset, z: 0, horizontal: false },
-        { x: approachOffset, z: 0, horizontal: false }
+        { x: 0, z: -approachOffset, horizontal: true, sx: 0, sz: -stopLineOffset },
+        { x: 0, z: approachOffset, horizontal: true, sx: 0, sz: stopLineOffset },
+        { x: -approachOffset, z: 0, horizontal: false, sx: -stopLineOffset, sz: 0 },
+        { x: approachOffset, z: 0, horizontal: false, sx: stopLineOffset, sz: 0 }
       ]) {
         for (let offset = -crossingLength / 2; offset <= crossingLength / 2; offset += stripeWidth + stripeGap) {
           const stripe = new THREE.Mesh(
@@ -319,6 +480,25 @@ function addIntersectionCrosswalks() {
           stripe.receiveShadow = false;
           scene.add(stripe);
         }
+
+        const stopLine = new THREE.Mesh(
+          new THREE.BoxGeometry(
+            direction.horizontal ? 0.35 : crossingLength,
+            0.03,
+            direction.horizontal ? crossingLength : 0.35
+          ),
+          stopLineMaterial
+        );
+        stopLine.position.set(x + direction.sx, 0.16, z + direction.sz);
+        scene.add(stopLine);
+      }
+
+      for (const corner of [[1, 1], [-1, -1]]) {
+        addStopSign(
+          x + corner[0] * signOffset,
+          z + corner[1] * signOffset,
+          Math.atan2(-corner[0], -corner[1])
+        );
       }
     }
   }
@@ -354,6 +534,7 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
   building.userData.dimensions={width,depth,height,materialIndex};
 
   const wallMaterial=buildingMaterials[materialIndex%buildingMaterials.length];
+  const twoStory=height>7;
 
   if(drivewayLength>0){
     const driveway=new THREE.Mesh(
@@ -365,6 +546,32 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
     driveway.castShadow=false;
     building.add(driveway);
     lodFarDetails.push(driveway);
+
+    for(let i=0;i<3;i++){
+      const seam=new THREE.Mesh(
+        new THREE.BoxGeometry(2.82,0.01,0.03),
+        houseGarageMaterial
+      );
+      seam.position.set(0,0.05,depth/2+drivewayLength*((i+1)/4));
+      building.add(seam);
+      lodFarDetails.push(seam);
+    }
+
+    const mailboxPost=new THREE.Mesh(
+      new THREE.CylinderGeometry(0.035,0.045,0.95,8),
+      mailboxPostMaterial
+    );
+    mailboxPost.position.set(-1.7,0.475,depth/2+drivewayLength-0.3);
+    building.add(mailboxPost);
+    lodFarDetails.push(mailboxPost);
+
+    const mailbox=new THREE.Mesh(
+      new RoundedBoxGeometry(0.16,0.18,0.36,2,0.05),
+      mailboxMaterial
+    );
+    mailbox.position.set(-1.7,0.98,depth/2+drivewayLength-0.3);
+    building.add(mailbox);
+    lodFarDetails.push(mailbox);
   }
 
   const body=new THREE.Mesh(
@@ -376,9 +583,18 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
   body.receiveShadow=false;
   building.add(body);
 
+  const beltCourse=new THREE.Mesh(
+    new THREE.BoxGeometry(width+0.05,0.1,depth+0.05),
+    houseTrimMaterial
+  );
+  beltCourse.position.y=height*0.52;
+  beltCourse.visible=twoStory;
+  building.add(beltCourse);
+  lodFarDetails.push(beltCourse);
+
   const foundation=new THREE.Mesh(
     new THREE.BoxGeometry(width+0.18,0.35,depth+0.18),
-    houseTrimMaterial
+    foundationMaterial
   );
   foundation.position.y=0.18;
   foundation.castShadow=false;
@@ -395,6 +611,18 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
   lowerTrim.receiveShadow=false;
   building.add(lowerTrim);
   lodFarDetails.push(lowerTrim);
+
+  const ventCount=Math.max(2,Math.round(width/5));
+  for(let i=0;i<ventCount;i++){
+    const vx=((i+0.5)/ventCount-0.5)*width*0.85;
+    const vent=new THREE.Mesh(
+      new THREE.BoxGeometry(0.35,0.14,0.02),
+      ventMaterial
+    );
+    vent.position.set(vx,0.28,depth/2+0.1);
+    building.add(vent);
+    lodFarDetails.push(vent);
+  }
 
   const roofHeight=THREE.MathUtils.clamp(height*0.22,1.5,2.4);
   const roofAngle=Math.atan2(roofHeight,width*0.5);
@@ -432,6 +660,21 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
   roofRight.castShadow=false;
   roofRight.receiveShadow=false;
   building.add(roofRight);
+
+  for(const side of [-1,1]){
+    const eaveDrop=width*0.295*Math.tan(roofAngle);
+    const gutter=new THREE.Mesh(
+      new THREE.BoxGeometry(0.09,0.09,depth+0.78),
+      gutterMaterial
+    );
+    gutter.position.set(
+      side*width*0.497,
+      height-eaveDrop+0.02,
+      0
+    );
+    building.add(gutter);
+    lodFarDetails.push(gutter);
+  }
 
   const roofFront=new THREE.Mesh(
     new THREE.BoxGeometry(width*0.95,0.12,0.18),
@@ -472,6 +715,18 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
   building.add(roofCap);
   lodFarDetails.push(roofCap);
 
+  for(const zSide of [-1,1]){
+    const gableVent=new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28,0.28,0.06,6),
+      ventMaterial
+    );
+    gableVent.rotation.x=Math.PI/2;
+    gableVent.rotation.z=Math.PI/6;
+    gableVent.position.set(0,height+roofHeight*0.55,zSide*(depth/2+0.34));
+    building.add(gableVent);
+    lodDetails.push(gableVent);
+  }
+
   const windowWidth=Math.min(1.35,width*0.19);
   const windowHeight=Math.min(1.25,height*0.2);
 
@@ -509,6 +764,17 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
     const bottom=top.clone();
     bottom.position.y=-windowHeight/2-0.05;
     windowGroup.add(bottom);
+
+    const sill=new THREE.Mesh(
+      new THREE.BoxGeometry(
+        windowWidth+0.3,
+        0.06,
+        0.16
+      ),
+      houseTrimMaterial
+    );
+    sill.position.set(0,-windowHeight/2-0.13,0.03);
+    windowGroup.add(sill);
 
     const left=new THREE.Mesh(
       new THREE.BoxGeometry(
@@ -551,6 +817,19 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
     horizontal.receiveShadow=false;
     windowGroup.add(horizontal);
 
+    for(const side of [-1,1]){
+      const shutter=new THREE.Mesh(
+        new THREE.BoxGeometry(
+          windowWidth*0.42,
+          windowHeight+0.16,
+          0.05
+        ),
+        shutterMaterial
+      );
+      shutter.position.set(side*(windowWidth/2+0.05+windowWidth*0.24),0,-0.01);
+      windowGroup.add(shutter);
+    }
+
     windowGroup.position.set(x,y,z);
     windowGroup.rotation.y=rotationY;
     building.add(windowGroup);
@@ -558,31 +837,36 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
   }
 
   const frontWindowCount=width>12?3:2;
+  const floorY=twoStory?[height*0.32,height*0.74]:[height*0.58];
 
-  for(let i=0;i<frontWindowCount;i++){
-    const x=((i+1)/(frontWindowCount+1)-0.5)*width*0.72;
-    addWindow(
-      x,
-      height*0.58,
-      depth/2+0.055,
-      0
-    );
+  for(const fy of floorY){
+    for(let i=0;i<frontWindowCount;i++){
+      const x=((i+1)/(frontWindowCount+1)-0.5)*width*0.72;
+      addWindow(
+        x,
+        fy,
+        depth/2+0.055,
+        0
+      );
+    }
   }
 
   if(width>11){
-    addWindow(
-      -width*0.25,
-      height*0.58,
-      -depth/2-0.055,
-      Math.PI
-    );
+    for(const fy of floorY){
+      addWindow(
+        -width*0.25,
+        fy,
+        -depth/2-0.055,
+        Math.PI
+      );
 
-    addWindow(
-      width*0.25,
-      height*0.58,
-      -depth/2-0.055,
-      Math.PI
-    );
+      addWindow(
+        width*0.25,
+        fy,
+        -depth/2-0.055,
+        Math.PI
+      );
+    }
   }
 
   if(depth>7){
@@ -591,24 +875,26 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
       Math.floor(depth/5)
     );
 
-    for(let i=0;i<sideWindowCount;i++){
-      const z=
-        ((i+1)/(sideWindowCount+1)-0.5)*
-        depth*0.72;
+    for(const fy of floorY){
+      for(let i=0;i<sideWindowCount;i++){
+        const z=
+          ((i+1)/(sideWindowCount+1)-0.5)*
+          depth*0.72;
 
-      addWindow(
-        -width/2-0.055,
-        height*0.58,
-        z,
-        Math.PI/2
-      );
+        addWindow(
+          -width/2-0.055,
+          fy,
+          z,
+          Math.PI/2
+        );
 
-      addWindow(
-        width/2+0.055,
-        height*0.58,
-        z,
-        -Math.PI/2
-      );
+        addWindow(
+          width/2+0.055,
+          fy,
+          z,
+          -Math.PI/2
+        );
+      }
     }
   }
 
@@ -633,6 +919,14 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
   door.receiveShadow=false;
   building.add(door);
   lodDetails.push(door);
+
+  const doorGlass=new THREE.Mesh(
+    new THREE.BoxGeometry(doorWidth*0.3,doorHeight*0.35,0.03),
+    houseGlassMaterial
+  );
+  doorGlass.position.set(0,doorHeight*0.72+0.35,depth/2+0.135);
+  building.add(doorGlass);
+  lodDetails.push(doorGlass);
 
   const doorFrameTop=new THREE.Mesh(
     new THREE.BoxGeometry(
@@ -728,6 +1022,24 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
   porchRoof.receiveShadow=false;
   building.add(porchRoof);
   lodFarDetails.push(porchRoof);
+
+  const porchRailHeight=0.85;
+  for(const x of [-porchWidth/2+0.35,-porchWidth/6,porchWidth/6,porchWidth/2-0.35]){
+    const baluster=new THREE.Mesh(
+      new THREE.BoxGeometry(0.06,porchRailHeight,0.06),
+      houseTrimMaterial
+    );
+    baluster.position.set(x,porchRailHeight/2+0.19,depth/2+1.6);
+    building.add(baluster);
+    lodFarDetails.push(baluster);
+  }
+  const porchRail=new THREE.Mesh(
+    new THREE.BoxGeometry(porchWidth-0.5,0.06,0.06),
+    houseTrimMaterial
+  );
+  porchRail.position.set(0,porchRailHeight+0.19,depth/2+1.6);
+  building.add(porchRail);
+  lodFarDetails.push(porchRail);
 
   for(const x of [
     -porchWidth/2+0.25,
@@ -834,6 +1146,14 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
     garageFrameTop.receiveShadow=false;
     building.add(garageFrameTop);
     lodFarDetails.push(garageFrameTop);
+
+    const garageLight=new THREE.Mesh(
+      new THREE.BoxGeometry(0.12,0.16,0.08),
+      lampGlowMaterial
+    );
+    garageLight.position.set(width*0.27-garageWidth/2-0.15,garageHeight*0.75+0.12,depth/2+0.1);
+    building.add(garageLight);
+    lodFarDetails.push(garageLight);
   }
 
   if(height>6){
@@ -999,15 +1319,15 @@ function randomHousePlacement(width, depth) {
 }
 
 function addRandomHouse() {
-  const width = THREE.MathUtils.randFloat(13, 22);
-  const depth = THREE.MathUtils.randFloat(12, 20);
+  const width = THREE.MathUtils.randFloat(20, 32);
+  const depth = THREE.MathUtils.randFloat(18, 28);
   const placement = randomHousePlacement(width, depth);
   if (!placement) return false;
   addBuilding(
     placement.position,
     width,
     depth,
-    THREE.MathUtils.randFloat(7, 13),
+    THREE.MathUtils.randFloat(12, 18),
     THREE.MathUtils.randInt(0, buildingMaterials.length - 1),
     placement.rotation,
     placement.drivewayLength
@@ -1296,6 +1616,7 @@ function updateStreetLamps(dt){
 
 function updateStructures(dt) {
   for (const structure of structures) {
+    if (structure.type === 'road') continue;
     if (structure.destroyed) continue;
     if (structure.destroying) {
       structure.collapseTimer -= dt;
@@ -1774,8 +2095,8 @@ function addVehiclePart(
     );
   }
 
-  part.castShadow = true;
-  part.receiveShadow = true;
+  part.castShadow = false;
+  part.receiveShadow = false;
   group.add(part);
   return part;
 }
@@ -1856,7 +2177,7 @@ function addWindowPanel(group,width,height,depth,position,rotationY = 0) {
 function addLEDBar(group, width, position) {
   const bar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.12, 0.16),lightMat);
   bar.position.copy(position);
-  bar.castShadow = true;
+  bar.castShadow = false;
   group.add(bar);
   return bar;
 }
@@ -1909,8 +2230,8 @@ function sedanBatcher(target) {
                 list.forEach(g => g.dispose());
                 if (!merged) continue;
                 const mesh = new THREE.Mesh(merged, material);
-                mesh.castShadow = true;
-                mesh.receiveShadow = true;
+                mesh.castShadow = false;
+                mesh.receiveShadow = false;
                 target.add(mesh);
             }
             buckets.clear();
@@ -1925,7 +2246,7 @@ function sedanStrut(batcher, a, b, radius, mat) {
     batcher.add(new THREE.CylinderGeometry(radius, radius, len, 6), mat, new THREE.Matrix4().compose(mid, quat, _sedanS));
 }
 function buildTwistexStyleCar(group) {
-    group.scale.set(0.9, 0.9, 0.9);
+      group.scale.set(0.9, 0.9, 0.9);
     const WHEEL_R = 0.40;
     const WHEEL_W = 0.30;
     const WHEEL_Y = ROAD_SURFACE_Y + WHEEL_R;     // 0.48, same rest height the suspension uses
@@ -2189,7 +2510,7 @@ function chaserStripedBar(parent, w, h, d, x, y, z, stripeFaces, repeat, vertica
 }
 
 function buildHeavyDutyChaser(group) {
-    group.scale.set(0.9, 0.9, 0.9);
+      group.scale.set(0.9, 0.9, 0.9);
     const TIRE_R = 0.72;
     const WHEEL_Y = ROAD_SURFACE_Y + TIRE_R;   // matches updateRoadTireSuspension()
     const FRONT_AXLE_Z = -2.4;
@@ -3000,7 +3321,7 @@ applyVehicleTier(0);
 // ---------- Tornado ----------
 const TORNADO_DANGER_RADIUS = 40;
 const TORNADO_PROBE_RADIUS = 28;
-const DANGER_RADIUS_BY_TIER = [1.4, 1.2, 1,0.8];
+const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.9, 0.85];
 const TORNADO_CHECK_INTERVAL = 90;
 const TORNADO_DIRECTION_INTERVAL = 20;
 const TORNADO_DIRECTION_CHANCE = 0.5;
@@ -3010,36 +3331,36 @@ const TORNADO_DAMAGE_INTERVAL = 2;
 const TORNADO_FADE_DURATION = 12;
 const TORNADO_BOUNDARY = groundSize / 2;
 const TORNADO_OUTER_ZONE_WIDTH = 10;
-const VORTEX_TANGENTIAL_SCALE = 3.4;  // how hard the swirl sweeps you sideways
-const VORTEX_RADIAL_SUCTION_SCALE = 2.4; // inward pull toward the funnel
-const VORTEX_OUTER_SUCTION_SCALE = 1.6; // long-range pull across the outer wind field
-const VORTEX_SUCTION_BY_CLASS = { EF3: 1.5, EF4: 2.25, EF5: 3.25 };
+const VORTEX_TANGENTIAL_SCALE = 2.8;
+const VORTEX_RADIAL_SUCTION_SCALE = 2.0;
+const VORTEX_OUTER_SUCTION_SCALE = 1.2;
+const VORTEX_SUCTION_BY_CLASS = { EF3: 1.5, EF4: 2, EF5: 3 };
 const VORTEX_DRAG_SCALE = 1.5;         // how much forward speed bleeds off in the wind field
 const VORTEX_EJECTION_SCALE = 1.5;     // extra radial kick for violent (EF4/EF5) cores
 const VORTEX_LIFT_SCALE = 40;          // upward draft strength at the vortex core
 const VORTEX_LIFT_BY_CLASS_AND_TIER = {
-  EF3: [20, 5, null,null],
-  EF4: [40, 20, null,null],
-  EF5: [100, 40, null,null],
+  EF3: [18, 3, 0, 0],
+  EF4: [45, 12, 2, 0],
+  EF5: [90, 35, 8, 1],
 };
 const VEHICLE_GRAVITY = 18.8;
-const CORE_LAUNCH_UPWARD_SPEED = 18;
-const CORE_LAUNCH_SPEED_BY_CLASS = {EF3:6, EF4: 24, EF5: 32 };
+const CORE_LAUNCH_UPWARD_SPEED = 14;
+const CORE_LAUNCH_SPEED_BY_CLASS = {EF3:5, EF4: 18, EF5: 28 };
 const CORE_LAUNCH_DELAY = 1.25;
 const PROBE_ZONE_DRAG_SCALE = 5.5;     // extra speed loss inside the green probe line
 const RED_ZONE_PULL_SPEED_BY_CLASS = {
-  EF3: [40, 15, 0,0],
-  EF4: [80, 30, 0,0],
-  EF5: [160, 80, 5,0],
+  EF3: [35, 12, 2, 0],
+  EF4: [70, 28, 6, 1],
+  EF5: [140, 65, 15, 3],
 };
 const RED_ZONE_DECELERATION_BY_TIER=[5,5,4,3];
 const RED_ZONE_PULL_RESPONSE = 3;
 const RED_ZONE_TANGENTIAL_SPEED_BY_CLASS = {
-  EF1: [0, 0, 0,0],
-  EF2: [5, 0, 0,0],
-  EF3: [30, 10, 0,0],
-  EF4: [60, 30, 0,0],
-  EF5: [100, 60, 5,0],
+  EF1: [0, 0, 0, 0],
+  EF2: [4, 0, 0, 0],
+  EF3: [25, 8, 1, 0],
+  EF4: [55, 22, 4, 0],
+  EF5: [100, 50, 10, 2],
 };
 const RED_ZONE_TANGENTIAL_RESPONSE = 3;
 
@@ -3063,11 +3384,11 @@ const TORNADO_CLASSES = [
   { name: 'EF2', chance: 30, size: 1.0, reward: 400, repel: 2, repelByTier: [8, 4, 0, 0], damageByTier: [7, 5, 0, 0], nearbyDamageByTier: [2, 2, 0, 0], coreDecelerationByTier: [2, 2, 0, 0] },
   { name: 'EF3', chance: 25, size: 1.75, reward: 800, repel: 10, repelByTier: [25, 15, 3, 0], damageByTier: [15, 10, 1, 0], nearbyDamageByTier: [5, 3, 0, 0], coreDecelerationByTier: [6, 4, 2, 0], coreRepel: 150 },
   { name: 'EF4', chance: 15, size: 3, reward: 2000, repel: 50, repelByTier: [75, 45, 7, 0], damageByTier: [25, 20, 7, 0], nearbyDamageByTier: [10, 6, 2, 0], coreDecelerationByTier: [10, 7, 3, 0], coreRepel: 250 },
-  { name: 'EF5', chance: 10, size: 5, reward: 4000, repel: 100, repelByTier: [100, 65, 15, 0], damageByTier: [40, 30, 12, 1], nearbyDamageByTier: [20, 12, 5, 0], coreDecelerationByTier: [15, 10, 5, 2], coreRepel: 500 },
+  { name: 'EF5', chance: 10, size: 5, reward: 4000, repel: 100, repelByTier: [100, 65, 15, 0], damageByTier: [40, 30, 12, 3], nearbyDamageByTier: [20, 12, 5, 0], coreDecelerationByTier: [15, 10, 5, 2], coreRepel: 500 },
 ];
 const TIV_UNDEPLOYED_REPEL = { EF1: 0, EF2: 0, EF3: 0, EF4: 3, EF5: 7 };
-const TIV_UNDEPLOYED_DANGER_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 2, EF5: 5 };
-const TIV_UNDEPLOYED_NEARBY_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 1, EF5: 2 };
+const TIV_UNDEPLOYED_DANGER_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 2, EF5: 6 };
+const TIV_UNDEPLOYED_NEARBY_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 1, EF5: 3 };
 
 function chooseTornadoClass() {
   const roll = Math.random() * 100;
@@ -3077,6 +3398,26 @@ function chooseTornadoClass() {
     if (roll < chanceTotal) return tornadoClass;
   }
   return TORNADO_CLASSES[0];
+}
+
+// Fully releases GPU resources (geometries, materials, textures) for an
+// object and everything under it. scene.remove() alone only unlinks the
+// object from the scene graph — the WebGL buffers/programs stay allocated
+// until dispose() is called, which is why spawning/despawning many
+// tornadoes over a play session made things progressively laggier.
+function disposeObject3D(root) {
+  root.traverse((object) => {
+    if (object.geometry) {
+      object.geometry.dispose();
+    }
+    if (object.material) {
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      materials.forEach((material) => {
+        if (material.map) material.map.dispose();
+        material.dispose();
+      });
+    }
+  });
 }
 
 function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=null){
@@ -3236,20 +3577,20 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     ? Math.max(12,Math.round(16*tornadoClass.size))
     : Math.max(10,Math.round(12*tornadoClass.size));
 
-  for(let i=0;i<debrisCount;i++){
-    const debrisMaterial=new THREE.MeshStandardMaterial({
-      color:Math.random()<0.5?0x4a4f55:0x68635b,
-      roughness:1,
-      metalness:0
-    });
+  // Two shared materials per tornado instead of one brand-new material per
+  // chunk (was up to 32 unique materials per tornado for no visual gain —
+  // they only ever used one of two colors).
+  const debrisMaterialA=new THREE.MeshStandardMaterial({color:0x4a4f55,roughness:1,metalness:0});
+  const debrisMaterialB=new THREE.MeshStandardMaterial({color:0x68635b,roughness:1,metalness:0});
 
+  for(let i=0;i<debrisCount;i++){
     const piece=new THREE.Mesh(
       new THREE.BoxGeometry(
         0.35+Math.random()*0.7*tornadoClass.size,
         0.2+Math.random()*0.35*tornadoClass.size,
         0.35+Math.random()*0.7*tornadoClass.size
       ),
-      debrisMaterial
+      Math.random()<0.5?debrisMaterialA:debrisMaterialB
     );
 
     const angle=(i/debrisCount)*Math.PI*2+Math.random()*0.3;
@@ -3424,12 +3765,12 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     dangerRing,
     probeZone,
     age:0,
-    lifetime:THREE.MathUtils.randFloat(90,270),
+    lifetime:THREE.MathUtils.randFloat(120,270),
     directionTimer:0,
     speedTimer:0,
     damageTimer:0,
     coreHoldTime:0,
-    speed:THREE.MathUtils.randFloat(3,5),
+    speed:THREE.MathUtils.randFloat(1,2),
     dangerRadius:TORNADO_DANGER_RADIUS*tornadoClass.size,
     probeRadius:TORNADO_PROBE_RADIUS*tornadoClass.size,
     outerRadius:
@@ -3692,7 +4033,7 @@ function createTornadoProbe(position,inCore){
   darkMat
 );
 base.position.y=0.1;
-base.castShadow=true;
+base.castShadow=false;
 probe.add(base);
 
 const frameMat=new THREE.MeshStandardMaterial({
@@ -3718,7 +4059,7 @@ const mainBody=new THREE.Mesh(
   tankMat
 );
 mainBody.position.y=0.65;
-mainBody.castShadow=true;
+mainBody.castShadow=false;
 probe.add(mainBody);
 
 const tankTop=new THREE.Mesh(
@@ -3742,7 +4083,7 @@ for(const x of [-0.58,0.58]){
       frameMat
     );
     leg.position.set(x,0.62,z);
-    leg.castShadow=true;
+    leg.castShadow=false;
     probe.add(leg);
 
     const foot=new THREE.Mesh(
@@ -3902,7 +4243,7 @@ probe.userData.antennaTip=antennaTip;
   darkMat
 );
 base.position.y=0.1;
-base.castShadow=true;
+base.castShadow=false;
 probe.add(base);
 
 const redFrameMat=new THREE.MeshStandardMaterial({
@@ -3940,7 +4281,7 @@ const body=new THREE.Mesh(
   redBodyMat
 );
 body.position.y=0.62;
-body.castShadow=true;
+body.castShadow=false;
 probe.add(body);
 
 const bodyTop=new THREE.Mesh(
@@ -3976,7 +4317,7 @@ for(const x of [-0.62,0.62]){
       redFrameMat
     );
     leg.position.set(x,0.62,z);
-    leg.castShadow=true;
+    leg.castShadow=false;
     frame.add(leg);
 
     const foot=new THREE.Mesh(
@@ -5124,6 +5465,7 @@ function updateTornado(dt) {
     tornado.age += dt;
     if (tornado.parent) {
       if (!tornadoes.includes(tornado.parent)) {
+        disposeObject3D(tornado.group);
         scene.remove(tornado.group);
         tornadoes.splice(i, 1);
         continue;
@@ -5153,6 +5495,7 @@ function updateTornado(dt) {
         Math.abs(tornado.group.position.z) > TORNADO_BOUNDARY
       )
     ) {
+      disposeObject3D(tornado.group);
       scene.remove(tornado.group);
       tornadoes.splice(i, 1);
       continue;
@@ -5186,6 +5529,25 @@ function updateTornado(dt) {
     tornado.debris.rotation.y += dt * 2.2;
     tornado.cloudCluster.rotation.y +=dt * (0.35 + tornado.class.size * 0.2);
     tornado.debris.position.y =Math.sin(tornado.age * 3) * 0.4;
+
+    // Real tornadoes rope, lean and pulse instead of spinning as a rigid,
+    // perfectly vertical cylinder. Layered low-frequency sines (cheap, no
+    // per-vertex work) fake that wobble/breathing without any extra draw
+    // calls or geometry updates.
+    const wobbleX =
+      Math.sin(tornado.age * 0.9) * 1.6 +
+      Math.sin(tornado.age * 2.3 + tornado.orbitAngle) * 0.6;
+    const wobbleZ =
+      Math.cos(tornado.age * 0.75) * 1.6 +
+      Math.cos(tornado.age * 2.1 + tornado.orbitAngle) * 0.6;
+    tornado.funnel.position.x = wobbleX;
+    tornado.funnel.position.z = wobbleZ;
+    tornado.innerFunnel.position.x = wobbleX * 0.7;
+    tornado.innerFunnel.position.z = wobbleZ * 0.7;
+
+    const breathe = 1 + Math.sin(tornado.age * 1.4) * 0.05 + Math.sin(tornado.age * 3.7) * 0.025;
+    tornado.funnel.scale.set(breathe, 1, breathe);
+    tornado.innerFunnel.scale.set(1 / breathe, 1, 1 / breathe);
     const dustPositions = tornado.dustParticles.geometry.attributes.position.array;
     const dustData = tornado.dustParticles.userData;
     for (let dustIndex = 0; dustIndex < dustData.angles.length; dustIndex++) {
@@ -5198,6 +5560,7 @@ function updateTornado(dt) {
     tornado.dustParticles.geometry.attributes.position.needsUpdate = true;
 
     if (!tornado.parent && fadeProgress >= 1) {
+      disposeObject3D(tornado.group);
       scene.remove(tornado.group);
       tornadoes.splice(i, 1);
     }
