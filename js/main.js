@@ -137,7 +137,7 @@ scene.add(grid);
 // ---------- Roads and buildings ----------
 const structures = [];
 const largeDebris = [];
-const HOUSE_CAP = 50;
+const HOUSE_CAP = 40;
 const HOUSE_RESPAWN_INTERVAL = 60;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.85 };
 const ROAD_SIDEWALK_WIDTH = 1.7;
@@ -1015,7 +1015,7 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
   );
   porchRoof.position.set(
     0,
-    2.05,
+    3,
     depth/2+0.85
   );
   porchRoof.castShadow=false;
@@ -1084,10 +1084,7 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
 
   if(width>11){
     const garageWidth=width*0.32;
-    const garageHeight=Math.min(
-      2.3,
-      height*0.4
-    );
+    const garageHeight=3
 
     const garage=new THREE.Mesh(
       new THREE.BoxGeometry(
@@ -1658,40 +1655,115 @@ function updateStructures(dt) {
 }
 
 // ---------- Weather ----------
-const cloudLayer = new THREE.Group();
-const cloudMaterial = new THREE.MeshStandardMaterial({
-  color: 0x3f4d61,
-  roughness: 1,
-  transparent: true,
-  opacity: 0.72,
+const cloudLayer=new THREE.Group();
+
+const cloudTopMaterial=new THREE.MeshStandardMaterial({
+  color:0x68778a,
+  roughness:1,
+  transparent:true,
+  opacity:0.48,
+  depthWrite:false
 });
-const cloudPuffGeometry = new THREE.SphereGeometry(5, 12, 8);
-for (let i = 0; i < 45; i++) {
-  const cloud = new THREE.Group();
-  const puffCount = THREE.MathUtils.randInt(4, 8);
-  for (let j = 0; j < puffCount; j++) {
-    const puff = new THREE.Mesh(cloudPuffGeometry, cloudMaterial);
+
+const cloudMidMaterial=new THREE.MeshStandardMaterial({
+  color:0x465466,
+  roughness:1,
+  transparent:true,
+  opacity:0.58,
+  depthWrite:false
+});
+
+const cloudBottomMaterial=new THREE.MeshStandardMaterial({
+  color:0x273241,
+  roughness:1,
+  transparent:true,
+  opacity:0.72,
+  depthWrite:false
+});
+
+const cloudPuffGeometry=new THREE.SphereGeometry(5,14,10);
+
+for(let i=0;i<32;i++){
+  const cloud=new THREE.Group();
+  const width=THREE.MathUtils.randFloat(28,55);
+  const depth=THREE.MathUtils.randFloat(18,38);
+  const puffCount=THREE.MathUtils.randInt(10,20);
+
+  for(let j=0;j<puffCount;j++){
+    const t=j/(puffCount-1);
+    const puff=new THREE.Mesh(
+      cloudPuffGeometry,
+      j<puffCount*0.28?cloudBottomMaterial:
+      j<puffCount*0.65?cloudMidMaterial:cloudTopMaterial
+    );
+
+    const angle=Math.random()*Math.PI*2;
+    const radius=Math.sqrt(Math.random());
+    const x=Math.cos(angle)*radius*width*0.5;
+    const z=Math.sin(angle)*radius*depth*0.5;
+
     puff.position.set(
-      (j - puffCount / 2) * 4 + THREE.MathUtils.randFloatSpread(3),
-      THREE.MathUtils.randFloatSpread(3),
-      THREE.MathUtils.randFloatSpread(5)
+      x+THREE.MathUtils.randFloatSpread(5),
+      THREE.MathUtils.randFloat(-2.5,7),
+      z+THREE.MathUtils.randFloatSpread(4)
     );
+
+    const edge=Math.min(
+      Math.abs(x)/(width*0.5),
+      Math.abs(z)/(depth*0.5)
+    );
+
+    const s=THREE.MathUtils.randFloat(1.5,3.8)*(1-edge*0.25);
+
     puff.scale.set(
-      THREE.MathUtils.randFloat(1.2, 2.4),
-      THREE.MathUtils.randFloat(0.55, 1.05),
-      THREE.MathUtils.randFloat(0.8, 1.5)
+      s*THREE.MathUtils.randFloat(1.2,1.8),
+      s*THREE.MathUtils.randFloat(0.55,1.15),
+      s*THREE.MathUtils.randFloat(1.0,1.6)
     );
+
+    puff.rotation.set(
+      THREE.MathUtils.randFloat(-0.15,0.15),
+      Math.random()*Math.PI,
+      THREE.MathUtils.randFloat(-0.15,0.15)
+    );
+
     cloud.add(puff);
   }
+
+  const wisps=THREE.MathUtils.randInt(3,7);
+
+  for(let j=0;j<wisps;j++){
+    const wisp=new THREE.Mesh(cloudPuffGeometry,cloudTopMaterial);
+
+    wisp.position.set(
+      THREE.MathUtils.randFloatSpread(width*0.8),
+      THREE.MathUtils.randFloat(4,10),
+      THREE.MathUtils.randFloatSpread(depth*0.7)
+    );
+
+    wisp.scale.set(
+      THREE.MathUtils.randFloat(2,5),
+      THREE.MathUtils.randFloat(0.25,0.6),
+      THREE.MathUtils.randFloat(1,2.5)
+    );
+
+    wisp.rotation.y=Math.random()*Math.PI;
+    cloud.add(wisp);
+  }
+  const cloudSpread=groundSize*0.48;
   cloud.position.set(
-    THREE.MathUtils.randFloatSpread(260),
-    THREE.MathUtils.randFloat(68, 88),
-    THREE.MathUtils.randFloatSpread(260)
+    THREE.MathUtils.randFloat(-cloudSpread,cloudSpread),
+    THREE.MathUtils.randFloat(75,105),
+    THREE.MathUtils.randFloat(-cloudSpread,cloudSpread)
   );
-  cloud.rotation.y = Math.random() * Math.PI;
-  cloud.scale.setScalar(THREE.MathUtils.randFloat(0.8, 1.7));
+
+  cloud.rotation.y=Math.random()*Math.PI;
+  cloud.scale.setScalar(THREE.MathUtils.randFloat(0.8,1.5));
+  cloud.userData.speed=THREE.MathUtils.randFloat(0.8,1.8);
+
   cloudLayer.add(cloud);
 }
+
 scene.add(cloudLayer);
 
 const lightningLight = new THREE.PointLight(0xdceeff, 0, 90, 2);
@@ -3325,11 +3397,12 @@ const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.9, 0.85];
 const TORNADO_CHECK_INTERVAL = 90;
 const TORNADO_DIRECTION_INTERVAL = 20;
 const TORNADO_DIRECTION_CHANCE = 0.5;
-const MAX_DIRECTION_CHANGE = THREE.MathUtils.degToRad(45);
+const MAX_DIRECTION_CHANGE = THREE.MathUtils.degToRad(30);
 const TORNADO_SPEED_INTERVAL = 30;
 const TORNADO_DAMAGE_INTERVAL = 2;
 const TORNADO_FADE_DURATION = 12;
 const TORNADO_BOUNDARY = groundSize / 2;
+const TORNADO_PERIMETER_MARGIN = 45;
 const TORNADO_OUTER_ZONE_WIDTH = 10;
 const VORTEX_TANGENTIAL_SCALE = 2.8;
 const VORTEX_RADIAL_SUCTION_SCALE = 2.0;
@@ -3399,12 +3472,6 @@ function chooseTornadoClass() {
   }
   return TORNADO_CLASSES[0];
 }
-
-// Fully releases GPU resources (geometries, materials, textures) for an
-// object and everything under it. scene.remove() alone only unlinks the
-// object from the scene graph — the WebGL buffers/programs stay allocated
-// until dispose() is called, which is why spawning/despawning many
-// tornadoes over a play session made things progressively laggier.
 function disposeObject3D(root) {
   root.traverse((object) => {
     if (object.geometry) {
@@ -3419,7 +3486,109 @@ function disposeObject3D(root) {
     }
   });
 }
+function getTornadoSpawnAndDirection() {
+  const perimeter = TORNADO_BOUNDARY - TORNADO_PERIMETER_MARGIN;
 
+  const sides = ['north', 'south', 'east', 'west'];
+
+  // Pick a random spawn side.
+  const spawnSide =
+    sides[Math.floor(Math.random() * sides.length)];
+
+  // Pick a different target side.
+  const targetSides = sides.filter(
+    side => side !== spawnSide
+  );
+
+  const targetSide =
+    targetSides[Math.floor(Math.random() * targetSides.length)];
+
+  // Random position along each side.
+  const spawnAlong =
+    THREE.MathUtils.randFloat(-perimeter, perimeter);
+
+  const targetAlong =
+    THREE.MathUtils.randFloat(-perimeter, perimeter);
+
+  let spawn;
+  let target;
+
+  // Spawn position.
+  switch (spawnSide) {
+    case 'north':
+      spawn = new THREE.Vector2(
+        spawnAlong,
+        -perimeter
+      );
+      break;
+
+    case 'south':
+      spawn = new THREE.Vector2(
+        spawnAlong,
+        perimeter
+      );
+      break;
+
+    case 'east':
+      spawn = new THREE.Vector2(
+        perimeter,
+        spawnAlong
+      );
+      break;
+
+    case 'west':
+      spawn = new THREE.Vector2(
+        -perimeter,
+        spawnAlong
+      );
+      break;
+  }
+
+  // Target position.
+  switch (targetSide) {
+    case 'north':
+      target = new THREE.Vector2(
+        targetAlong,
+        -perimeter
+      );
+      break;
+
+    case 'south':
+      target = new THREE.Vector2(
+        targetAlong,
+        perimeter
+      );
+      break;
+
+    case 'east':
+      target = new THREE.Vector2(
+        perimeter,
+        targetAlong
+      );
+      break;
+
+    case 'west':
+      target = new THREE.Vector2(
+        -perimeter,
+        targetAlong
+      );
+      break;
+  }
+
+  // Initial direction = spawn → target.
+  const direction = target
+    .clone()
+    .sub(spawn)
+    .normalize();
+
+  return {
+    spawn,
+    target,
+    direction,
+    spawnSide,
+    targetSide
+  };
+}
 function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=null){
   const tornadoClass=forcedClass||chooseTornadoClass();
 
@@ -3437,29 +3606,20 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const group=new THREE.Group();
   const orbitAngle=Math.random()*Math.PI*2;
   const orbitRadius=parent?parent.dangerRadius*THREE.MathUtils.randFloat(0.55,0.85):0;
-
+  const path = !parent ? getTornadoSpawnAndDirection() : null;
   if(parent){
-    group.position.set(
-      parent.group.position.x+Math.cos(orbitAngle)*orbitRadius,
-      0,
-      parent.group.position.z+Math.sin(orbitAngle)*orbitRadius
-    );
-  }else{
-    const spawnAngle=Math.random()*Math.PI*2;
-    const minimumSpawnDistance=Math.max(
-      55,
-      (TORNADO_DANGER_RADIUS+TORNADO_OUTER_ZONE_WIDTH)*tornadoClass.size+15
-    );
-    const spawnDistance=THREE.MathUtils.randFloat(
-      minimumSpawnDistance,
-      minimumSpawnDistance+25
-    );
-    group.position.set(
-      nearPosition.x+Math.cos(spawnAngle)*spawnDistance,
-      0,
-      nearPosition.z+Math.sin(spawnAngle)*spawnDistance
-    );
-  }
+  group.position.set(
+    parent.group.position.x+Math.cos(orbitAngle)*orbitRadius,
+    0,
+    parent.group.position.z+Math.sin(orbitAngle)*orbitRadius
+  );
+}else{
+  group.position.set(
+    path.spawn.x,
+    0,
+    path.spawn.y
+  );
+}
 
   group.scale.set(
     3*tornadoClass.size,
@@ -3778,11 +3938,12 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
       TORNADO_OUTER_ZONE_WIDTH*tornadoClass.size,
     coreRadius:
       TORNADO_PROBE_RADIUS*tornadoClass.size*0.45,
-    direction:new THREE.Vector2(
+direction: path
+  ? path.direction
+  : new THREE.Vector2(
       Math.cos(Math.random()*Math.PI*2),
       Math.sin(Math.random()*Math.PI*2)
-    ),
-    parent,
+    ),    parent,
     orbitAngle,
     orbitRadius,
     orbitSpeed:THREE.MathUtils.randFloat(0.5,1.2),
@@ -3812,7 +3973,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
 createTornado();
 
 // ---------- Vegetation ----------
-const TREE_CAP = 150;
+const TREE_CAP = 100;
 const VEGETATION_RESPAWN_INTERVAL = 60;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
@@ -3826,7 +3987,7 @@ const treeAutumnMaterials = [0x6b7f31, 0x8a7530, 0x7b4f2a].map((color) => new TH
 const trees = [];
 const TREE_FLIGHT_SPEED_BY_CLASS = {EF1: 0,EF2: 2,EF3: 10,EF4: 50,EF5: 100,};
 const TREE_FLIGHT_LIFT_BY_CLASS = {EF1: 20,EF2: 30,EF3: 40,EF4: 60,EF5: 80,};
-const TREE_FLIGHT_DURATION = 5;
+const TREE_FLIGHT_DURATION = 6;
 let vegetationRespawnTimer = 0;
 
 function isVegetationPositionClear(position) {
