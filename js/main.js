@@ -356,48 +356,59 @@ function updateStreetLampGroundLighting(dt) {
     spot.visible = true;
   }
 }
+function createBatcher(target) {
+  const buckets = new Map();
+  return {
+    add(geometry, material, matrix) {
+      const g = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+      if (matrix) g.applyMatrix4(matrix);
+      for (const name of Object.keys(g.attributes)) {
+        if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+      }
+      if (!buckets.has(material)) buckets.set(material, []);
+      buckets.get(material).push(g);
+    },
+    flush() {
+      for (const [material, list] of buckets) {
+        const merged = mergeGeometries(list, false);
+        list.forEach(g => g.dispose());
+        if (!merged) continue;
+        const mesh = new THREE.Mesh(merged, material);
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        target.add(mesh);
+      }
+      buckets.clear();
+    }
+  };
+}
+
+const _roadMatrix = new THREE.Matrix4();
+function roadMat(x, y, z) {return _roadMatrix.identity().setPosition(x, y, z);}
+const roadSeamHGeo = new THREE.BoxGeometry(0.03, 0.02, ROAD_SIDEWALK_WIDTH * 0.94);
+const roadSeamVGeo = new THREE.BoxGeometry(ROAD_SIDEWALK_WIDTH * 0.94, 0.02, 0.03);
+const roadDashHGeo = new THREE.BoxGeometry(3.0, 0.022, 0.14);
+const roadDashVGeo = new THREE.BoxGeometry(0.14, 0.022, 3.0);
+const roadDrainHGeo = new THREE.BoxGeometry(0.7, 0.02, ROAD_GUTTER_WIDTH * 0.9);
+const roadDrainVGeo = new THREE.BoxGeometry(ROAD_GUTTER_WIDTH * 0.9, 0.02, 0.7);
 
 function addRoad(position, size) {
   const road = new THREE.Group();
   road.position.copy(position);
-  const surface = new THREE.Mesh(
-    new THREE.BoxGeometry(size.x, 0.08, size.z),
-    roadMaterial
-  );
-
+  const surface = new THREE.Mesh(new THREE.BoxGeometry(size.x, 0.08, size.z),roadMaterial);
   surface.position.y = 0.04;
   surface.receiveShadow = true;
   road.add(surface);
   const isHorizontal = size.x > size.z;
   const roadLength = isHorizontal ? size.x : size.z;
   const roadWidth = isHorizontal ? size.z : size.x;
+  const batcher = createBatcher(road);
 
   for (const side of [-1, 1]) {
-    const gutter = new THREE.Mesh(
-      new THREE.BoxGeometry(
-        isHorizontal ? roadLength : ROAD_GUTTER_WIDTH,
-        0.03,
-        isHorizontal ? ROAD_GUTTER_WIDTH : roadLength
-      ),
-      roadGutterMaterial
-    );
-    gutter.position.set(
-      isHorizontal ? 0 : side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2),
-      0.075,
-      isHorizontal ? side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2) : 0
-    );
+    const gutter = new THREE.Mesh(new THREE.BoxGeometry(isHorizontal ? roadLength : ROAD_GUTTER_WIDTH,0.03, isHorizontal ? ROAD_GUTTER_WIDTH : roadLength),roadGutterMaterial);
+    gutter.position.set(isHorizontal ? 0 : side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2),0.075,isHorizontal ? side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2) : 0);
     road.add(gutter);
-
-    const curb = new THREE.Mesh(
-      new RoundedBoxGeometry(
-        isHorizontal ? roadLength : ROAD_CURB_WIDTH,
-        ROAD_CURB_HEIGHT,
-        isHorizontal ? ROAD_CURB_WIDTH : roadLength,
-        1,
-        0.025
-      ),
-      roadCurbMaterial
-    );
+    const curb = new THREE.Mesh(new RoundedBoxGeometry(isHorizontal ? roadLength : ROAD_CURB_WIDTH,ROAD_CURB_HEIGHT,isHorizontal ? ROAD_CURB_WIDTH : roadLength,1,0.025),roadCurbMaterial);
     curb.position.set(
       isHorizontal ? 0 : side * (roadWidth / 2 + ROAD_CURB_WIDTH / 2),
       ROAD_CURB_HEIGHT / 2 + 0.02,
@@ -421,43 +432,29 @@ function addRoad(position, size) {
     sidewalk.receiveShadow = false;
     road.add(sidewalk);
 
-    const seamCount = Math.max(2, Math.round(roadLength / 4));
+    // Sidewalk seams — batched instead of one mesh per seam.
+    const seamCount = Math.max(2, Math.round(roadLength / 10));
+    const seamGeo = isHorizontal ? roadSeamHGeo : roadSeamVGeo;
     for (let i = 0; i < seamCount; i++) {
       const t = (i + 0.5) / seamCount - 0.5;
-      const seam = new THREE.Mesh(
-        new THREE.BoxGeometry(
-          isHorizontal ? 0.03 : ROAD_SIDEWALK_WIDTH * 0.94,
-          0.02,
-          isHorizontal ? ROAD_SIDEWALK_WIDTH * 0.94 : 0.03
-        ),
-        roadGutterMaterial
-      );
-      seam.position.set(
-        isHorizontal ? t * roadLength : sidewalk.position.x,
-        ROAD_CURB_HEIGHT + 0.075,
-        isHorizontal ? sidewalk.position.z : t * roadLength
-      );
-      road.add(seam);
+      const x = isHorizontal ? t * roadLength : sidewalk.position.x;
+      const z = isHorizontal ? sidewalk.position.z : t * roadLength;
+      batcher.add(seamGeo, roadGutterMaterial, roadMat(x, ROAD_CURB_HEIGHT + 0.075, z));
     }
   }
 
+  // Lane dashes — batched.
   const laneCenter = roadWidth * 0.16;
+  const dashGeo = isHorizontal ? roadDashHGeo : roadDashVGeo;
   for (const side of [-1, 1]) {
-    for (let offset = -roadLength / 2 + 4; offset < roadLength / 2; offset += 3.2) {
-      const dashLen = 3.0;
-      const dash = new THREE.Mesh(
-        new THREE.BoxGeometry(isHorizontal ? dashLen : 0.14, 0.022, isHorizontal ? 0.14 : dashLen),
-        roadLineMaterial
-      );
-      dash.position.set(
-        isHorizontal ? offset : side * laneCenter,
-        0.096,
-        isHorizontal ? side * laneCenter : offset
-      );
-      road.add(dash);
+    for (let offset = -roadLength / 2 + 4; offset < roadLength / 2; offset += 6.4) {
+      const x = isHorizontal ? offset : side * laneCenter;
+      const z = isHorizontal ? side * laneCenter : offset;
+      batcher.add(dashGeo, roadLineMaterial, roadMat(x, 0.096, z));
     }
   }
 
+  // Edge lines stay as individual meshes (only 2 per road, not worth batching).
   for (const side of [-1, 1]) {
     const edgeLine = new THREE.Mesh(
       new THREE.BoxGeometry(isHorizontal ? roadLength : 0.14, 0.022, isHorizontal ? 0.14 : roadLength),
@@ -471,32 +468,29 @@ function addRoad(position, size) {
     road.add(edgeLine);
   }
 
+  // Drains — batched.
   const drainSpacing = 24;
+  const drainGeo = isHorizontal ? roadDrainHGeo : roadDrainVGeo;
   for (let offset = -roadLength / 2 + 12; offset < roadLength / 2; offset += drainSpacing) {
     if (Math.abs(offset - Math.round(offset / ROAD_LAYOUT.spacing) * ROAD_LAYOUT.spacing) < 14) continue;
     const side = Math.round(offset / drainSpacing) % 2 === 0 ? -1 : 1;
-    const drain = new THREE.Mesh(
-      new THREE.BoxGeometry(isHorizontal ? 0.7 : ROAD_GUTTER_WIDTH * 0.9, 0.02, isHorizontal ? ROAD_GUTTER_WIDTH * 0.9 : 0.7),
-      roadDrainMaterial
-    );
-    drain.position.set(
-      isHorizontal ? offset : side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2),
-      0.082,
-      isHorizontal ? side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2) : offset
-    );
-    road.add(drain);
+    const x = isHorizontal ? offset : side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2);
+    const z = isHorizontal ? side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2) : offset;
+    batcher.add(drainGeo, roadDrainMaterial, roadMat(x, 0.082, z));
   }
+
+  batcher.flush();
 
   const lampSpacing = 45;
   let lampIndex = 0;
-  for (let offset = -roadLength / 2 + 38;offset < roadLength / 2 - 20;offset += lampSpacing) {
-    if (Math.abs( offset -Math.round(offset / ROAD_LAYOUT.spacing) * ROAD_LAYOUT.spacing) < 16) continue;
+  for (let offset = -roadLength / 2 + 38; offset < roadLength / 2 - 20; offset += lampSpacing) {
+    if (Math.abs(offset - Math.round(offset / ROAD_LAYOUT.spacing) * ROAD_LAYOUT.spacing) < 16) continue;
     const side = lampIndex++ % 2 === 0 ? -1 : 1;
-    const shoulderOffset =(isHorizontal ? size.z : size.x) / 2 + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH + 0.4;
-    addStreetLamp(road,new THREE.Vector3(isHorizontal ? offset : side * shoulderOffset,0,isHorizontal ? side * shoulderOffset : offset),side,isHorizontal);
+    const shoulderOffset = (isHorizontal ? size.z : size.x) / 2 + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH + 0.4;
+    addStreetLamp(road, new THREE.Vector3(isHorizontal ? offset : side * shoulderOffset, 0, isHorizontal ? side * shoulderOffset : offset), side, isHorizontal);
   }
 
-scene.add(road);
+  scene.add(road);
   structures.push({
     object: road,
     type: 'road',
