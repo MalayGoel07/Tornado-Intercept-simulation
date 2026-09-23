@@ -190,7 +190,7 @@ scene.add(grid);
 // ---------- Roads and buildings ----------
 const structures = [];
 const largeDebris = [];
-const HOUSE_CAP = 20;
+const HOUSE_CAP = 40;
 const HOUSE_RESPAWN_INTERVAL = 90;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.85 };
 const ROAD_SIDEWALK_WIDTH = 1.7;
@@ -253,53 +253,52 @@ const ventMaterial = new THREE.MeshStandardMaterial({ color: 0x1c1e20, roughness
 const mailboxPostMaterial = new THREE.MeshStandardMaterial({ color: 0x3c3f42, metalness: 0.4, roughness: 0.5 });
 const mailboxMaterial = new THREE.MeshStandardMaterial({ color: 0x2e5f3b, roughness: 0.55, metalness: 0.15 });
 
+const _lampMatrix = new THREE.Matrix4();
+const _lampQuat = new THREE.Quaternion();
+const _lampEuler = new THREE.Euler();
+const _lampScale = new THREE.Vector3(1, 1, 1);
+function lampMat(x, y, z, rotX = 0) {
+  _lampEuler.set(rotX, 0, 0);
+  _lampQuat.setFromEuler(_lampEuler);
+  return _lampMatrix.compose(new THREE.Vector3(x, y, z), _lampQuat, _lampScale);
+}
+
 function addStreetLamp(road, position, side, isHorizontal) {
   const lamp = new THREE.Group();
   lamp.position.copy(position);
   if (!isHorizontal) lamp.rotation.y = Math.PI / 2;
 
-  const base = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.22, 0.46, 2, 0.04), lampPoleMaterial);
-  base.position.y = 0.11;
-  lamp.add(base);
-  const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.22, 0.05, 12), lampPoleMaterial);
-  basePlate.position.y = 0.24;
-  lamp.add(basePlate);
+  // Batched within this single lamp's local space — lamps stay independent
+  // groups so breakStreetLamp() can still move/rotate each one individually
+  // when a tornado hits it.
+  const poleBatcher = createBatcher(lamp);
+  const glowBatcher = createBatcher(lamp);
 
-  const poleLower = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.14, 4.2, 10), lampPoleMaterial);
-  poleLower.position.y = 2.35;
-  lamp.add(poleLower);
-  const poleUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.115, 3.1, 10), lampPoleMaterial);
-  poleUpper.position.y = 6.0;
-  lamp.add(poleUpper);
-  const accessPlate = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.32, 0.03), lampPoleMaterial);
-  accessPlate.position.set(0, 1.0, 0.14);
-  lamp.add(accessPlate);
+  poleBatcher.add(new RoundedBoxGeometry(0.46, 0.22, 0.46, 2, 0.04), lampPoleMaterial, lampMat(0, 0.11, 0));
+  poleBatcher.add(new THREE.CylinderGeometry(0.19, 0.22, 0.05, 12), lampPoleMaterial, lampMat(0, 0.24, 0));
+  poleBatcher.add(new THREE.CylinderGeometry(0.115, 0.14, 4.2, 10), lampPoleMaterial, lampMat(0, 2.35, 0));
+  poleBatcher.add(new THREE.CylinderGeometry(0.08, 0.115, 3.1, 10), lampPoleMaterial, lampMat(0, 6.0, 0));
+  poleBatcher.add(new THREE.BoxGeometry(0.1, 0.32, 0.03), lampPoleMaterial, lampMat(0, 1.0, 0.14));
+  poleBatcher.add(new THREE.CylinderGeometry(0.06, 0.075, 0.5, 8), lampPoleMaterial, lampMat(0, 7.35, -side * 0.18, side * 1.05));
+  poleBatcher.add(new THREE.CylinderGeometry(0.045, 0.06, 1.55, 8), lampPoleMaterial, lampMat(0, 7.62, -side * 0.95, side * 1.35));
+  poleBatcher.add(new RoundedBoxGeometry(0.55, 0.18, 0.4, 2, 0.03), lampPoleMaterial, lampMat(0, 7.48, -side * 1.68));
+  poleBatcher.add(new THREE.CylinderGeometry(0.025, 0.025, 0.55, 6), lampPoleMaterial, lampMat(0, 4.9, side * 0.28, -side * 1.2));
 
-  const armBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.5, 8), lampPoleMaterial);
-  armBase.position.set(0, 7.35, -side * 0.18);
-  armBase.rotation.x = side * 1.05;
-  lamp.add(armBase);
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 1.55, 8), lampPoleMaterial);
-  arm.position.set(0, 7.62, -side * 0.95);
-  arm.rotation.x = side * 1.35;
-  lamp.add(arm);
+  // Lens can merge in — it's never referenced elsewhere, unlike the bulb.
+  glowBatcher.add(new THREE.BoxGeometry(0.48, 0.03, 0.34), lampGlowMaterial, lampMat(0, 7.38, -side * 1.68));
 
-  const head = new THREE.Mesh(new RoundedBoxGeometry(0.55, 0.18, 0.4, 2, 0.03), lampPoleMaterial);
-  head.position.set(0, 7.48, -side * 1.68);
-  lamp.add(head);
-  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.03, 0.34), lampGlowMaterial);
-  lens.position.set(0, 7.38, -side * 1.68);
-  lamp.add(lens);
+  poleBatcher.flush();
+  glowBatcher.flush();
+
+  // Bulb stays an individual mesh: its world position is read directly by
+  // the pooled streetlamp spotlights (updateStreetLampGroundLighting), so
+  // it can't be baked into a merged, non-queryable geometry.
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 6), lampGlowMaterial);
   bulb.position.set(0, 7.34, -side * 1.68);
+  bulb.castShadow = false;
+  bulb.receiveShadow = false;
   lamp.add(bulb);
 
-  const bannerArm = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.55, 6), lampPoleMaterial);
-  bannerArm.position.set(0, 4.9, side * 0.28);
-  bannerArm.rotation.x = -side * 1.2;
-  lamp.add(bannerArm);
-
-  lamp.traverse((obj) => { obj.castShadow = false; obj.receiveShadow = false; });
   road.add(lamp);
   lamp.userData = { active: true, collisionRadius: 0.42, road, bulb };
   streetLamps.push(lamp);
@@ -535,6 +534,14 @@ function addStopSign(x, z, facing) {
   return sign;
 }
 
+// Shared stripe geometries, reused across all intersections.
+const crosswalkStripeHGeo = new THREE.BoxGeometry(0.42, 0.035, ZEBRA_CROSSING_WIDTH); // horizontal approach
+const crosswalkStripeVGeo = new THREE.BoxGeometry(ZEBRA_CROSSING_WIDTH, 0.035, 0.42); // vertical approach
+const _crosswalkMatrix = new THREE.Matrix4();
+function crosswalkMat(x, y, z) {
+  return _crosswalkMatrix.identity().setPosition(x, y, z);
+}
+
 function addIntersectionCrosswalks() {
   const roadWidth = ROAD_LAYOUT.halfWidth * 2;
   const shoulderWidth = (ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH) * 2;
@@ -546,17 +553,22 @@ function addIntersectionCrosswalks() {
   const stopLineOffset = approachOffset - ZEBRA_CROSSING_WIDTH / 2 - 0.55;
   const signOffset = intersectionSize / 2 + 0.5;
 
+  // One shared batcher for the whole map — patches, stripes, and stop lines
+  // across every intersection get merged into a handful of meshes total.
+  const patchGeo = new THREE.BoxGeometry(intersectionSize, 0.09, intersectionSize);
+  const stopLineHGeo = new THREE.BoxGeometry(0.35, 0.03, crossingLength);
+  const stopLineVGeo = new THREE.BoxGeometry(crossingLength, 0.03, 0.35);
+
+  const patchBatcher = createBatcher(scene);
+  const stripeBatcher = createBatcher(scene);
+  const stopLineBatcher = createBatcher(scene);
+
   for (let xIndex = -ROAD_LAYOUT.count; xIndex <= ROAD_LAYOUT.count; xIndex++) {
     for (let zIndex = -ROAD_LAYOUT.count; zIndex <= ROAD_LAYOUT.count; zIndex++) {
       const x = xIndex * ROAD_LAYOUT.spacing;
       const z = zIndex * ROAD_LAYOUT.spacing;
-      const patch = new THREE.Mesh(
-        new THREE.BoxGeometry(intersectionSize, 0.09, intersectionSize),
-        roadMaterial
-      );
-      patch.position.set(x, 0.125, z);
-      patch.receiveShadow = false;
-      scene.add(patch);
+
+      patchBatcher.add(patchGeo, roadMaterial, crosswalkMat(x, 0.125, z));
 
       for (const direction of [
         { x: 0, z: -approachOffset, horizontal: true, sx: 0, sz: -stopLineOffset },
@@ -564,34 +576,15 @@ function addIntersectionCrosswalks() {
         { x: -approachOffset, z: 0, horizontal: false, sx: -stopLineOffset, sz: 0 },
         { x: approachOffset, z: 0, horizontal: false, sx: stopLineOffset, sz: 0 }
       ]) {
+        const stripeGeo = direction.horizontal ? crosswalkStripeHGeo : crosswalkStripeVGeo;
         for (let offset = -crossingLength / 2; offset <= crossingLength / 2; offset += stripeWidth + stripeGap) {
-          const stripe = new THREE.Mesh(
-            new THREE.BoxGeometry(
-              direction.horizontal ? stripeWidth : ZEBRA_CROSSING_WIDTH,
-              0.035,
-              direction.horizontal ? ZEBRA_CROSSING_WIDTH : stripeWidth
-            ),
-            crosswalkMaterial
-          );
-          stripe.position.set(
-            x + direction.x + (direction.horizontal ? offset : 0),
-            0.18,
-            z + direction.z + (direction.horizontal ? 0 : offset)
-          );
-          stripe.receiveShadow = false;
-          scene.add(stripe);
+          const sx = x + direction.x + (direction.horizontal ? offset : 0);
+          const sz = z + direction.z + (direction.horizontal ? 0 : offset);
+          stripeBatcher.add(stripeGeo, crosswalkMaterial, crosswalkMat(sx, 0.18, sz));
         }
 
-        const stopLine = new THREE.Mesh(
-          new THREE.BoxGeometry(
-            direction.horizontal ? 0.35 : crossingLength,
-            0.03,
-            direction.horizontal ? crossingLength : 0.35
-          ),
-          stopLineMaterial
-        );
-        stopLine.position.set(x + direction.sx, 0.16, z + direction.sz);
-        scene.add(stopLine);
+        const stopLineGeo = direction.horizontal ? stopLineHGeo : stopLineVGeo;
+        stopLineBatcher.add(stopLineGeo, stopLineMaterial, crosswalkMat(x + direction.sx, 0.16, z + direction.sz));
       }
 
       for (const corner of [[1, 1], [-1, -1]]) {
@@ -603,8 +596,11 @@ function addIntersectionCrosswalks() {
       }
     }
   }
-}
 
+  patchBatcher.flush();
+  stripeBatcher.flush();
+  stopLineBatcher.flush();
+}
 addIntersectionCrosswalks();
 
 // Logical road geometry keeps procedural content out of asphalt and shoulders.
