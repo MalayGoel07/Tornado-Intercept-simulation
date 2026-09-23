@@ -21,7 +21,7 @@ const SCREEN_SHAKE_CORE_BOOST = 5;
 const SCREEN_SHAKE_BY_CLASS = {EF1: 0.3,EF2: 0.45,EF3: 0.6,EF4: 0.85,EF5: 1,};
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -105,10 +105,6 @@ const hemiLight = new THREE.HemisphereLight(originalHemiSky, originalHemiGround,
 scene.add(hemiLight);
 const ambientLight = new THREE.AmbientLight(0xa8bdd6, 0.5);
 scene.add(ambientLight);
-const sunMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(8, 24, 24),
-    new THREE.MeshBasicMaterial({color: 0xfff2c2})
-);
 const sun = new THREE.DirectionalLight(0xffe6bd, 4);
 sun.position.set(60, 100, 40);
 sun.castShadow = false;
@@ -121,7 +117,6 @@ sun.shadow.camera.near = 1;
 sun.shadow.camera.far = 260;
 sun.shadow.bias = -0.0002;
 sun.shadow.normalBias = 0.02;
-scene.add(sunMesh);
 scene.add(sun);
 scene.add(sun.target);
 const rimLight = new THREE.DirectionalLight(0x6ca9ff, 1);
@@ -167,6 +162,13 @@ const moonMesh = new THREE.Mesh(
 );
 moonMesh.visible = false;
 scene.add(moonMesh);
+
+const sunMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(10, 8, 8),
+    new THREE.MeshBasicMaterial({color: 0xffa347})
+);
+sunMesh.visible = true;
+scene.add(sunMesh);
 
 // Ground
 const groundSize = 1200;
@@ -500,7 +502,7 @@ function addIntersectionCrosswalks() {
         roadMaterial
       );
       patch.position.set(x, 0.125, z);
-      patch.receiveShadow = true;
+      patch.receiveShadow = false;
       scene.add(patch);
 
       for (const direction of [
@@ -2038,8 +2040,6 @@ function updateDayNightCycle(dt) {
     vehicle.position.y + Math.max(6, sunHeight * 110 + 20),
     vehicle.position.z + 40
   );
-  sunMesh.position.copy(sun.position);
-  sunMesh.visible = dayFactor > 0.05;
   sun.target.position.copy(vehicle.position);
   sun.target.updateMatrixWorld();
   sun.intensity = THREE.MathUtils.lerp(0.12, 2.2, dayFactor) + twilightFactor * 0.5;
@@ -2060,6 +2060,8 @@ function updateDayNightCycle(dt) {
     vehicle.position.y + Math.max(6, -sunHeight * 110 + 20),
     vehicle.position.z - 40
   );
+  sunMesh.visible = dayFactor > 0.12;
+  sunMesh.position.copy(sun.position);
 
   const timeGlyphEl = document.querySelector('#timeSkipButton .actionGlyph');
   if (timeGlyphEl) timeGlyphEl.textContent = dayFactor > 0.06 ? '☀️' : '🌙';
