@@ -12,38 +12,437 @@ html, body {
 
 canvas { display: block; touch-action: none; }
 
+button { font-family: inherit; }
+
+/* =========================================
+   GENERIC GLASS ICON BUTTON
+   (used inside topBar / actionBar — no longer
+   individually fixed-positioned)
+   ========================================= */
+
 .iconButton {
-  position: fixed;
-  top: max(16px, env(safe-area-inset-top));
-  width: 42px;
-  height: 42px;
-  border: 1px solid rgba(127, 208, 255, 0.55);
+  width: 38px;
+  height: 38px;
+  flex: none;
+  display: grid;
+  place-items: center;
+
+  border: 1px solid rgba(127, 208, 255, 0.5);
   border-radius: 9px;
   color: #dff4ff;
-  background: rgba(10, 15, 25, 0.78);
-  font: 700 22px/1 'Segoe UI', sans-serif;
+  background: rgba(10, 15, 25, 0.8);
+  font: 700 18px/1 'Segoe UI', sans-serif;
   cursor: pointer;
   pointer-events: auto;
-  z-index: 30;
   backdrop-filter: blur(8px);
 }
 
 .iconButton:hover { background: rgba(35, 60, 82, 0.9); }
-#menuToggle { left: max(16px, env(safe-area-inset-left)); }
-#fullscreenButton { right: max(16px, env(safe-area-inset-right)); }
 
-#minimap {
+.iconButton.decorative {
+  cursor: default;
+  opacity: 0.85;
+  font-size: 15px;
+}
+
+.iconButton.decorative:hover { background: rgba(10, 15, 25, 0.8); }
+
+/* =========================================
+   TOP BAR
+   ========================================= */
+
+#topBar {
   position: fixed;
-  right: max(16px, env(safe-area-inset-right));
-  bottom: max(16px, env(safe-area-inset-bottom));
-  width: 160px;
-  height: 160px;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+
+  z-index: 30;
+  pointer-events: none;
+}
+
+#topBarLeft, #topBarCenter, #topBarRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+#topBarCenter { flex-wrap: wrap; justify-content: center; }
+
+.infoChip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+
+  height: 38px;
+  padding: 0 12px;
+
+  border: 1px solid rgba(127, 208, 255, 0.4);
+  border-radius: 9px;
+  background: rgba(8, 14, 24, 0.82);
+  backdrop-filter: blur(8px);
+
+  font-size: 13px;
+  font-weight: 700;
+  color: #e8f1ff;
+  white-space: nowrap;
+}
+
+.chipIcon { font-size: 12px; }
+
+#vehicleChip { color: #ffd873; letter-spacing: 0.02em; }
+#headingValue { color: #7fd0ff; }
+#moneyChip { color: #ffd873; }
+#moneyChip #coinCount { color: #ffd873; }
+
+/* =========================================
+   ACTION ICON ROW
+   ========================================= */
+
+#actionBar {
+  position: fixed;
+  top: max(58px, calc(env(safe-area-inset-top) + 52px));
+  left: 50%;
+  transform: translateX(-50%);
+
+  display: flex;
+  align-items: center;
+  gap: 7px;
+
+  z-index: 29;
+  pointer-events: none;
+}
+
+.actionIcon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+
+  min-width: 52px;
+  height: 46px;
+  padding: 4px 10px;
+
+  border: 1px solid rgba(127, 208, 255, 0.4);
+  border-radius: 10px;
+  background: rgba(8, 14, 24, 0.82);
+  backdrop-filter: blur(8px);
+
+  color: #dff4ff;
+  font: 700 9px 'Segoe UI', sans-serif;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.actionIcon:hover { background: rgba(35, 60, 82, 0.9); }
+.actionIcon.decorative { cursor: default; opacity: 0.8; }
+.actionIcon.decorative:hover { background: rgba(8, 14, 24, 0.82); }
+.actionGlyph { font-size: 17px; line-height: 1; }
+.actionCaption { font-size: 8px; color: #8da6c7; }
+
+#repairButton.wide {
+  min-width: 92px;
+  color: #102033;
+  background: #9dff9d;
+  border-color: rgba(157, 255, 157, 0.7);
+  font-size: 10px;
+}
+
+#repairButton.wide::before { content: "🔧  "; }
+#repairButton.wide:disabled { background: #6e7b8c; color: #d1d8e0; cursor: not-allowed; }
+#repairButton.wide:hover:not(:disabled) { background: #b7ffb7; }
+
+/* =========================================
+   STORM LOG DROPDOWN
+   ========================================= */
+
+#hudMenu {
+  position: fixed;
+  top: max(112px, calc(env(safe-area-inset-top) + 106px));
+  left: max(10px, env(safe-area-inset-left));
+
+  width: 230px;
+  padding: 10px;
+
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+
+  background: rgba(7, 12, 21, 0.94);
+  border: 1px solid rgba(127, 208, 255, 0.35);
+  border-radius: 9px;
+
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.4);
+
+  pointer-events: auto;
+  z-index: 30;
+}
+
+#hudMenu.hidden { display: none; }
+
+.menuTitle {
+  color: #7187a6;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.menuValue {
+  color: #ffcc70;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.hudSmall {
+  color: #8da6c7;
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.efGrid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.efGrid span {
+  padding: 4px 2px;
+  text-align: center;
+  color: #9aaecc;
+  background: rgba(255, 255, 255, 0.035);
+  border-radius: 4px;
+  font-size: 9px;
+}
+
+.efGrid b {
+  display: block;
+  margin-top: 2px;
+  color: #ffd873;
+  font-size: 11px;
+}
+
+/* =========================================
+   BOTTOM LEFT — SQUARE MAP + STATUS + HEALTH
+   ========================================= */
+
+#bottomLeft {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
+
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  width: 190px;
+  z-index: 20;
+  pointer-events: none;
+}
+
+#minimapWrap {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+
   border: 2px solid rgba(255, 255, 255, 0.35);
-  border-radius: 50%;
+  border-radius: 12px;
+  overflow: hidden;
+
   background: rgba(10, 20, 35, 0.55);
   cursor: pointer;
-  z-index: 12;
+  pointer-events: auto;
 }
+
+#minimap { width: 100%; height: 100%; }
+
+#statusCard {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  padding: 8px 10px;
+
+  background: rgba(8, 14, 24, 0.85);
+  border: 1px solid rgba(127, 208, 255, 0.35);
+  border-radius: 10px;
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+#vehicleName {
+  color: #7fd0ff;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+#probeStatus {
+  color: #9dff9d;
+  font-weight: 600;
+  font-size: 10px;
+}
+
+#healthCard {
+  padding: 7px 10px;
+  background: rgba(8, 14, 24, 0.85);
+  border: 1px solid rgba(255, 100, 100, 0.35);
+  border-radius: 10px;
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+#healthCard .hudLabel {
+  color: #8da6c7;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-bottom: 4px;
+}
+
+#healthCard #healthValue { color: #9dff9d; font-size: 12px; }
+
+.hudBar {
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+}
+
+#healthFill,
+#radarFill {
+  height: 100%;
+  width: 0%;
+  transition: width 0.15s linear;
+}
+
+#healthFill {
+  width: 100%;
+  background: linear-gradient(90deg, #ff4d4d, #ffd23f, #4dff88);
+}
+
+#radarFill {
+  background: linear-gradient(90deg, #4dff88, #ffd23f, #ff4d4d);
+}
+
+/* =========================================
+   BOTTOM RIGHT — SPEEDOMETER
+   ========================================= */
+
+#bottomRight {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+
+  z-index: 20;
+  pointer-events: none;
+}
+
+#speedoWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+#speedoDial {
+  position: relative;
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+
+  background:
+    radial-gradient(circle at 50% 50%, rgba(8, 14, 24, 0.94) 62%, transparent 63%),
+    conic-gradient(
+      from 210deg,
+      #4dff88 0deg,
+      #ffd23f 90deg,
+      #ff704d 120deg,
+      rgba(255,255,255,0.06) 120deg,
+      rgba(255,255,255,0.06) 360deg
+    );
+  border: 2px solid rgba(127, 208, 255, 0.5);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+#speedoNeedle {
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  width: 3px;
+  height: 46px;
+  transform-origin: bottom center;
+  transform: translateX(-50%) rotate(-60deg);
+  background: linear-gradient(180deg, #ff6b6b, #ffe08a);
+  border-radius: 2px;
+  box-shadow: 0 0 8px rgba(255, 214, 138, 0.6);
+  transition: transform 0.12s linear;
+}
+
+#speedoCenter {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+}
+
+#speedoCenter #speedValue {
+  color: #9dff9d;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.speedMax {
+  color: #71839d;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+#stormReadout {
+  width: 170px;
+  padding: 7px 10px;
+
+  background: rgba(8, 14, 24, 0.85);
+  border: 1px solid rgba(127, 208, 255, 0.4);
+  border-radius: 10px;
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+#stormReadoutText {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+
+  color: #8da6c7;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+#stormReadoutText span:last-child { color: #7fd0ff; }
+
+/* =========================================
+   FULL MAP OVERLAY
+   ========================================= */
 
 #fullMap {
   position: fixed;
@@ -68,382 +467,63 @@ canvas { display: block; touch-action: none; }
 }
 
 #fullMapClose {
+  position: fixed;
   top: max(16px, env(safe-area-inset-top));
   right: max(16px, env(safe-area-inset-right));
 }
 
 /* =========================================
-   🎛️ COMPACT STORM CHASER HUD
+   TOUCH CONTROLS
    ========================================= */
-
-#hud {
-  position: fixed;
-  top: max(12px, env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(760px, calc(100vw - 120px));
-
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-
-  pointer-events: none;
-  z-index: 25;
-
-  transition: opacity 0.2s ease, transform 0.2s ease;
-}
-
-/* Main compact information strip */
-#hudMain {
-  display: flex;
-  align-items: stretch;
-  justify-content: center;
-  gap: 5px;
-
-  width: 100%;
-}
-
-/* Individual HUD cards */
-.hudCard {
-  min-width: 0;
-  flex: 1;
-
-  padding: 7px 9px;
-
-  background: rgba(8, 14, 24, 0.82);
-  border: 1px solid rgba(127, 208, 255, 0.35);
-  border-radius: 7px;
-
-  backdrop-filter: blur(8px);
-
-  box-shadow:
-    0 4px 14px rgba(0, 0, 0, 0.25),
-    inset 0 0 12px rgba(127, 208, 255, 0.025);
-}
-
-/* HUD headings */
-.hudLabel {
-  color: #8da6c7;
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  line-height: 1;
-  margin-bottom: 4px;
-}
-
-/* Main numbers */
-.hudValue {
-  color: #e8f1ff;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.15;
-  white-space: nowrap;
-}
-
-/* Smaller secondary text */
-.hudSmall {
-  color: #8da6c7;
-  font-size: 8px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-
-/* Strongest tornado */
-#strongestTornado {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-
-  margin-top: 4px;
-
-  color: #ff9b9b;
-  font-size: 10px;
-  font-weight: 700;
-}
-
-/* Health */
-#hudHealth {
-  border-color: rgba(255, 100, 100, 0.35);
-}
-
-#hudHealth #healthValue {
-  color: #9dff9d;
-}
-
-/* Tornado */
-#hudStorm {
-  border-color: rgba(255, 142, 142, 0.35);
-}
-
-#hudStorm #tornadoTotal {
-  color: #ffcc70;
-}
-
-/* Distance */
-#hudDistance {
-  border-color: rgba(127, 208, 255, 0.4);
-}
-
-#hudDistance #stormDist {
-  color: #7fd0ff;
-}
-
-/* Coins */
-#hudCoins {
-  border-color: rgba(255, 216, 115, 0.35);
-}
-
-#hudCoins #coinCount {
-  color: #ffd873;
-}
-
-/* Speed */
-#hudSpeed {
-  border-color: rgba(157, 255, 157, 0.3);
-}
-
-#hudSpeed #speedValue {
-  color: #9dff9d;
-}
-
-.speedMax {
-  color: #71839d;
-  font-size: 8px;
-  font-weight: 600;
-}
-
-/* =========================================
-   HUD BARS
-   ========================================= */
-
-.hudBar {
-  width: 100%;
-  height: 4px;
-
-  margin-top: 5px;
-
-  overflow: hidden;
-
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 3px;
-}
-
-#healthFill,
-#speedFill,
-#radarFill {
-  height: 100%;
-  width: 0%;
-
-  transition: width 0.15s linear;
-}
-
-#healthFill {
-  width: 100%;
-  background: linear-gradient(
-    90deg,
-    #ff4d4d,
-    #ffd23f,
-    #4dff88
-  );
-}
-
-#speedFill {
-  background: linear-gradient(
-    90deg,
-    #4dff88,
-    #ffd23f,
-    #ff704d
-  );
-}
-
-#radarFill {
-  background: linear-gradient(
-    90deg,
-    #4dff88,
-    #ffd23f,
-    #ff4d4d
-  );
-}
-
-/* =========================================
-   SECONDARY MENU
-   ========================================= */
-
-#hudMenu {
-  position: fixed;
-
-  /* Same vertical level as the HUD cards */
-  top: max(12px, env(safe-area-inset-top));
-
-  /* Put menu immediately to the left of the health card */
-  left: max(
-    70px,
-    calc(50% - 380px - 258px)
-  );
-
-  width: 250px;
-  padding: 10px;
-
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-
-  background: rgba(7, 12, 21, 0.94);
-  border: 1px solid rgba(127, 208, 255, 0.35);
-  border-radius: 9px;
-
-  backdrop-filter: blur(10px);
-  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.4);
-
-  pointer-events: auto;
-  z-index: 30;
-}
-
-#hudMenu.hidden {
-  display: none;
-}
-
-.menuSection {
-  padding-bottom: 7px;
-  border-bottom: 1px solid rgba(127, 208, 255, 0.12);
-
-  color: #dce9f8;
-  font-size: 12px;
-}
-
-.menuSection:last-of-type {
-  border-bottom: 0;
-}
-
-.menuTitle {
-  color: #7187a6;
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  margin-bottom: 3px;
-}
-
-#vehicleName {
-  color: #7fd0ff;
-  font-weight: 700;
-}
-
-#probeStatus {
-  color: #9dff9d;
-  font-weight: 700;
-}
-
-/* EF counts */
-.efGrid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4px;
-}
-
-.efGrid span {
-  padding: 4px 2px;
-
-  text-align: center;
-
-  color: #9aaecc;
-  background: rgba(255, 255, 255, 0.035);
-  border-radius: 4px;
-
-  font-size: 9px;
-}
-
-.efGrid b {
-  display: block;
-
-  margin-top: 2px;
-
-  color: #ffd873;
-  font-size: 11px;
-}
-
-/* =========================================
-   SHOP BUTTONS
-   ========================================= */
-
-#shopActions {
-  display: flex;
-  gap: 5px;
-
-  pointer-events: auto;
-}
-
-#shopActions button {
-  flex: 1;
-
-  min-height: 32px;
-  padding: 5px 7px;
-
-  border: 1px solid rgba(127, 208, 255, 0.45);
-  border-radius: 6px;
-
-  color: #102033;
-  background: #7fd0ff;
-
-  font: 700 10px 'Segoe UI', sans-serif;
-
-  cursor: pointer;
-}
-
-#shopActions button:hover {
-  background: #a8e0ff;
-}
-
-/* =========================================
-   OLD HUD ELEMENTS
-   ========================================= */
-
-/*
-   These IDs are kept because main.js still
-   uses them. They no longer create the old
-   sidebar layout.
-*/
-
-#stats,
-#radar,
-#tornadoStatus {
-  display: none;
-}
-
-#hint {
-  position: static;
-  transform: none;
-}
-
-/* =========================================
-   MENU / FULLSCREEN BUTTONS
-   ========================================= */
-
-#menuToggle {
-  left: max(10px, env(safe-area-inset-left));
-}
-
-#fullscreenButton {
-  right: max(10px, env(safe-area-inset-right));
-}
-
-#hint {
-  position: static;
-  transform: none;
-  background: rgba(10, 15, 25, 0.65);
-  border: 1px solid rgba(120, 170, 255, 0.35);
-  border-radius: 8px;
-  padding: 6px 14px;
-  font-size: 13px;
-  color: #c7d6ee;
-}
 
 #touchControls { display: none; }
+
+#joystick {
+  position: relative;
+  width: 100px;
+  height: 100px;
+  border: 2px solid rgba(210, 235, 255, 0.55);
+  border-radius: 50%;
+  background: rgba(10, 15, 25, 0.48);
+  box-shadow: inset 0 0 0 12px rgba(127, 208, 255, 0.08);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+#joystickKnob {
+  position: absolute;
+  width: 38px;
+  height: 38px;
+  margin: 31px;
+  border: 2px solid #dff4ff;
+  border-radius: 50%;
+  background: rgba(127, 208, 255, 0.7);
+  box-shadow: 0 0 14px rgba(127, 208, 255, 0.4);
+  pointer-events: none;
+}
+
+.actionButton {
+  min-width: 78px;
+  min-height: 54px;
+  padding: 6px;
+  border: 1px solid rgba(157, 255, 157, 0.7);
+  border-radius: 10px;
+  color: #102033;
+  background: rgba(157, 255, 157, 0.86);
+  font: 700 11px/1.2 'Segoe UI', sans-serif;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+/* =========================================
+   GARAGE / PROBE SHOP FULLSCREEN PANELS
+   ========================================= */
 
 #garage, #probeShop {
   position: fixed;
   inset: 0;
   background: rgba(5, 8, 14, 0.92);
-  z-index: 20;
+  z-index: 45;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -481,7 +561,7 @@ canvas { display: block; touch-action: none; }
 .vehicleCard h3 { color: #ffd873; margin-bottom: 8px; font-size: 16px; }
 .vehicleCard p { font-size: 12px; color: #c7d6ee; margin: 2px 0; }
 
-#garageClose,#probeShopClose{
+#garageClose, #probeShopClose {
   width: 120px;
   height: 36px;
   padding: 5px 7px;
@@ -531,58 +611,98 @@ canvas { display: block; touch-action: none; }
 
 #probeShopClose { font-size: 13px; }
 
+/* =========================================
+   TIV DEPLOYMENT BUTTON (created via JS)
+   ========================================= */
+
 @media (max-width: 700px) {
-  #hud {
-    top: max(108px, calc(env(safe-area-inset-top) + 100px));
+  #tivDeploymentButton {
+    right: 10px !important;
+    top: 175px !important;
+    min-width: 125px;
+    min-height: 44px;
+    padding: 9px 10px !important;
+    font-size: 12px !important;
+    border-radius: 8px !important;
+  }
+}
+
+@media (max-width: 380px) {
+  #tivDeploymentButton {
+    right: 8px !important;
+    top: 168px !important;
+    min-width: 115px;
+    padding: 8px 8px !important;
+    font-size: 11px !important;
+  }
+}
+
+/* =========================================================
+   TABLET / MID WIDTH
+   ========================================================= */
+
+@media (max-width: 900px) {
+  #topBarCenter #vehicleChip { display: none; }
+  #stormReadout { width: 150px; }
+  #speedoDial { width: 112px; height: 112px; }
+  #speedoCenter #speedValue { font-size: 22px; }
+}
+
+/* =========================================================
+   MOBILE PORTRAIT
+   ========================================================= */
+
+@media (max-width: 700px) {
+
+  .iconButton { width: 34px; height: 34px; font-size: 16px; }
+
+  #topBar {
+    top: max(8px, env(safe-area-inset-top));
     left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  #topBarCenter { order: 3; width: 100%; justify-content: center; }
+  #topBarCenter #vehicleChip { display: none; }
+
+  .infoChip { height: 32px; padding: 0 9px; font-size: 11px; }
+
+  #actionBar {
+    top: max(96px, calc(env(safe-area-inset-top) + 90px));
+    gap: 5px;
+  }
+
+  .actionIcon { min-width: 44px; height: 40px; padding: 3px 6px; }
+  .actionGlyph { font-size: 15px; }
+  .actionCaption { display: none; }
+  #repairButton.wide { min-width: 74px; font-size: 9px; }
+
+  #hudMenu {
+    top: max(144px, calc(env(safe-area-inset-top) + 138px));
+    width: min(230px, calc(100vw - 16px));
+  }
+
+  #bottomLeft {
+    width: 150px;
+    top: max(150px, calc(env(safe-area-inset-top) + 144px));
     bottom: auto;
-    width: min(290px, calc(100vw - 16px));
-    gap: 6px;
   }
+  #statusCard { padding: 6px 8px; }
+  #vehicleName { font-size: 11px; }
+  #probeStatus { font-size: 9px; }
+  #healthCard { padding: 6px 8px; }
 
-  #shopActions {
-    top: max(58px, calc(env(safe-area-inset-top) + 50px));
-    right: max(8px, env(safe-area-inset-right));
-    width: min(290px, calc(100vw - 16px));
+  #bottomRight {
+    top: max(150px, calc(env(safe-area-inset-top) + 144px));
+    bottom: auto;
   }
-
-  #stats, #radar, #tornadoStatus {
-    padding: 6px 8px;
-    border-radius: 8px;
-    font-size: 11px;
-    line-height: 1.35;
-  }
-
-  #stats, #radar, #tornadoStatus { min-width: 0; }
-  #tornadoStatus .statusTitle { margin-bottom: 0; }
-
-  #healthBar, #speedBar, #radarBar {
-    width: 100%;
-    max-width: 160px;
-  }
-
-  .speedReadout { margin-top: 3px; font-size: 14px; }
-  .speedMax { font-size: 10px; }
-
-  #hint {
-    padding: 6px 8px;
-    font-size: 10px;
-    line-height: 1.25;
-    text-align: center;
-  }
-
-  .iconButton {
-    top: max(10px, env(safe-area-inset-top));
-    width: 40px;
-    height: 40px;
-  }
-
-  #minimap {
-    right: max(8px, env(safe-area-inset-right));
-    bottom: max(142px, calc(env(safe-area-inset-bottom) + 132px));
-    width: 112px;
-    height: 112px;
-  }
+  #speedoDial { width: 96px; height: 96px; }
+  #speedoNeedle { height: 34px; }
+  #speedoCenter #speedValue { font-size: 18px; }
+  #stormReadout { width: 140px; padding: 6px 8px; }
+  #stormReadoutText { font-size: 8px; }
 
   #fullMap { padding: 12px; }
   #fullMapCanvas { width: min(720px, 94vw); height: min(720px, 94vw); }
@@ -596,566 +716,111 @@ canvas { display: block; touch-action: none; }
     left: max(18px, env(safe-area-inset-left));
     right: max(18px, env(safe-area-inset-right));
     bottom: max(18px, env(safe-area-inset-bottom));
-    z-index: 15;
+    z-index: 18;
     pointer-events: none;
   }
 
-  #minimap {
-    bottom: max(112px, calc(env(safe-area-inset-bottom) + 102px));
-    width: 96px;
-    height: 96px;
-  }
-
-  #joystick {
-    position: relative;
-    width: 112px;
-    height: 112px;
-    border: 2px solid rgba(210, 235, 255, 0.55);
-    border-radius: 50%;
-    background: rgba(10, 15, 25, 0.48);
-    box-shadow: inset 0 0 0 14px rgba(127, 208, 255, 0.08);
-    pointer-events: auto;
-    touch-action: none;
-  }
-
-  #joystickKnob {
-    position: absolute;
-    width: 42px;
-    height: 42px;
-    margin: 33px;
-    border: 2px solid #dff4ff;
-    border-radius: 50%;
-    background: rgba(127, 208, 255, 0.7);
-    box-shadow: 0 0 14px rgba(127, 208, 255, 0.4);
-    pointer-events: none;
-  }
-
-  .actionButton {
-    min-width: 82px;
-    min-height: 58px;
-    padding: 6px;
-    border: 1px solid rgba(157, 255, 157, 0.7);
-    border-radius: 10px;
-    color: #102033;
-    background: rgba(157, 255, 157, 0.86);
-    font: 700 11px/1.2 'Segoe UI', sans-serif;
-    pointer-events: auto;
-    touch-action: manipulation;
-  }
+  #bottomLeft, #bottomRight { z-index: 16; }
 
   #garage, #probeShop {
-    padding: max(16px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+    padding: calc(env(safe-area-inset-top) + 48px) 10px calc(env(safe-area-inset-bottom) + 10px);
     justify-content: flex-start;
-    overflow-y: auto;
-    gap: 10px;
+    gap: 7px;
+    overflow: hidden;
   }
 
-  #garage h2, #probeShop h2 { font-size: 22px; }
+  #garage h2, #probeShop h2 { font-size: 20px; margin: 0; flex: none; }
+  #probeShopCapacity { font-size: 11px; flex: none; }
+
   #garageList, #probeShopList {
     width: 100%;
     max-width: 420px;
-    gap: 8px;
+    max-height: calc(100dvh - 150px);
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    padding: 2px;
   }
 
-  .vehicleCard, .probeCard {
-    width: calc(50% - 4px);
-    min-width: 0;
-    padding: 10px 7px;
-    border-radius: 8px;
-  }
-
-  .vehicleCard h3, .probeCard h3 { font-size: 14px; }
-  .vehicleCard p, .probeCard p { font-size: 11px; }
-  .probeCard button {
-    min-height: 40px;
-    width: 100%;
-    padding: 8px 5px;
-    font-size: 11px;
-  }
-}
-
-@media (max-width: 380px) {
-  #stats, #radar { flex-basis: 100%; }
-  .vehicleCard, .probeCard { width: 100%; }
-  #hint { font-size: 9px; }
-  #tivDeploymentButton {
-    right: 8px !important;
-    top: 100px !important;
-    min-width: 115px;
-    padding: 8px 8px !important;
-    font-size: 11px !important;
-}
-}
-
-@media (orientation: landscape) and (max-height: 600px) {
-  #hud {
-  top: max(106px, calc(env(safe-area-inset-top) + 98px));
-  bottom: max(8px, env(safe-area-inset-bottom));
-  width: min(270px, 36vw);
-  overflow-y: auto;
-  scrollbar-width: thin;
-
-  /* Keep HUD above mobile controls */
-  z-index: 16;
-}
-  /* =================================
-   📱 LANDSCAPE MOBILE MINIMAP
-   ================================= */
-#minimap {
-  right: max(14px, env(safe-area-inset-right));
-  top: 50%;
-  bottom: auto;
-
-  width: clamp(90px, 16vh, 120px);
-  height: clamp(90px, 16vh, 120px);
-
-  transform: translateY(-50%);
-  z-index: 12;
-}
-/* =================================
-   🗺️ FULL MAP — LANDSCAPE MOBILE
-   ================================= */
-
-#fullMap {
-  padding: max(8px, env(safe-area-inset-top))
-           max(8px, env(safe-area-inset-right))
-           max(8px, env(safe-area-inset-bottom))
-           max(8px, env(safe-area-inset-left));
-
-  overflow: hidden;
-}
-
-#fullMapCanvas {
-  width: min(82vh, 90vw);
-  height: min(82vh, 90vw);
-
-  max-width: calc(100vw - 16px);
-  max-height: calc(100vh - 16px);
-}
-
-  #shopActions {
-    top: max(56px, calc(env(safe-area-inset-top) + 48px));
-    right: max(14px, env(safe-area-inset-right));
-    width: min(270px, 36vw);
-  }
-
-  #stats, #radar, #tornadoStatus {
-    padding: 5px 8px;
-    font-size: 10px;
-    line-height: 1.25;
-  }
-
-  #healthBar, #speedBar, #radarBar { max-width: 130px; }
-  .speedReadout { font-size: 13px; }
-  #hint { display: none; }
-
-  #touchControls {
-    position: fixed;
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    bottom: max(28px, env(safe-area-inset-bottom) + 18px);
-    left: max(28px, env(safe-area-inset-left) + 18px);
-    right: max(28px, env(safe-area-inset-right) + 18px);
-    z-index: 15;
-    pointer-events: none;
-  }
-
-  #joystick {
-    position: relative;
-    width: 94px;
-    height: 94px;
-    border: 2px solid rgba(210, 235, 255, 0.55);
-    border-radius: 50%;
-    background: rgba(10, 15, 25, 0.48);
-    box-shadow: inset 0 0 0 12px rgba(127, 208, 255, 0.08);
-    pointer-events: auto;
-    touch-action: none;
-  }
-
-  #joystickKnob {
-    position: absolute;
-    width: 36px;
-    height: 36px;
-    margin: 28px;
-    border: 2px solid #dff4ff;
-    border-radius: 50%;
-    background: rgba(127, 208, 255, 0.7);
-    box-shadow: 0 0 14px rgba(127, 208, 255, 0.4);
-    pointer-events: none;
-  }
-
-  .actionButton {
-    min-width: 74px;
-    min-height: 50px;
-    padding: 6px;
-    border: 1px solid rgba(157, 255, 157, 0.7);
-    border-radius: 10px;
-    color: #102033;
-    background: rgba(157, 255, 157, 0.86);
-    font-size: 10px;
-    font-family: 'Segoe UI', sans-serif;
-    font-weight: 700;
-    line-height: 1.2;
-    pointer-events: auto;
-    touch-action: manipulation;
-  }
-
-  #garage, #probeShop {
-    padding: max(10px, env(safe-area-inset-top)) 16px max(10px, env(safe-area-inset-bottom));
-    gap: 8px;
-  }
-
-  #garage h2, #probeShop h2 { font-size: 20px; }
-  #garageList, #probeShopList { max-width: 760px; gap: 8px; }
-  .vehicleCard, .probeCard { padding: 8px; }
-  #tivDeploymentButton {
-    right: 10px !important;
-    top: 105px !important;
-
-    min-width: 125px;
-    min-height: 44px;
-
-    padding: 9px 10px !important;
-    font-size: 12px !important;
-
-    border-radius: 8px !important;
-}
-}
-/* =========================================
-   📱 COMPACT MOBILE HUD
-   ========================================= */
-
-@media (max-width: 700px) {
-
-  #hud {
-    top: max(56px, calc(env(safe-area-inset-top) + 50px));
-    left: 50%;
-    width: calc(100vw - 16px);
-
-    transform: translateX(-50%);
-  }
-
-  #hudMain {
-    gap: 3px;
-  }
-
-  .hudCard {
-    padding: 5px 6px;
-    border-radius: 6px;
-  }
-
-  .hudLabel {
-    font-size: 6px;
-    margin-bottom: 3px;
-  }
-
-  .hudValue {
-    font-size: 11px;
-  }
-
-  .hudSmall {
-    font-size: 6px;
-  }
-
-  #strongestTornado {
-    margin-top: 2px;
-    font-size: 7px;
-    gap: 3px;
-  }
-
-  .speedMax {
-    font-size: 6px;
-  }
-
-  .hudBar {
-    height: 3px;
-    margin-top: 3px;
-  }
-
-  #hudMenu {
-    width: min(250px, calc(100vw - 16px));
-  }
-
-  #minimap {
-    right: max(8px, env(safe-area-inset-right));
-    bottom: max(112px, calc(env(safe-area-inset-bottom) + 102px));
-    width: 96px;
-    height: 96px;
-  }
-
-  #touchControls {
-    position: fixed;
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-
-    left: max(18px, env(safe-area-inset-left));
-    right: max(18px, env(safe-area-inset-right));
-    bottom: max(18px, env(safe-area-inset-bottom));
-
-    z-index: 15;
-    pointer-events: none;
-  }
+  .vehicleCard, .probeCard { width: 100%; padding: 9px 6px; border-radius: 8px; }
+  .vehicleCard h3, .probeCard h3 { font-size: 13px; margin-bottom: 4px; }
+  .vehicleCard p, .probeCard p { font-size: 10px; line-height: 1.25; margin: 2px 0; }
+  .probeCard button { width: 100%; min-height: 36px; margin-top: 6px; padding: 6px 4px; font-size: 10px; }
+  #garageClose, #probeShopClose { width: 120px; height: 34px; min-height: 34px; flex: none; margin-top: 2px; font-size: 11px; }
 }
 
 /* Very small phones */
 @media (max-width: 380px) {
+  #bottomLeft { width: 128px; }
+  #speedoDial { width: 84px; height: 84px; }
+  #speedoCenter #speedValue { font-size: 16px; }
+  #stormReadout { width: 120px; }
 
-  #hud {
-    width: calc(100vw - 8px);
-  }
-
-  #hudMain {
-    gap: 2px;
-  }
-
-  .hudCard {
-    padding: 4px;
-  }
-
-  .hudLabel {
-    font-size: 5px;
-  }
-
-  .hudValue {
-    font-size: 10px;
-  }
-
-  #strongestTornado {
-    font-size: 6px;
-  }
+  #garage, #probeShop { padding-top: calc(env(safe-area-inset-top) + 42px); }
+  #garage h2, #probeShop h2 { font-size: 18px; }
+  #garageList, #probeShopList { max-height: calc(100dvh - 135px); grid-template-columns: 1fr; }
+  .vehicleCard, .probeCard { padding: 8px; }
 }
+
 /* =========================================================
-   LANDSCAPE PHONE / SMALL HEIGHT
+   LANDSCAPE / SHORT VIEWPORT
    ========================================================= */
 
 @media (max-width: 1000px) and (max-height: 600px) {
 
-    #hud {
-        top: 48px;
-        left: 50%;
-        width: calc(100vw - 90px);
-        max-width: 700px;
-    }
+  #topBar { top: 8px; left: 8px; right: 8px; }
+  #topBarCenter { display: none; }
 
-    #hudMain {
-        gap: 3px;
-    }
+  #actionBar { top: 52px; }
+  .actionIcon { height: 36px; min-width: 42px; }
 
-    .hudCard {
-        min-width: 0;
-        padding: 5px 6px;
-    }
-
-    .hudLabel {
-        font-size: 6px;
-        margin-bottom: 2px;
-    }
-
-    .hudValue {
-        font-size: 11px;
-    }
-
-    .hudSmall {
-        font-size: 6px;
-    }
-
-    #strongestTornado {
-        font-size: 7px;
-        margin-top: 2px;
-    }
-
-    #strongestEF {
-        font-size: 7px;
-    }
-
-    .speedMax {
-        font-size: 6px;
-    }
-
-    .hudBar {
-        height: 3px;
-        margin-top: 3px;
-    }
-
-    /* Keep minimap away from HUD */
-    #minimap {
-        top: 50px;
-        right: 8px;
-        width: 90px;
-        height: 90px;
-    }
-
-    /* Menu button */
-    #menuToggle {
-        top: 8px;
-        left: 8px;
-        width: 34px;
-        height: 34px;
-    }
-
-    /* Fullscreen */
-    #fullscreenButton {
-        top: 8px;
-        right: 8px;
-        width: 34px;
-        height: 34px;
-    }
-
-    /* Dropdown menu */
-    #hudMenu {
-        top: calc(100% + 6px);
-        left: 0;
-        right: auto;
-        width: 230px;
-    }
-}
-/* =========================================================
-   HUD MENU VISIBILITY FIX
-   ========================================================= */
-
-#hud {
-    overflow: visible !important;
-}
-
-#hudMenu {
-    position: fixed;
-    top: 70px;
-    left: 0px;
-    right: auto;
-    width: 250px;
-    max-height: calc(100vh - 70px);
+  #hudMenu {
+    top: 96px;
+    left: 8px;
+    width: 210px;
+    max-height: calc(100vh - 106px);
     overflow-y: auto;
-    z-index: 200;
-}
+  }
 
-@media (max-width: 1000px) and (max-height: 600px) {
-    #hudMenu {
-        top: 48px;
-        left: 10px;
-        width: 300px;
-        max-height: calc(100vh - 58px);
-    }
-}
-@media (max-width:700px){
-#garage,#probeShop{
-padding:calc(env(safe-area-inset-top) + 48px) 10px calc(env(safe-area-inset-bottom) + 10px);
-justify-content:flex-start;
-gap:7px;
-overflow:hidden;
-}
-#garage h2,#probeShop h2{
-font-size:20px;
-margin:0;
-flex:none;
-}
-#probeShopCapacity{
-font-size:11px;
-flex:none;
-}
-#garageList,#probeShopList{
-width:100%;
-max-width:420px;
-max-height:calc(100dvh - 150px);
-overflow-y:auto;
-display:grid;
-grid-template-columns:repeat(2,minmax(0,1fr));
-gap:7px;
-padding:2px;
-}
-.vehicleCard,.probeCard{
-width:100%;
-padding:9px 6px;
-border-radius:8px;
-}
-.vehicleCard h3,.probeCard h3{
-font-size:13px;
-margin-bottom:4px;
-}
-.vehicleCard p,.probeCard p{
-font-size:10px;
-line-height:1.25;
-margin:2px 0;
-}
-.probeCard button{
-width:100%;
-min-height:36px;
-margin-top:6px;
-padding:6px 4px;
-font-size:10px;
-}
-#garageClose,#probeShopClose{
-width:120px;
-height:34px;
-min-height:34px;
-flex:none;
-margin-top:2px;
-font-size:11px;
-}
-#minimap{
-top:165px;
-right:max(8px,env(safe-area-inset-right));
-bottom:auto;
-width:96px;
-height:96px;
-z-index:100;
-}
-}
-@media (max-width:380px){
-#garage,#probeShop{
-padding-top:calc(env(safe-area-inset-top) + 42px);
-}
-#garage h2,#probeShop h2{
-font-size:18px;
-}
-#garageList,#probeShopList{
-max-height:calc(100dvh - 135px);
-grid-template-columns:1fr;
-}
-.vehicleCard,.probeCard{
-padding:8px;
-}
-#minimap{
-top:160px;
-width:82px;
-height:82px;
-}
-}
-@media (orientation:landscape) and (max-height:600px){
-#garage,#probeShop{
-padding:calc(env(safe-area-inset-top) + 38px) 10px calc(env(safe-area-inset-bottom) + 8px);
-gap:5px;
-}
-#garage h2,#probeShop h2{
-font-size:18px;
-}
-#garageList,#probeShopList{
-max-width:760px;
-max-height:calc(100dvh - 105px);
-grid-template-columns:repeat(4,minmax(0,1fr));
-gap:6px;
-}
-.vehicleCard,.probeCard{
-padding:7px 5px;
-}
-.vehicleCard h3,.probeCard h3{
-font-size:12px;
-}
-.vehicleCard p,.probeCard p{
-font-size:9px;
-}
-#garageClose,#probeShopClose{
-height:30px;
-min-height:30px;
-}
-#minimap{
-top:50%;
-right:max(8px,env(safe-area-inset-right));
-bottom:auto;
-width:88px;
-height:88px;
-transform:translateY(-50%);
-z-index:100;
-}
+  #bottomLeft { width: 120px; bottom: 8px; left: 8px; }
+  #minimapWrap { border-radius: 8px; }
+
+  #bottomRight { bottom: 8px; right: 8px; }
+  #speedoDial { width: 86px; height: 86px; }
+  #speedoNeedle { height: 30px; }
+  #speedoCenter #speedValue { font-size: 16px; }
+  #stormReadout { width: 128px; padding: 5px 7px; }
+
+  #touchControls {
+    position: fixed;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    left: max(148px, calc(env(safe-area-inset-left) + 140px));
+    right: max(150px, calc(env(safe-area-inset-right) + 142px));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    z-index: 18;
+    pointer-events: none;
+  }
+
+  #joystick { width: 78px; height: 78px; }
+  #joystickKnob { width: 30px; height: 30px; margin: 24px; }
+  .actionButton { min-width: 64px; min-height: 44px; padding: 5px; font-size: 10px; }
+
+  #garage, #probeShop {
+    padding: calc(env(safe-area-inset-top) + 38px) 10px calc(env(safe-area-inset-bottom) + 8px);
+    gap: 5px;
+  }
+  #garage h2, #probeShop h2 { font-size: 18px; }
+  #garageList, #probeShopList {
+    max-width: 760px;
+    max-height: calc(100dvh - 105px);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .vehicleCard, .probeCard { padding: 7px 5px; }
+  .vehicleCard h3, .probeCard h3 { font-size: 12px; }
+  .vehicleCard p, .probeCard p { font-size: 9px; }
+  #garageClose, #probeShopClose { height: 30px; min-height: 30px; }
 }

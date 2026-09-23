@@ -21,7 +21,7 @@ const SCREEN_SHAKE_CORE_BOOST = 5;
 const SCREEN_SHAKE_BY_CLASS = {EF1: 0.3,EF2: 0.45,EF3: 0.6,EF4: 0.85,EF5: 1,};
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -99,12 +99,17 @@ window.addEventListener('resize', () => {
 });
 
 // Lighting
-const originalHemiSky = 0xa7c5e6;
-const originalHemiGround = 0x26301e;
-const hemiLight = new THREE.HemisphereLight(originalHemiSky, originalHemiGround, 1.1);
+const originalHemiSky = 0xc9e2ff;
+const originalHemiGround = 0x59624d;
+const hemiLight = new THREE.HemisphereLight(originalHemiSky, originalHemiGround, 1.5);
 scene.add(hemiLight);
-scene.add(new THREE.AmbientLight(0x687b9c, 0.25));
-const sun = new THREE.DirectionalLight(0xffe6bd, 2.2);
+const ambientLight = new THREE.AmbientLight(0xa8bdd6, 0.5);
+scene.add(ambientLight);
+const sunMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(8, 24, 24),
+    new THREE.MeshBasicMaterial({color: 0xfff2c2})
+);
+const sun = new THREE.DirectionalLight(0xffe6bd, 4);
 sun.position.set(60, 100, 40);
 sun.castShadow = false;
 sun.shadow.mapSize.set(512, 512);
@@ -116,11 +121,52 @@ sun.shadow.camera.near = 1;
 sun.shadow.camera.far = 260;
 sun.shadow.bias = -0.0002;
 sun.shadow.normalBias = 0.02;
+scene.add(sunMesh);
 scene.add(sun);
 scene.add(sun.target);
-const rimLight = new THREE.DirectionalLight(0x6ca9ff, 0.8);
+const rimLight = new THREE.DirectionalLight(0x6ca9ff, 1);
 rimLight.position.set(-70, 35, -80);
 scene.add(rimLight);
+
+// ---------- Day / Night cycle dressing ----------
+const nightSkyColor = new THREE.Color(0x03050a);
+const duskSkyColor = new THREE.Color(0x2c2138);
+const daySunColor = sun.color.clone();
+const nightSunColor = new THREE.Color(0x1c2c55);
+const duskSunColor = new THREE.Color(0xff9d5c);
+const nightHemiSky = new THREE.Color(0x0c1220);
+const nightHemiGround = new THREE.Color(0x05070a);
+const duskHemiSky = new THREE.Color(0x5c4058);
+const hemiSkyColor = new THREE.Color(originalHemiSky);
+const hemiGroundColor = new THREE.Color(originalHemiGround);
+let hemiTargetIntensity = 1.1;
+const daySkyColor = clearSkyColor.clone();
+let dayTimeHours = 10; // in-game clock, starts at 10:00 like the HUD's default readout
+const DAY_LENGTH_SECONDS = 600; // one full in-game day every 10 real minutes
+const SUN_ORBIT_RADIUS = 140;
+
+const starGeometry = new THREE.BufferGeometry();
+const STAR_COUNT = 420;
+const starPositions = new Float32Array(STAR_COUNT * 3);
+for (let i = 0; i < STAR_COUNT; i++) {
+  const radius = THREE.MathUtils.randFloat(260, 400);
+  const theta = Math.random() * Math.PI * 2;
+  const phi = Math.random() * Math.PI * 0.48;
+  starPositions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+  starPositions[i * 3 + 1] = Math.abs(radius * Math.cos(phi)) + 50;
+  starPositions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+}
+starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+const starMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 1.4, transparent: true, opacity: 0, depthWrite: false });
+const stars = new THREE.Points(starGeometry, starMaterial);
+scene.add(stars);
+
+const moonMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(6, 16, 16),
+  new THREE.MeshBasicMaterial({ color: 0xe8ecff })
+);
+moonMesh.visible = false;
+scene.add(moonMesh);
 
 // Ground
 const groundSize = 1200;
@@ -137,7 +183,7 @@ scene.add(grid);
 // ---------- Roads and buildings ----------
 const structures = [];
 const largeDebris = [];
-const HOUSE_CAP = 40;
+const HOUSE_CAP = 20;
 const HOUSE_RESPAWN_INTERVAL = 60;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.85 };
 const ROAD_SIDEWALK_WIDTH = 1.7;
@@ -1979,6 +2025,56 @@ function triggerThunder() {
   thunderTimer = THREE.MathUtils.randFloat(10, 40) / 1.2;
 }
 
+function updateDayNightCycle(dt) {
+  dayTimeHours = (dayTimeHours + dt * (24 / DAY_LENGTH_SECONDS)) % 24;
+
+  const angle = ((dayTimeHours - 6) / 24) * Math.PI * 2;
+  const sunHeight = Math.sin(angle);
+  const dayFactor = THREE.MathUtils.clamp(sunHeight, 0, 1);
+  const twilightFactor = THREE.MathUtils.clamp(1 - Math.abs(sunHeight) * 1.6, 0, 1);
+  
+  sun.position.set(
+    vehicle.position.x + Math.cos(angle) * SUN_ORBIT_RADIUS,
+    vehicle.position.y + Math.max(6, sunHeight * 110 + 20),
+    vehicle.position.z + 40
+  );
+  sunMesh.position.copy(sun.position);
+  sunMesh.visible = dayFactor > 0.05;
+  sun.target.position.copy(vehicle.position);
+  sun.target.updateMatrixWorld();
+  sun.intensity = THREE.MathUtils.lerp(0.12, 2.2, dayFactor) + twilightFactor * 0.5;
+  sun.color.copy(nightSunColor).lerp(daySunColor, dayFactor).lerp(duskSunColor, twilightFactor * 0.65);
+
+  hemiSkyColor.copy(nightHemiSky).lerp(new THREE.Color(originalHemiSky), dayFactor).lerp(duskHemiSky, twilightFactor * 0.5);
+  hemiGroundColor.copy(nightHemiGround).lerp(new THREE.Color(originalHemiGround), dayFactor);
+  hemiTargetIntensity = THREE.MathUtils.lerp(0.3, 1.1, dayFactor);
+  ambientLight.intensity = THREE.MathUtils.lerp(0.08, 0.25, dayFactor);
+
+  daySkyColor.copy(nightSkyColor).lerp(clearSkyColor, dayFactor).lerp(duskSkyColor, twilightFactor * 0.7);
+
+  stars.position.copy(vehicle.position);
+  stars.material.opacity = THREE.MathUtils.clamp(1 - dayFactor * 1.5, 0, 1);
+  moonMesh.visible = dayFactor < 0.22;
+  moonMesh.position.set(
+    vehicle.position.x - Math.cos(angle) * SUN_ORBIT_RADIUS,
+    vehicle.position.y + Math.max(6, -sunHeight * 110 + 20),
+    vehicle.position.z - 40
+  );
+
+  const timeGlyphEl = document.querySelector('#timeSkipButton .actionGlyph');
+  if (timeGlyphEl) timeGlyphEl.textContent = dayFactor > 0.06 ? '☀️' : '🌙';
+
+  const clockEl = document.getElementById('clockValue');
+  if (clockEl) {
+    const h = Math.floor(dayTimeHours);
+    const m = Math.floor((dayTimeHours - h) * 60);
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    let displayHour = h % 12;
+    if (displayHour === 0) displayHour = 12;
+    clockEl.textContent = `${displayHour}:${m < 10 ? '0' : ''}${m}${ampm}`;
+  }
+}
+
 function updateWeather(dt) {
   const gravity = new THREE.Vector3(0, -18.8, 0);
   thunderTimer -= dt;
@@ -1991,14 +2087,9 @@ function updateWeather(dt) {
   const tornadoVolume = nearestTornado ? THREE.MathUtils.clamp(1 - nearestTornado.distance / TORNADO_AUDIO_RANGE, 0, 1) * 0.75: 0;
   tornadoAudio.volume = THREE.MathUtils.lerp(tornadoAudio.volume, tornadoVolume, Math.min(1, dt * 4));
 
-  // Keep the shadow volume centered on the chase vehicle instead of losing
-  // contact shadows after it drives away from the original spawn point.
-  sun.position.set(vehicle.position.x + 60, vehicle.position.y + 100, vehicle.position.z + 40);
-  sun.target.position.copy(vehicle.position);
-  sun.target.updateMatrixWorld();
-
-  scene.background.lerpColors(clearSkyColor, stormSkyColor, rainAmount);
-  scene.fog.color.lerpColors(clearSkyColor, stormSkyColor, rainAmount);
+  // Sun position/target and base sky color are now driven by updateDayNightCycle().
+  scene.background.lerpColors(daySkyColor, stormSkyColor, rainAmount);
+  scene.fog.color.lerpColors(daySkyColor, stormSkyColor, rainAmount);
   scene.fog.near = THREE.MathUtils.lerp(70, 48, rainAmount);
   scene.fog.far = THREE.MathUtils.lerp(320, 210, rainAmount);
   groundMaterial.roughness = THREE.MathUtils.lerp(0.92, 0.58, rainAmount);
@@ -2012,13 +2103,13 @@ function updateWeather(dt) {
   lightningFlash = Math.max(0, lightningFlash - dt * 4.5);
   hemiFlash = Math.max(0, hemiFlash - dt * 8);
   if (hemiFlash <= 0) {
-    hemiLight.color.setHex(originalHemiSky);
-    hemiLight.groundColor.setHex(originalHemiGround);
-    hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, 1.1, Math.min(1, dt * 8));
+    hemiLight.color.copy(hemiSkyColor);
+    hemiLight.groundColor.copy(hemiGroundColor);
+    hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, hemiTargetIntensity, Math.min(1, dt * 8));
   } else {
-    hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, 1.1, Math.min(1, dt * 8));
+    hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, hemiTargetIntensity, Math.min(1, dt * 8));
   }
-  renderer.toneMappingExposure = 1.15 + lightningFlash * 2.5;
+  renderer.toneMappingExposure = THREE.MathUtils.lerp(0.85, 1.15, THREE.MathUtils.clamp(Math.sin(((dayTimeHours - 6) / 24) * Math.PI * 2), 0, 1)) + lightningFlash * 2.5;
   for (let i = lightningStrikes.length - 1; i >= 0; i--) {
     const strike = lightningStrikes[i];
     strike.life -= dt;
@@ -2318,7 +2409,7 @@ function sedanStrut(batcher, a, b, radius, mat) {
     batcher.add(new THREE.CylinderGeometry(radius, radius, len, 6), mat, new THREE.Matrix4().compose(mid, quat, _sedanS));
 }
 function buildTwistexStyleCar(group) {
-      group.scale.set(0.9, 0.9, 0.9);
+      group.scale.set(0.8, 0.8, 0.8);
     const WHEEL_R = 0.40;
     const WHEEL_W = 0.30;
     const WHEEL_Y = ROAD_SURFACE_Y + WHEEL_R;     // 0.48, same rest height the suspension uses
@@ -2582,7 +2673,7 @@ function chaserStripedBar(parent, w, h, d, x, y, z, stripeFaces, repeat, vertica
 }
 
 function buildHeavyDutyChaser(group) {
-      group.scale.set(0.9, 0.9, 0.9);
+      group.scale.set(0.8, 0.8, 0.8);
     const TIRE_R = 0.72;
     const WHEEL_Y = ROAD_SURFACE_Y + TIRE_R;   // matches updateRoadTireSuspension()
     const FRONT_AXLE_Z = -2.4;
@@ -3368,6 +3459,8 @@ function applyVehicleTier(index) {
   rightTailLight.position.set(1.05, 1.15, 3.35);
 }
   document.getElementById('vehicleName').textContent = tier.name;
+  const topVehicleBadgeEl = document.getElementById('topVehicleBadge');
+  if (topVehicleBadgeEl) topVehicleBadgeEl.textContent = tier.name;
   updateTIVDeploymentButton();
   updateChaserDeploymentButton();
   if (index !== 1) {
@@ -3391,16 +3484,22 @@ scene.add(vehicleGroup);
 applyVehicleTier(0);
 
 // ---------- Tornado ----------
+// ---------- Tornado ----------
 const TORNADO_DANGER_RADIUS = 40;
 const TORNADO_PROBE_RADIUS = 28;
 const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.9, 0.85];
-const TORNADO_CHECK_INTERVAL = 90;
+const TORNADO_CHECK_INTERVAL = 30;
+const TORNADO_EXTRA_SPAWN_CHANCE_1 = 0.40;
+const TORNADO_EXTRA_SPAWN_CHANCE_2 = 0.1;
+const TORNADO_MAX_PRIMARY = 3;
 const TORNADO_DIRECTION_INTERVAL = 20;
 const TORNADO_DIRECTION_CHANCE = 0.5;
 const MAX_DIRECTION_CHANGE = THREE.MathUtils.degToRad(30);
 const TORNADO_SPEED_INTERVAL = 30;
 const TORNADO_DAMAGE_INTERVAL = 2;
-const TORNADO_FADE_DURATION = 12;
+const TORNADO_TRAIL_SAMPLE_INTERVAL = 1.2;
+const TORNADO_TRAIL_MAX_AGE = 40;
+const TORNADO_TRAIL_MAX_POINTS = 40;
 const TORNADO_BOUNDARY = groundSize / 2;
 const TORNADO_PERIMETER_MARGIN = 45;
 const TORNADO_OUTER_ZONE_WIDTH = 10;
@@ -3408,9 +3507,9 @@ const VORTEX_TANGENTIAL_SCALE = 2.8;
 const VORTEX_RADIAL_SUCTION_SCALE = 2.0;
 const VORTEX_OUTER_SUCTION_SCALE = 1.2;
 const VORTEX_SUCTION_BY_CLASS = { EF3: 1.5, EF4: 2, EF5: 3 };
-const VORTEX_DRAG_SCALE = 1.5;         // how much forward speed bleeds off in the wind field
-const VORTEX_EJECTION_SCALE = 1.5;     // extra radial kick for violent (EF4/EF5) cores
-const VORTEX_LIFT_SCALE = 40;          // upward draft strength at the vortex core
+const VORTEX_DRAG_SCALE = 1.5;
+const VORTEX_EJECTION_SCALE = 1.5;
+const VORTEX_LIFT_SCALE = 40;
 const VORTEX_LIFT_BY_CLASS_AND_TIER = {
   EF3: [18, 3, 0, 0],
   EF4: [45, 12, 2, 0],
@@ -3420,7 +3519,7 @@ const VEHICLE_GRAVITY = 18.8;
 const CORE_LAUNCH_UPWARD_SPEED = 14;
 const CORE_LAUNCH_SPEED_BY_CLASS = {EF3:5, EF4: 18, EF5: 28 };
 const CORE_LAUNCH_DELAY = 1.25;
-const PROBE_ZONE_DRAG_SCALE = 5.5;     // extra speed loss inside the green probe line
+const PROBE_ZONE_DRAG_SCALE = 5.5;
 const RED_ZONE_PULL_SPEED_BY_CLASS = {
   EF3: [35, 12, 2, 0],
   EF4: [70, 28, 6, 1],
@@ -3488,107 +3587,415 @@ function disposeObject3D(root) {
 }
 function getTornadoSpawnAndDirection() {
   const perimeter = TORNADO_BOUNDARY - TORNADO_PERIMETER_MARGIN;
-
   const sides = ['north', 'south', 'east', 'west'];
-
-  // Pick a random spawn side.
-  const spawnSide =
-    sides[Math.floor(Math.random() * sides.length)];
-
-  // Pick a different target side.
-  const targetSides = sides.filter(
-    side => side !== spawnSide
-  );
-
-  const targetSide =
-    targetSides[Math.floor(Math.random() * targetSides.length)];
-
-  // Random position along each side.
-  const spawnAlong =
-    THREE.MathUtils.randFloat(-perimeter, perimeter);
-
-  const targetAlong =
-    THREE.MathUtils.randFloat(-perimeter, perimeter);
-
+  const spawnSide = sides[Math.floor(Math.random() * sides.length)];
+  const targetSides = sides.filter(side => side !== spawnSide);
+  const targetSide = targetSides[Math.floor(Math.random() * targetSides.length)];
+  const spawnAlong = THREE.MathUtils.randFloat(-perimeter, perimeter);
+  const targetAlong = THREE.MathUtils.randFloat(-perimeter, perimeter);
   let spawn;
   let target;
-
-  // Spawn position.
   switch (spawnSide) {
-    case 'north':
-      spawn = new THREE.Vector2(
-        spawnAlong,
-        -perimeter
-      );
-      break;
-
-    case 'south':
-      spawn = new THREE.Vector2(
-        spawnAlong,
-        perimeter
-      );
-      break;
-
-    case 'east':
-      spawn = new THREE.Vector2(
-        perimeter,
-        spawnAlong
-      );
-      break;
-
-    case 'west':
-      spawn = new THREE.Vector2(
-        -perimeter,
-        spawnAlong
-      );
-      break;
+    case 'north': spawn = new THREE.Vector2(spawnAlong, -perimeter); break;
+    case 'south': spawn = new THREE.Vector2(spawnAlong, perimeter); break;
+    case 'east': spawn = new THREE.Vector2(perimeter, spawnAlong); break;
+    case 'west': spawn = new THREE.Vector2(-perimeter, spawnAlong); break;
   }
-
-  // Target position.
   switch (targetSide) {
-    case 'north':
-      target = new THREE.Vector2(
-        targetAlong,
-        -perimeter
-      );
-      break;
-
-    case 'south':
-      target = new THREE.Vector2(
-        targetAlong,
-        perimeter
-      );
-      break;
-
-    case 'east':
-      target = new THREE.Vector2(
-        perimeter,
-        targetAlong
-      );
-      break;
-
-    case 'west':
-      target = new THREE.Vector2(
-        -perimeter,
-        targetAlong
-      );
-      break;
+    case 'north': target = new THREE.Vector2(targetAlong, -perimeter); break;
+    case 'south': target = new THREE.Vector2(targetAlong, perimeter); break;
+    case 'east': target = new THREE.Vector2(perimeter, targetAlong); break;
+    case 'west': target = new THREE.Vector2(-perimeter, targetAlong); break;
   }
-
-  // Initial direction = spawn → target.
-  const direction = target
-    .clone()
-    .sub(spawn)
-    .normalize();
-
-  return {
-    spawn,
-    target,
-    direction,
-    spawnSide,
-    targetSide
-  };
+  const direction = target.clone().sub(spawn).normalize();
+  return { spawn, target, direction, spawnSide, targetSide };
 }
+
+function twHash(x, y, z) {
+  const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+function twValueNoise3D(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const xf = x - xi, yf = y - yi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+  const w = zf * zf * (3 - 2 * zf);
+  const c000 = twHash(xi, yi, zi), c100 = twHash(xi + 1, yi, zi);
+  const c010 = twHash(xi, yi + 1, zi), c110 = twHash(xi + 1, yi + 1, zi);
+  const c001 = twHash(xi, yi, zi + 1), c101 = twHash(xi + 1, yi, zi + 1);
+  const c011 = twHash(xi, yi + 1, zi + 1), c111 = twHash(xi + 1, yi + 1, zi + 1);
+  const x00 = THREE.MathUtils.lerp(c000, c100, u), x10 = THREE.MathUtils.lerp(c010, c110, u);
+  const x01 = THREE.MathUtils.lerp(c001, c101, u), x11 = THREE.MathUtils.lerp(c011, c111, u);
+  const y0 = THREE.MathUtils.lerp(x00, x10, v), y1 = THREE.MathUtils.lerp(x01, x11, v);
+  return THREE.MathUtils.lerp(y0, y1, w) * 2 - 1;
+}
+function twFbm3D(x, y, z, octaves = 4) {
+  let amp = 0.5, freq = 1, sum = 0, norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += twValueNoise3D(x * freq, y * freq, z * freq) * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.05;
+  }
+  return sum / norm;
+}
+
+const TORNADO_NOISE_GLSL = `
+float twHash3(vec3 p){
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+float twValueNoise(vec3 p){
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  vec3 u = f * f * (3.0 - 2.0 * f);
+  float a = twHash3(i + vec3(0,0,0));
+  float b = twHash3(i + vec3(1,0,0));
+  float c = twHash3(i + vec3(0,1,0));
+  float d = twHash3(i + vec3(1,1,0));
+  float e = twHash3(i + vec3(0,0,1));
+  float f1 = twHash3(i + vec3(1,0,1));
+  float g = twHash3(i + vec3(0,1,1));
+  float h = twHash3(i + vec3(1,1,1));
+  float x1 = mix(a,b,u.x);
+  float x2 = mix(c,d,u.x);
+  float x3 = mix(e,f1,u.x);
+  float x4 = mix(g,h,u.x);
+  float y1 = mix(x1,x2,u.y);
+  float y2 = mix(x3,x4,u.y);
+  return mix(y1,y2,u.z) * 2.0 - 1.0;
+}
+float twFbm(vec3 p, int octaves){
+  float amp = 0.5;
+  float freq = 1.0;
+  float sum = 0.0;
+  float norm = 0.0;
+  for(int i = 0; i < 6; i++){
+    if(i >= octaves) break;
+    sum += twValueNoise(p * freq) * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.07;
+  }
+  return sum / max(norm, 0.0001);
+}
+vec3 twCurl(vec3 p){
+  float e = 0.15;
+  float n1 = twFbm(p + vec3(0.0,e,0.0), 3);
+  float n2 = twFbm(p - vec3(0.0,e,0.0), 3);
+  float n3 = twFbm(p + vec3(0.0,0.0,e), 3);
+  float n4 = twFbm(p - vec3(0.0,0.0,e), 3);
+  float n5 = twFbm(p + vec3(e,0.0,0.0), 3);
+  float n6 = twFbm(p - vec3(e,0.0,0.0), 3);
+  float dx = (n1 - n2) / (2.0 * e);
+  float dy = (n3 - n4) / (2.0 * e);
+  float dz = (n5 - n6) / (2.0 * e);
+  return vec3(dy - dz, dz - dx, dx - dy);
+}
+`;
+
+function buildFunnelMaterial(opts) {
+  const uniforms = {
+    uTime: { value: 0 },
+    uColorTop: { value: new THREE.Color(opts.colorTop) },
+    uColorBottom: { value: new THREE.Color(opts.colorBottom) },
+    uSunDir: { value: new THREE.Vector3(0.4, 0.85, 0.3) },
+    uSunColor: { value: new THREE.Color(0xfff1d8) },
+    uTurbulence: { value: opts.turbulence },
+    uTwist: { value: opts.twist },
+    uSeed: { value: opts.seed },
+    uBottomFrac: { value: 0 },
+    uOpacity: { value: opts.opacity },
+    uDensity: { value: 1 },
+    uSpinDir: { value: 1 }
+  };
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false,
+    vertexShader: `
+      uniform float uTime;
+      uniform float uTurbulence;
+      uniform float uTwist;
+      uniform float uSeed;
+      uniform float uSpinDir;
+      varying float vHeight;
+      varying float vNoise;
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+      ${TORNADO_NOISE_GLSL}
+      void main(){
+        vHeight = uv.y;
+        float angle = atan(position.z, position.x);
+        float radius = length(position.xz);
+        float twistAngle = angle + uTwist * uSpinDir * (1.0 - vHeight) + uTime * 0.6 * uSpinDir;
+        vec3 samplePos = vec3(cos(twistAngle) * 2.0, position.y * 0.12 + uTime * 0.35, sin(twistAngle) * 2.0) + uSeed;
+        float largeN = twFbm(samplePos * 0.5, 3);
+        float medN = twFbm(samplePos * 1.6 + vec3(4.1,0.0,1.7), 3);
+        float smallN = twFbm(samplePos * 4.2 + vec3(9.3,2.2,0.0), 2);
+        float turb = largeN * 0.55 + medN * 0.32 + smallN * 0.18;
+        vNoise = turb * 0.5 + 0.5;
+        float newRadius = max(radius * (1.0 + turb * uTurbulence), 0.05);
+        vec3 displaced = vec3(cos(angle) * newRadius, position.y + largeN * 1.1, sin(angle) * newRadius);
+        vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - worldPos.xyz);
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColorTop;
+      uniform vec3 uColorBottom;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform float uBottomFrac;
+      uniform float uOpacity;
+      uniform float uDensity;
+      varying float vHeight;
+      varying float vNoise;
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+      void main(){
+        float heightMask = smoothstep(uBottomFrac - 0.05, uBottomFrac + 0.08, vHeight);
+        float edgeBreak = mix(1.0, vNoise, 0.6);
+        float diffuse = max(dot(vNormalW, normalize(uSunDir)), 0.0) * 0.55 + 0.45;
+        float fresnel = pow(1.0 - max(dot(vNormalW, vViewDir), 0.0), 2.0);
+        vec3 base = mix(uColorBottom, uColorTop, vHeight);
+        vec3 lit = base * diffuse * uSunColor + fresnel * 0.25;
+        float alpha = uOpacity * uDensity * heightMask * edgeBreak * (0.5 + 0.5 * fresnel);
+        if(alpha < 0.01) discard;
+        gl_FragColor = vec4(lit, alpha);
+      }
+    `
+  });
+  return material;
+}
+
+function buildDustMaterial(seed) {
+  const uniforms = {
+    uTime: { value: 0 },
+    uColor: { value: new THREE.Color(0x8f7d63) },
+    uSeed: { value: seed },
+    uRadiusScale: { value: 0.2 },
+    uOpacity: { value: 0.55 },
+    uSpinDir: { value: 1 },
+    uVortexCount: { value: 0 },
+    uVortexData: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }
+  };
+  return new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false,
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vLocalPos;
+      void main(){
+        vUv = uv;
+        vLocalPos = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uColor;
+      uniform float uSeed;
+      uniform float uOpacity;
+      uniform float uSpinDir;
+      uniform int uVortexCount;
+      uniform vec3 uVortexData[3];
+      varying vec2 vUv;
+      varying vec3 vLocalPos;
+      ${TORNADO_NOISE_GLSL}
+      void main(){
+        float radius = length(vLocalPos.xz);
+        float angle = atan(vLocalPos.z, vLocalPos.x);
+        float swirl = angle * 2.5 + radius * 0.3 - uTime * 1.4 * uSpinDir;
+        vec3 samplePos = vec3(cos(swirl) * radius * 0.3, radius * 0.15, sin(swirl) * radius * 0.3) + uSeed;
+        float n = twFbm(samplePos, 4);
+        float bulge = 0.0;
+        for(int i = 0; i < 3; i++){
+          if(i >= uVortexCount) break;
+          vec2 vp = uVortexData[i].xy;
+          float d = distance(vLocalPos.xz, vp);
+          bulge += smoothstep(uVortexData[i].z, 0.0, d) * 0.4;
+        }
+        float edgeFalloff = smoothstep(1.0, 0.55, vUv.y);
+        float alpha = uOpacity * edgeFalloff * (0.45 + 0.55 * (n * 0.5 + 0.5)) + bulge;
+        if(alpha < 0.015) discard;
+        gl_FragColor = vec4(uColor * (0.8 + 0.4 * n), clamp(alpha, 0.0, 1.0));
+      }
+    `
+  });
+}
+
+function buildWallCloudMaterial(seed) {
+  const uniforms = {
+    uTime: { value: 0 },
+    uSeed: { value: seed },
+    uColor: { value: new THREE.Color(0x3c4553) },
+    uOpacity: { value: 0.7 }
+  };
+  return new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false,
+    vertexShader: `
+      varying vec3 vLocal;
+      void main(){
+        vLocal = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uSeed;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec3 vLocal;
+      ${TORNADO_NOISE_GLSL}
+      void main(){
+        float radius = length(vLocal.xz);
+        float n = twFbm(vec3(vLocal.x * 0.15, uTime * 0.2, vLocal.z * 0.15) + uSeed, 4);
+        float edge = smoothstep(1.0, 0.4, radius / 12.0 + n * 0.25);
+        float darken = 1.0 - smoothstep(0.0, 6.0, radius) * 0.3;
+        float alpha = uOpacity * edge;
+        if(alpha < 0.02) discard;
+        gl_FragColor = vec4(uColor * darken, alpha);
+      }
+    `
+  });
+}
+
+const TORNADO_DEBRIS_TYPES = [
+  { geometry: new THREE.BoxGeometry(1, 0.6, 1), color: 0x4a4f55, massScale: 1.4, riseScale: 0.5 },
+  { geometry: new THREE.BoxGeometry(1, 0.08, 0.35), color: 0x6b8f4d, massScale: 0.3, riseScale: 1.4 },
+  { geometry: new THREE.IcosahedronGeometry(0.5, 0), color: 0x5c5346, massScale: 2.2, riseScale: 0.25 },
+  { geometry: new THREE.CylinderGeometry(0.06, 0.06, 1.2, 5), color: 0x5a4632, massScale: 0.7, riseScale: 0.8 }
+];
+
+function createTornadoDebrisSystem(tornadoClass, group) {
+  const totalCount = Math.max(12, Math.round(18 + tornadoClass.size * 10));
+  const perType = Math.max(4, Math.round(totalCount / TORNADO_DEBRIS_TYPES.length));
+  const meshes = [];
+  const data = [];
+  TORNADO_DEBRIS_TYPES.forEach((type) => {
+    const material = new THREE.MeshStandardMaterial({ color: type.color, roughness: 1, metalness: 0 });
+    const mesh = new THREE.InstancedMesh(type.geometry, material, perType);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    group.add(mesh);
+    meshes.push(mesh);
+    for (let i = 0; i < perType; i++) {
+      data.push({
+        mesh,
+        index: i,
+        angle: Math.random() * Math.PI * 2,
+        radius: THREE.MathUtils.randFloat(4, 12) * tornadoClass.size,
+        height: THREE.MathUtils.randFloat(0.3, 6),
+        maxHeight: THREE.MathUtils.randFloat(14, 30) * Math.max(0.6, tornadoClass.size),
+        phase: Math.random() * 10,
+        spinRateX: THREE.MathUtils.randFloat(1, 4),
+        spinRateY: THREE.MathUtils.randFloat(1, 4),
+        spinRateZ: THREE.MathUtils.randFloat(1, 4),
+        massScale: type.massScale * THREE.MathUtils.randFloat(0.7, 1.3),
+        riseScale: type.riseScale * THREE.MathUtils.randFloat(0.7, 1.3),
+        cycle: THREE.MathUtils.randFloat(6, 14)
+      });
+    }
+  });
+  return { meshes, data, totalActive: data.length };
+}
+
+function createTornadoSubVortices(tornadoClass, parentGroup) {
+  const count = tornadoClass.size >= 1.75 ? 3 : tornadoClass.size >= 1.25 ? 2 : 0;
+  const list = [];
+  if (!parentGroup || count === 0) return list;
+
+  // Shared geometry for all sub-funnels on this tornado — thinner/shorter than the main funnel
+  // (main funnel: CylinderGeometry(15, 4.2, 82, ...)), same open-ended stretch from ground to top.
+  const subFunnelGeometry = new THREE.CylinderGeometry(3.2, 0.9, 80, 28, 28, true);
+
+  for (let i = 0; i < count; i++) {
+    const seed = Math.random() * 500;
+    const funnelMaterial = buildFunnelMaterial({
+      colorTop: 0x8a9aab,
+      colorBottom: 0xb8c3cc,
+      turbulence: 0.55,
+      twist: 4.2,
+      seed,
+      opacity: 0.65
+    });
+
+    const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
+    funnel.position.y = 40; // matches main funnel's vertical placement (height 80 -> centered at 40)
+    funnel.castShadow = false;
+    funnel.receiveShadow = false;
+    parentGroup.add(funnel);
+
+    const dustMaterial = new THREE.MeshBasicMaterial({
+      color: 0x5d5a55,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const dust = new THREE.Mesh(
+      new THREE.RingGeometry(0.3, THREE.MathUtils.randFloat(0.9, 1.6), 28),
+      dustMaterial
+    );
+    dust.rotation.x = -Math.PI / 2;
+    parentGroup.add(dust);
+
+    list.push({
+      angle: Math.random() * Math.PI * 2,
+      radius: THREE.MathUtils.randFloat(6, 12) * Math.min(1.15, tornadoClass.size),
+      orbitSpeed: THREE.MathUtils.randFloat(0.7, 1.35),
+      spinSpeed: THREE.MathUtils.randFloat(3, 6),
+      strength: THREE.MathUtils.randFloat(0.9, 1.35),
+      phase: Math.random() * Math.PI * 2,
+      spinDirectionSelf: Math.random() < 0.5 ? 1 : -1,
+      funnel,
+      dust
+    });
+  }
+  return list;
+}
+
+function getTornadoWind(tornado, position, out) {
+  const result = out || new THREE.Vector3();
+  const dx = position.x - tornado.group.position.x;
+  const dz = position.z - tornado.group.position.z;
+  const dist = Math.max(Math.hypot(dx, dz), 0.001);
+  const height = Math.max(0, position.y);
+  const core = Math.max(tornado.coreRadius, 0.5);
+  const strengthScalar = tornado.class.size * (tornado.lifecycleStrength ?? 1);
+  const tangentialMag = dist < core
+    ? (dist / core) * strengthScalar * 26
+    : (core / dist) * strengthScalar * 26;
+  const radialMag = dist < core
+    ? strengthScalar * 3 * (dist / core)
+    : -strengthScalar * 5 * (core / dist);
+  const updraft = strengthScalar * 9 * Math.exp(-dist / (core * 2.2)) * Math.max(0, 1 - height / 55);
+  const turb = twFbm3D(dx * 0.06, height * 0.06 + tornado.age * 0.5, dz * 0.06, 3) * strengthScalar * 1.6;
+  const radialX = dx / dist, radialZ = dz / dist;
+  const tangX = -radialZ * tornado.spinDirection, tangZ = radialX * tornado.spinDirection;
+  result.set(
+    radialX * radialMag + tangX * tangentialMag + turb * radialX,
+    updraft,
+    radialZ * radialMag + tangZ * tangentialMag + turb * radialZ
+  );
+  return result;
+}
+
 function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=null){
   const tornadoClass=forcedClass||chooseTornadoClass();
 
@@ -3608,324 +4015,212 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const orbitRadius=parent?parent.dangerRadius*THREE.MathUtils.randFloat(0.55,0.85):0;
   const path = !parent ? getTornadoSpawnAndDirection() : null;
   if(parent){
-  group.position.set(
-    parent.group.position.x+Math.cos(orbitAngle)*orbitRadius,
-    0,
-    parent.group.position.z+Math.sin(orbitAngle)*orbitRadius
-  );
-}else{
-  group.position.set(
-    path.spawn.x,
-    0,
-    path.spawn.y
-  );
-}
+    group.position.set(
+      parent.group.position.x+Math.cos(orbitAngle)*orbitRadius,
+      0,
+      parent.group.position.z+Math.sin(orbitAngle)*orbitRadius
+    );
+  }else{
+    group.position.set(path.spawn.x, 0, path.spawn.y);
+  }
 
-  group.scale.set(
-    3*tornadoClass.size,
-    tornadoClass.size,
-    3*tornadoClass.size
-  );
-
+  group.scale.set(3*tornadoClass.size, tornadoClass.size, 3*tornadoClass.size);
   scene.add(group);
 
-  const funnelMaterial=new THREE.MeshStandardMaterial({
-    color:0xb9c5d0,
-    transparent:true,
-    opacity:0.38,
-    roughness:1,
-    metalness:0,
-    side:THREE.DoubleSide,
-    depthWrite:false
-  });
+  const seed = Math.random() * 500;
+  const spinDirection = Math.random() < 0.5 ? 1 : -1;
 
-  const funnel=new THREE.Mesh(
-    new THREE.CylinderGeometry(3.5,14,80,32,6,true),
-    funnelMaterial
+  const outerFunnelMaterial = buildFunnelMaterial({
+    colorTop: 0x9fb0c2,
+    colorBottom: 0xc9d4de,
+    turbulence: 0.42,
+    twist: 3.2,
+    seed,
+    opacity: 1
+  });
+  const funnel = new THREE.Mesh(
+    new THREE.CylinderGeometry(25, 8, 82, 56, 48, true),
+    outerFunnelMaterial
   );
-  funnel.position.y=40;
-  funnel.rotation.x=Math.PI;
-  funnel.castShadow=false;
-  funnel.receiveShadow=false;
+  funnel.position.y = 41;
+  funnel.castShadow = false;
+  funnel.receiveShadow = false;
   group.add(funnel);
-
-  const innerFunnelMaterial=new THREE.MeshStandardMaterial({
-    color:0x435363,
-    transparent:true,
-    opacity:0.42,
-    roughness:1,
-    metalness:0,
-    side:THREE.DoubleSide,
-    depthWrite:false
-  });
-
-  const innerFunnel=new THREE.Mesh(
-    new THREE.CylinderGeometry(2.2,8,54,24,5,true),
-    innerFunnelMaterial
-  );
-  innerFunnel.position.y=27;
-  innerFunnel.rotation.x=Math.PI;
-  innerFunnel.castShadow=false;
-  innerFunnel.receiveShadow=false;
-  group.add(innerFunnel);
-
-  const dustMaterial=new THREE.MeshStandardMaterial({
-    color:0x8f8273,
-    transparent:true,
-    opacity:0.5,
-    roughness:1,
-    metalness:0,
-    side:THREE.DoubleSide,
-    depthWrite:false
-  });
-
-  const tornadoDust=new THREE.Mesh(
-    new THREE.CylinderGeometry(13,3.2,1.8,72,4,true),
+  
+  const dustMaterial = buildDustMaterial(seed + 71);
+  const tornadoDust = new THREE.Mesh(
+    new THREE.CylinderGeometry(14, 2.5, 2.2, 80, 6, true),
     dustMaterial
   );
-  tornadoDust.position.y=0.9;
-  tornadoDust.castShadow=false;
-  tornadoDust.receiveShadow=false;
+  tornadoDust.position.y = 1.1;
+  tornadoDust.castShadow = false;
+  tornadoDust.receiveShadow = false;
   group.add(tornadoDust);
 
-  const dustParticleCount=Math.round(25+tornadoClass.size*10);
-  const dustPositions=new Float32Array(dustParticleCount*3);
-  const dustAngles=new Float32Array(dustParticleCount);
-  const dustRadii=new Float32Array(dustParticleCount);
-  const dustHeights=new Float32Array(dustParticleCount);
-
-  for(let i=0;i<dustParticleCount;i++){
-    dustAngles[i]=Math.random()*Math.PI*2;
-    dustRadii[i]=THREE.MathUtils.randFloat(3.5,14);
-    dustHeights[i]=THREE.MathUtils.randFloat(0.15,3.2);
-
-    dustPositions[i*3]=Math.cos(dustAngles[i])*dustRadii[i];
-    dustPositions[i*3+1]=dustHeights[i];
-    dustPositions[i*3+2]=Math.sin(dustAngles[i])*dustRadii[i];
-  }
-
-  const dustParticleGeometry=new THREE.BufferGeometry();
-  dustParticleGeometry.setAttribute(
-    'position',
-    new THREE.BufferAttribute(dustPositions,3)
-  );
-
-  const dustParticles=new THREE.Points(
-    dustParticleGeometry,
-    new THREE.PointsMaterial({
-      color:0x887b6b,
-      size:0.34,
-      transparent:true,
-      opacity:0.44,
-      depthWrite:false
-    })
-  );
-
-  dustParticles.userData={
-    angles:dustAngles,
-    radii:dustRadii,
-    heights:dustHeights
-  };
-
-  dustParticles.castShadow=false;
-  dustParticles.receiveShadow=false;
-  group.add(dustParticles);
-
-  const debris=new THREE.Group();
-
-  const debrisCount=parent
-    ? Math.max(12,Math.round(16*tornadoClass.size))
-    : Math.max(10,Math.round(12*tornadoClass.size));
-
-  // Two shared materials per tornado instead of one brand-new material per
-  // chunk (was up to 32 unique materials per tornado for no visual gain —
-  // they only ever used one of two colors).
-  const debrisMaterialA=new THREE.MeshStandardMaterial({color:0x4a4f55,roughness:1,metalness:0});
-  const debrisMaterialB=new THREE.MeshStandardMaterial({color:0x68635b,roughness:1,metalness:0});
-
-  for(let i=0;i<debrisCount;i++){
-    const piece=new THREE.Mesh(
-      new THREE.BoxGeometry(
-        0.35+Math.random()*0.7*tornadoClass.size,
-        0.2+Math.random()*0.35*tornadoClass.size,
-        0.35+Math.random()*0.7*tornadoClass.size
-      ),
-      Math.random()<0.5?debrisMaterialA:debrisMaterialB
-    );
-
-    const angle=(i/debrisCount)*Math.PI*2+Math.random()*0.3;
-    const radius=5+(i%4)*2.5+Math.random()*1.5;
-
-    piece.position.set(
-      Math.cos(angle)*radius,
-      3.5+(i%5)*5+Math.random()*1.5,
-      Math.sin(angle)*radius
-    );
-
-    piece.rotation.set(
-      Math.random()*Math.PI,
-      Math.random()*Math.PI,
-      Math.random()*Math.PI
-    );
-
-    piece.castShadow=false;
-    piece.receiveShadow=false;
-    debris.add(piece);
-  }
-
-  group.add(debris);
-
-  const cloudCluster=new THREE.Group();
-
-  const tornadoCloudGeometry=new THREE.SphereGeometry(5,16,10);
-
-  const tornadoCloudMaterial=new THREE.MeshStandardMaterial({
-    color:0x627283,
-    roughness:1,
-    metalness:0,
-    transparent:true,
-    opacity:0.72,
-    depthWrite:false
+  const hazeMaterial = new THREE.MeshBasicMaterial({
+    color: 0xcdd6e0,
+    transparent: true,
+    opacity: 0.08,
+    side: THREE.DoubleSide,
+    depthWrite: false
   });
+  const haze = new THREE.Mesh(new THREE.CircleGeometry(26, 32), hazeMaterial);
+  haze.rotation.x = -Math.PI / 2;
+  haze.position.y = 0.4;
+  haze.castShadow = false;
+  haze.receiveShadow = false;
+  group.add(haze);
 
-  const isTinySubtornado=
-    parent&&tornadoClass.name==='EF0.5';
+  const debrisSystem = createTornadoDebrisSystem(tornadoClass, group);
+  const subVortices = createTornadoSubVortices(tornadoClass,group);
 
-  const isEf1=
-    tornadoClass.name==='EF1';
+  const cloudCluster = new THREE.Group();
+  const tornadoCloudGeometry = new THREE.SphereGeometry(5, 16, 10);
+  const tornadoCloudMaterial = new THREE.MeshStandardMaterial({
+    color: 0x627283,
+    roughness: 1,
+    metalness: 0,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false
+  });
+  const isTinySubtornado = parent && tornadoClass.name === 'EF0.5';
+const cloudCount = isTinySubtornado
+  ? 14
+  : THREE.MathUtils.clamp(Math.round(14 + tornadoClass.size * 2), 14, 28);
 
-  const cloudCount=
-    isTinySubtornado
-      ? 14
-      : isEf1
-      ? 6
-      : Math.max(10,Math.round(8+tornadoClass.size*6));
+for (let i = 0; i < cloudCount; i++) {
+  const cloudPuff = new THREE.Mesh(tornadoCloudGeometry, tornadoCloudMaterial);
+  const cloudAngle = Math.random() * Math.PI * 2;
+  // Vary radius per-puff instead of one shared value — gives depth/volume instead of a ring
+  const cloudRadius = THREE.MathUtils.randFloat(18, 26);
+  // Spread puffs across a real vertical range, layered rather than flat
+  const heightJitter = THREE.MathUtils.randFloat(-6, 8) * (isTinySubtornado ? 0.6 : 1);
 
-  for(let i=0;i<cloudCount;i++){
-    const cloudPuff=new THREE.Mesh(
-      tornadoCloudGeometry,
-      tornadoCloudMaterial
-    );
-
-    const cloudAngle=
-      (i/cloudCount)*Math.PI*2+
-      THREE.MathUtils.randFloat(-0.12,0.12);
-
-    const cloudRadius=
-      isEf1
-        ? THREE.MathUtils.randFloat(9,14)
-        : THREE.MathUtils.randFloat(4,8)*
-          (isTinySubtornado?1:tornadoClass.size);
-
-    cloudPuff.position.set(
-      Math.cos(cloudAngle)*cloudRadius,
-      isEf1
-        ? THREE.MathUtils.randFloat(38,42)
-        : 38+
-          THREE.MathUtils.randFloatSpread(
-            isTinySubtornado?3.5:2.5
-          )*tornadoClass.size,
-      Math.sin(cloudAngle)*cloudRadius
-    );
-
-    cloudPuff.scale.set(
-      THREE.MathUtils.randFloat(1.1,2.1),
-      THREE.MathUtils.randFloat(0.5,0.9),
-      THREE.MathUtils.randFloat(0.8,1.4)
-    );
-
-    cloudPuff.rotation.y=Math.random()*Math.PI*2;
-    cloudPuff.castShadow=false;
-    cloudPuff.receiveShadow=false;
-
-    cloudCluster.add(cloudPuff);
-  }
-
-  cloudCluster.position.y=parent?22/tornadoClass.size:62;
-
-  if(parent){
-    cloudCluster.scale.setScalar(isTinySubtornado?1:0.65);
-  }
-
-  if(tornadoClass.size<1){
-    cloudCluster.scale.y/=tornadoClass.size;
-  }
-
-  cloudCluster.rotation.y=Math.random()*Math.PI*2;
-  group.add(cloudCluster);
-
-  const dangerRing=new THREE.Mesh(
-    new THREE.RingGeometry(
-      TORNADO_DANGER_RADIUS,
-      TORNADO_DANGER_RADIUS+0.5,
-      64
-    ),
-    new THREE.MeshBasicMaterial({
-      color:0xff4d4d,
-      transparent:true,
-      opacity:0.75,
-      side:THREE.DoubleSide,
-      depthWrite:false
-    })
+  cloudPuff.position.set(
+    Math.cos(cloudAngle) * cloudRadius,
+    38 + heightJitter,
+    Math.sin(cloudAngle) * cloudRadius
   );
 
-  dangerRing.rotation.x=-Math.PI/2;
-  dangerRing.scale.set(1/3,1/3,1/3);
-  dangerRing.position.y=0.05;
-  dangerRing.castShadow=false;
-  dangerRing.receiveShadow=false;
+  // Less flattening — closer to spherical so puffs read as volumetric, not disc-like
+  cloudPuff.scale.set(
+    THREE.MathUtils.randFloat(1.2, 2.3),
+    THREE.MathUtils.randFloat(0.9, 1.5),
+    THREE.MathUtils.randFloat(1.1, 2.0)
+  );
+  cloudPuff.rotation.set(
+    THREE.MathUtils.randFloat(-0.3, 0.3),
+    Math.random() * Math.PI * 2,
+    THREE.MathUtils.randFloat(-0.3, 0.3)
+  );
+  cloudPuff.castShadow = false;
+  cloudPuff.receiveShadow = false;
+  cloudCluster.add(cloudPuff);
+}
+
+// A few extra puffs stacked higher to give the cluster a "top" instead of a flat cap
+const topPuffCount = isTinySubtornado ? 3 : Math.round(4 + tornadoClass.size);
+for (let i = 0; i < topPuffCount; i++) {
+  const topPuff = new THREE.Mesh(tornadoCloudGeometry, tornadoCloudMaterial);
+  const angle = Math.random() * Math.PI * 2;
+  const radius = THREE.MathUtils.randFloat(2, 8);
+  topPuff.position.set(
+    Math.cos(angle) * radius,
+    44 + THREE.MathUtils.randFloat(0, 6),
+    Math.sin(angle) * radius
+  );
+  topPuff.scale.set(
+    THREE.MathUtils.randFloat(1.0, 1.8),
+    THREE.MathUtils.randFloat(0.9, 1.4),
+    THREE.MathUtils.randFloat(1.0, 1.8)
+  );
+  topPuff.rotation.y = Math.random() * Math.PI * 2;
+  cloudCluster.add(topPuff);
+}
+
+if (!parent) {
+  cloudCluster.position.y = 62;
+  if (tornadoClass.size < 1) { cloudCluster.scale.y /= tornadoClass.size; }
+  cloudCluster.rotation.y = Math.random() * Math.PI * 2;
+  group.add(cloudCluster);
+}
+
+  const wallCloudMaterial = buildWallCloudMaterial(seed + 12);
+  const wallCloud = new THREE.Mesh(new THREE.CircleGeometry(11, 40), wallCloudMaterial);
+  wallCloud.rotation.x = Math.PI / 2;
+  wallCloud.position.y = cloudCluster.position.y - 3;
+  wallCloud.castShadow = false;
+  wallCloud.receiveShadow = false;
+  group.add(wallCloud);
+
+  const dangerRing = new THREE.Mesh(
+    new THREE.RingGeometry(TORNADO_DANGER_RADIUS, TORNADO_DANGER_RADIUS + 0.5, 64),
+    new THREE.MeshBasicMaterial({ color: 0xff4d4d, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false })
+  );
+  dangerRing.rotation.x = -Math.PI / 2;
+  dangerRing.scale.set(1 / 3, 1 / 3, 1 / 3);
+  dangerRing.position.y = 0.05;
+  dangerRing.castShadow = false;
+  dangerRing.receiveShadow = false;
   group.add(dangerRing);
 
-  const probeZone=new THREE.Mesh(
-    new THREE.RingGeometry(9,9.4,64),
-    new THREE.MeshBasicMaterial({
-      color:0x4dff88,
-      transparent:true,
-      opacity:0.75,
-      side:THREE.DoubleSide,
-      depthWrite:false
-    })
+  const probeZone = new THREE.Mesh(
+    new THREE.RingGeometry(9, 9.4, 64),
+    new THREE.MeshBasicMaterial({ color: 0x4dff88, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false })
   );
-
-  probeZone.rotation.x=-Math.PI/2;
-  probeZone.scale.set(1/3,1/3,1/3);
-  probeZone.position.y=0.06;
-  probeZone.castShadow=false;
-  probeZone.receiveShadow=false;
+  probeZone.rotation.x = -Math.PI / 2;
+  probeZone.scale.set(1 / 3, 1 / 3, 1 / 3);
+  probeZone.position.y = 0.06;
+  probeZone.castShadow = false;
+  probeZone.receiveShadow = false;
   group.add(probeZone);
 
-  group.traverse(object=>{
-    object.castShadow=false;
-    object.receiveShadow=false;
-
-    if(object.material){
-      const materials=Array.isArray(object.material)
-        ? object.material
-        : [object.material];
-
-      materials.forEach(material=>{
-        material.userData.baseOpacity=material.opacity;
-        material.fog=
-          tornadoClass.name!=='EF4'&&
-          tornadoClass.name!=='EF5';
+  group.traverse(object => {
+    object.castShadow = false;
+    object.receiveShadow = false;
+    if (object.material && object.material.userData) {
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      materials.forEach(material => {
+        if (material.opacity !== undefined) material.userData.baseOpacity = material.opacity;
+        material.fog = false;
       });
     }
   });
+
+  const formDuration = THREE.MathUtils.randFloat(4, 7) * (tornadoClass.size < 1 ? 0.6 : 1);
+  const touchdownDuration = THREE.MathUtils.randFloat(2, 4);
+  const matureDuration = THREE.MathUtils.randFloat(120, 270);
+  const weakenDuration = THREE.MathUtils.randFloat(3, 6);
+  const liftDuration = THREE.MathUtils.randFloat(4, 7);
+  const dissipateDuration = THREE.MathUtils.randFloat(2, 4);
 
   const tornado={
     class:tornadoClass,
     group,
     baseScale:group.scale.clone(),
     funnel,
-    innerFunnel,
     tornadoDust,
-    dustParticles,
-    debris,
+    haze,
+    debrisSystem,
+    subVortices,
+    debris: { rotation: { y: 0 }, position: { y: 0 } },
     cloudCluster,
+    wallCloud,
     dangerRing,
     probeZone,
     age:0,
-    lifetime:THREE.MathUtils.randFloat(120,270),
+    state: 'forming',
+    stateTimer: 0,
+    formDuration,
+    touchdownDuration,
+    matureDuration,
+    weakenDuration,
+    liftDuration,
+    dissipateDuration,
+    touchdownProgress: 0,
+    liftProgress: 0,
+    lifecycleStrength: 0,
     directionTimer:0,
     speedTimer:0,
     damageTimer:0,
@@ -3933,47 +4228,23 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     speed:THREE.MathUtils.randFloat(1,2),
     dangerRadius:TORNADO_DANGER_RADIUS*tornadoClass.size,
     probeRadius:TORNADO_PROBE_RADIUS*tornadoClass.size,
-    outerRadius:
-      TORNADO_DANGER_RADIUS*tornadoClass.size+
-      TORNADO_OUTER_ZONE_WIDTH*tornadoClass.size,
-    coreRadius:
-      TORNADO_PROBE_RADIUS*tornadoClass.size*0.45,
-direction: path
-  ? path.direction
-  : new THREE.Vector2(
-      Math.cos(Math.random()*Math.PI*2),
-      Math.sin(Math.random()*Math.PI*2)
-    ),    parent,
+    outerRadius: TORNADO_DANGER_RADIUS*tornadoClass.size + TORNADO_OUTER_ZONE_WIDTH*tornadoClass.size,
+    coreRadius: TORNADO_PROBE_RADIUS*tornadoClass.size*0.45,
+    direction: path ? path.direction : new THREE.Vector2(Math.cos(Math.random()*Math.PI*2), Math.sin(Math.random()*Math.PI*2)),
+    parent,
     orbitAngle,
     orbitRadius,
     orbitSpeed:THREE.MathUtils.randFloat(0.5,1.2),
-    spinDirection:Math.random()<0.5?1:-1
+    spinDirection
   };
 
   tornadoes.push(tornado);
-
-  if(!parent&&tornadoClass.name==='EF5'){
-    for(let i=0;i<3;i++){
-      createTornado(
-        group.position,
-        Math.random()<0.5?TORNADO_CLASSES[0]:EF05_CLASS,
-        tornado
-      );
-    }
-  }else if(!parent&&tornadoClass.name==='EF4'){
-    createTornado(
-      group.position,
-      EF05_CLASS,
-      tornado
-    );
-  }
-
   return tornado;
 }
 createTornado();
 
 // ---------- Vegetation ----------
-const TREE_CAP = 100;
+const TREE_CAP = 50;
 const VEGETATION_RESPAWN_INTERVAL = 60;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
@@ -5013,6 +5284,12 @@ menuToggle.addEventListener('click', () => {
   menuToggle.setAttribute('aria-label',hidden ? 'Show menu' : 'Hide menu');menuToggle.textContent = hidden ? '☰' : '×';});
 
 const fullscreenButton = document.getElementById('fullscreenButton');
+const timeSkipButton = document.getElementById('timeSkipButton');
+if (timeSkipButton) {
+  timeSkipButton.addEventListener('click', () => {
+    dayTimeHours = (dayTimeHours + 3) % 24;
+  });
+}
 fullscreenButton.addEventListener('click', async () => {
   try {
     if (document.fullscreenElement) {
@@ -5052,14 +5329,14 @@ function updateJoystick(clientX, clientY) {
   const scale = length > joystickRadius ? joystickRadius / length : 1;
   const x = offsetX * scale;
   const y = offsetY * scale;
-  joystickKnob.style.transform = `translate(${x}px, ${y}px)`;
+  joystickKnob.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`;
   virtualInput.turn = THREE.MathUtils.clamp(x / joystickRadius, -1, 1);
   virtualInput.forward = THREE.MathUtils.clamp(-y / joystickRadius, -1, 1);
 }
 
 function resetJoystick() {
   joystickPointerId = null;
-  joystickKnob.style.transform = 'translate(0, 0)';
+  joystickKnob.style.transform = 'translate(-50%,-50%)';
   virtualInput.forward = 0;
   virtualInput.turn = 0;
 }
@@ -5612,120 +5889,244 @@ function respawnVehicle() {
   vehicle.heading = 0;
   vehicle.health = vehicle.maxHealth;
 }
+const _debrisMatrix = new THREE.Matrix4();
+const _debrisQuat = new THREE.Quaternion();
+const _debrisPos = new THREE.Vector3();
+const _debrisScale = new THREE.Vector3(1, 1, 1);
 
+function updateTornadoDebrisSystem(tornado, dt) {
+  const sys = tornado.debrisSystem;
+  if (!sys) return;
+  const strength = tornado.lifecycleStrength;
+
+  for (const d of sys.data) {
+    d.height += (strength * 4 + d.riseScale * 3) * dt;
+    if (d.height > d.maxHeight) d.height = 0.2; // recycle to bottom
+    d.angle += dt * (2.2 / Math.max(0.3, d.massScale)) * tornado.spinDirection;
+
+    const radius = d.radius * (0.7 + 0.3 * strength);
+    _debrisPos.set(
+      Math.cos(d.angle) * radius,
+      d.height,
+      Math.sin(d.angle) * radius
+    );
+    _debrisQuat.setFromEuler(new THREE.Euler(
+      tornado.age * d.spinRateX,
+      tornado.age * d.spinRateY,
+      tornado.age * d.spinRateZ
+    ));
+    _debrisMatrix.compose(_debrisPos, _debrisQuat, _debrisScale);
+    d.mesh.setMatrixAt(d.index, _debrisMatrix);
+  }
+  for (const m of sys.meshes) m.instanceMatrix.needsUpdate = true;
+}
+function updateTornadoVisuals(tornado, dt) {
+  const bottomFrac = Math.max( 0.9 * (1 - tornado.touchdownProgress),tornado.liftProgress);
+  const outerU = tornado.funnel.material.uniforms;
+  outerU.uTime.value = tornado.age;
+  outerU.uBottomFrac.value = bottomFrac;
+  outerU.uSpinDir.value = tornado.spinDirection;
+  outerU.uDensity.value = 0.5 + tornado.lifecycleStrength * 0.5;
+  outerU.uOpacity.value = 0.5 + tornado.lifecycleStrength * 0.4;
+  const dustStrength =THREE.MathUtils.smoothstep(tornado.touchdownProgress,0.45,1) *Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1),0.7);
+  const rotationSpeed =0.6 +tornado.lifecycleStrength * 1.9 +tornado.class.size * 0.15
+  tornado.funnel.rotation.y +=dt * rotationSpeed * tornado.spinDirection;
+  if (tornado.tornadoDust) {tornado.tornadoDust.rotation.y +=dt * rotationSpeed * 0.8 * tornado.spinDirection;}
+  if (tornado.cloudCluster) {tornado.cloudCluster.rotation.y +=dt * (0.35 + tornado.class.size * 0.2);}
+  if (tornado.wallCloud) {tornado.wallCloud.rotation.z +=dt * 0.15 * tornado.spinDirection;}
+  const wobbleX =Math.sin(tornado.age * 0.9) * 1.6 +Math.sin( tornado.age * 2.3 + tornado.orbitAngle ) * 0.6;
+  const wobbleZ = Math.cos(tornado.age * 0.75) * 1.6 +Math.cos(tornado.age * 2.1 + tornado.orbitAngle) * 0.6;
+  tornado.funnel.position.x = wobbleX;
+  tornado.funnel.position.z = wobbleZ;
+  const funnelUniforms =tornado.funnel.material.uniforms;
+  funnelUniforms.uTime.value = tornado.age;
+  funnelUniforms.uBottomFrac.value = bottomFrac;
+  funnelUniforms.uSpinDir.value = tornado.spinDirection;
+  funnelUniforms.uDensity.value = 0.5 + tornado.lifecycleStrength * 0.5;
+  if (tornado.tornadoDust) {
+    const dustUniforms =tornado.tornadoDust.material.uniforms;
+    dustUniforms.uTime.value = tornado.age;
+    dustUniforms.uSpinDir.value =tornado.spinDirection;
+    dustUniforms.uOpacity.value =dustStrength * 0.55;
+    const dustRadiusScale =THREE.MathUtils.lerp(0.35,1,dustStrength);
+    tornado.tornadoDust.scale.set(dustRadiusScale,1,dustRadiusScale);
+  }
+  if (tornado.haze) {
+    tornado.haze.material.opacity =0.08 * dustStrength;
+    tornado.haze.scale.setScalar(THREE.MathUtils.lerp(0.5, 1, dustStrength ));
+  }
+}
 function updateTornado(dt) {
   tornadoPopulationTimer += dt;
   if (tornadoPopulationTimer >= TORNADO_CHECK_INTERVAL) {
     tornadoPopulationTimer = 0;
-    const mainTornadoCount = tornadoes.filter((tornado) => !tornado.parent).length;
-    if (mainTornadoCount === 0) {createTornado();}
+    const primaryCount = tornadoes.filter(t => !t.parent).length;
+    if (primaryCount === 0) {
+      createTornado();
+    } else if (primaryCount === 1 && primaryCount < TORNADO_MAX_PRIMARY && Math.random() < TORNADO_EXTRA_SPAWN_CHANCE_1) {
+      createTornado();
+    } else if (primaryCount === 2 && primaryCount < TORNADO_MAX_PRIMARY && Math.random() < TORNADO_EXTRA_SPAWN_CHANCE_2) {
+      createTornado();
+    }
   }
-
   for (let i = tornadoes.length - 1; i >= 0; i--) {
     const tornado = tornadoes[i];
     tornado.age += dt;
+    updateTornadoLifecycle(tornado, dt);
+    updateTornadoVisuals(tornado, dt);
+    updateTornadoDebrisSystem(tornado, dt);
     if (tornado.parent) {
-      if (!tornadoes.includes(tornado.parent)) {
-        disposeObject3D(tornado.group);
-        scene.remove(tornado.group);
-        tornadoes.splice(i, 1);
+      if (!tornadoes.includes(tornado.parent) || tornado.parent.state === 'removed') {
+        tornado.state = 'removed';
         continue;
       }
-
       tornado.orbitAngle += tornado.orbitSpeed * dt;
-      tornado.group.position.x =tornado.parent.group.position.x +Math.cos(tornado.orbitAngle) * tornado.orbitRadius;
-      tornado.group.position.z =tornado.parent.group.position.z +Math.sin(tornado.orbitAngle) * tornado.orbitRadius;
+      tornado.group.position.x = tornado.parent.group.position.x + Math.cos(tornado.orbitAngle) * tornado.orbitRadius;
+      tornado.group.position.z = tornado.parent.group.position.z + Math.sin(tornado.orbitAngle) * tornado.orbitRadius;
     } else {
       tornado.directionTimer += dt;
       tornado.speedTimer += dt;
-      tornado.group.position.x +=tornado.direction.x * tornado.speed * dt;
-      tornado.group.position.z +=tornado.direction.y * tornado.speed * dt;
+      tornado.group.position.x += tornado.direction.x * tornado.speed * dt;
+      tornado.group.position.z += tornado.direction.y * tornado.speed * dt;
       if (tornado.directionTimer >= TORNADO_DIRECTION_INTERVAL) {
         tornado.directionTimer = 0;
-        if (Math.random() < TORNADO_DIRECTION_CHANCE) {
-          const directionChange =(Math.random() * 2 - 1) * MAX_DIRECTION_CHANGE;
-          tornado.direction.rotateAround(new THREE.Vector2(0, 0),directionChange);
-        }
+        if (Math.random() < TORNADO_DIRECTION_CHANCE) tornado.direction.rotateAround(new THREE.Vector2(), (Math.random() * 2 - 1) * MAX_DIRECTION_CHANGE);
       }
     }
-
-    if (
-      !tornado.parent &&
-      (
-        Math.abs(tornado.group.position.x) > TORNADO_BOUNDARY ||
-        Math.abs(tornado.group.position.z) > TORNADO_BOUNDARY
-      )
-    ) {
+    if (!tornado.parent && (Math.abs(tornado.group.position.x) > TORNADO_BOUNDARY || Math.abs(tornado.group.position.z) > TORNADO_BOUNDARY)) {
       disposeObject3D(tornado.group);
       scene.remove(tornado.group);
       tornadoes.splice(i, 1);
       continue;
     }
-
+    if (!tornado.minimapTrail) { tornado.minimapTrail = []; tornado.trailSampleTimer = 0; }
+    tornado.trailSampleTimer += dt;
+    if (tornado.trailSampleTimer >= TORNADO_TRAIL_SAMPLE_INTERVAL) {
+      tornado.trailSampleTimer = 0;
+      tornado.minimapTrail.push({ x: tornado.group.position.x, z: tornado.group.position.z, age: 0 });
+      if (tornado.minimapTrail.length > TORNADO_TRAIL_MAX_POINTS) tornado.minimapTrail.shift();
+    }
+    for (let ti = tornado.minimapTrail.length - 1; ti >= 0; ti--) {
+      const trailPoint = tornado.minimapTrail[ti];
+      trailPoint.age += dt;
+      if (trailPoint.age >= TORNADO_TRAIL_MAX_AGE) tornado.minimapTrail.splice(ti, 1);
+    }
     if (tornado.speedTimer >= TORNADO_SPEED_INTERVAL) {
       tornado.speedTimer = 0;
-      tornado.speed = THREE.MathUtils.clamp(tornado.speed + THREE.MathUtils.randFloat(-3, 3),3,5);
+      tornado.speed = THREE.MathUtils.clamp(tornado.speed + THREE.MathUtils.randFloat(-3, 3), 3, 5);
     }
 
-    const fadeSource = tornado.parent || tornado;
-    const fadeProgress = THREE.MathUtils.clamp((fadeSource.age - fadeSource.lifetime) / TORNADO_FADE_DURATION,0,1);
-    const opacityScale = 1 - fadeProgress;
-    const shrinkProgress =THREE.MathUtils.smoothstep(fadeProgress, 0, 1);
-    const scaleFactor =THREE.MathUtils.lerp(1, 0.2, shrinkProgress);
+    const leanX = Math.sin(tornado.age * 0.55) * 1.4 + Math.sin(tornado.age * 1.7 + tornado.spinDirection) * 0.5;
+    const leanZ = Math.cos(tornado.age * 0.48) * 1.4 + Math.cos(tornado.age * 1.5 + tornado.spinDirection) * 0.5;
 
-    tornado.group.scale.copy(tornado.baseScale).multiplyScalar(scaleFactor);
-    tornado.group.traverse((object) => {
-      if (
-        object.material &&
-        object.material.userData.baseOpacity !== undefined
-      ) {
-        object.material.opacity =
-          object.material.userData.baseOpacity * opacityScale;
+    if (tornado.subVortices?.length) {
+      const isMajorTornado = tornado.class.size >= 1.25;
+      const lifecycleFactor = THREE.MathUtils.lerp(0.4, 1, tornado.lifecycleStrength);
+      const bottomFrac = Math.max(0.9 * (1 - tornado.touchdownProgress), tornado.liftProgress);
+
+      for (let v = 0; v < tornado.subVortices.length; v++) {
+        const vortex = tornado.subVortices[v];
+        vortex.angle += dt * vortex.orbitSpeed * tornado.spinDirection;
+        const orbitPulse = 1 + Math.sin(tornado.age * 0.8 + vortex.phase) * 0.16;
+        const orbitRadius = vortex.radius * orbitPulse;
+        const centerX = Math.cos(vortex.angle) * orbitRadius + leanX;
+        const centerZ = Math.sin(vortex.angle) * orbitRadius + leanZ;
+        const strength = vortex.strength * (0.82 + 0.18 * Math.sin(tornado.age * 1.1 + vortex.phase));
+
+        vortex.funnel.position.x = centerX;
+        vortex.funnel.position.z = centerZ;
+        vortex.funnel.rotation.y += dt * vortex.spinSpeed * vortex.spinDirectionSelf;
+
+        const funnelScale = THREE.MathUtils.clamp(strength * lifecycleFactor, 0.15, 1.3);
+        vortex.funnel.scale.set(funnelScale, 1, funnelScale);
+
+        const u = vortex.funnel.material.uniforms;
+        u.uTime.value = tornado.age;
+        u.uBottomFrac.value = bottomFrac;
+        u.uSpinDir.value = tornado.spinDirection * vortex.spinDirectionSelf;
+        u.uDensity.value = 0.4 + tornado.lifecycleStrength * 0.6;
+        u.uOpacity.value = (isMajorTornado ? 0.65 : 0.45) * strength * lifecycleFactor;
+
+        vortex.dust.position.set(centerX, 0.08, centerZ);
+        vortex.dust.material.opacity = (isMajorTornado ? 0.3 : 0.18) * strength * lifecycleFactor;
+        vortex.dust.scale.setScalar((0.95 + strength * 0.65) * lifecycleFactor);
+        vortex.dust.rotation.z += dt * vortex.spinSpeed * 0.35 * tornado.spinDirection;
       }
-    });
-
-    tornado.funnel.rotation.y += dt * 2.5;
-    tornado.innerFunnel.rotation.y -= dt * 3.4;
-    tornado.tornadoDust.rotation.y += dt * 1.8;
-    tornado.debris.rotation.y += dt * 2.2;
-    tornado.cloudCluster.rotation.y +=dt * (0.35 + tornado.class.size * 0.2);
-    tornado.debris.position.y =Math.sin(tornado.age * 3) * 0.4;
-
-    // Real tornadoes rope, lean and pulse instead of spinning as a rigid,
-    // perfectly vertical cylinder. Layered low-frequency sines (cheap, no
-    // per-vertex work) fake that wobble/breathing without any extra draw
-    // calls or geometry updates.
-    const wobbleX =
-      Math.sin(tornado.age * 0.9) * 1.6 +
-      Math.sin(tornado.age * 2.3 + tornado.orbitAngle) * 0.6;
-    const wobbleZ =
-      Math.cos(tornado.age * 0.75) * 1.6 +
-      Math.cos(tornado.age * 2.1 + tornado.orbitAngle) * 0.6;
-    tornado.funnel.position.x = wobbleX;
-    tornado.funnel.position.z = wobbleZ;
-    tornado.innerFunnel.position.x = wobbleX * 0.7;
-    tornado.innerFunnel.position.z = wobbleZ * 0.7;
-
-    const breathe = 1 + Math.sin(tornado.age * 1.4) * 0.05 + Math.sin(tornado.age * 3.7) * 0.025;
-    tornado.funnel.scale.set(breathe, 1, breathe);
-    tornado.innerFunnel.scale.set(1 / breathe, 1, 1 / breathe);
-    const dustPositions = tornado.dustParticles.geometry.attributes.position.array;
-    const dustData = tornado.dustParticles.userData;
-    for (let dustIndex = 0; dustIndex < dustData.angles.length; dustIndex++) {
-      dustData.angles[dustIndex] += dt * (2.2 + dustIndex % 5 * 0.25) * tornado.spinDirection;
-      const radius = dustData.radii[dustIndex] * (1 + Math.sin(tornado.age * 2 + dustIndex) * 0.08);
-      dustPositions[dustIndex * 3] = Math.cos(dustData.angles[dustIndex]) * radius;
-      dustPositions[dustIndex * 3 + 1] = dustData.heights[dustIndex] + Math.sin(tornado.age * 3 + dustIndex) * 0.3;
-      dustPositions[dustIndex * 3 + 2] = Math.sin(dustData.angles[dustIndex]) * radius;
     }
-    tornado.dustParticles.geometry.attributes.position.needsUpdate = true;
 
-    if (!tornado.parent && fadeProgress >= 1) {
+    if (tornado.state === 'removed') {
       disposeObject3D(tornado.group);
       scene.remove(tornado.group);
       tornadoes.splice(i, 1);
     }
   }
+}
+function updateTornadoLifecycle(tornado, dt) {
+  if (tornado.parent) {
+    tornado.state = tornado.parent.state;
+    tornado.touchdownProgress = tornado.parent.touchdownProgress;
+    tornado.liftProgress = tornado.parent.liftProgress;
+    tornado.lifecycleStrength = tornado.parent.lifecycleStrength;
+    return;
+  }
+
+  tornado.stateTimer += dt;
+
+  switch (tornado.state) {
+    case 'forming': {const t = THREE.MathUtils.clamp(tornado.stateTimer / tornado.formDuration, 0, 1);
+      tornado.touchdownProgress =THREE.MathUtils.smoothstep(t, 0, 1) * 0.55;
+      if (tornado.stateTimer >= tornado.formDuration) {
+        tornado.state = 'touchdown';
+        tornado.stateTimer = 0;
+      }
+      break;
+    }
+
+    case 'touchdown': {const t = THREE.MathUtils.clamp(tornado.stateTimer / tornado.touchdownDuration, 0, 1);
+      tornado.touchdownProgress =0.55 + THREE.MathUtils.smoothstep(t, 0, 1) * 0.45;
+      if (tornado.stateTimer >= tornado.touchdownDuration) {
+        tornado.state = 'mature';
+        tornado.stateTimer = 0;
+        tornado.touchdownProgress = 1;
+      }
+      break;
+    }
+
+    case 'mature': {tornado.touchdownProgress = 1;
+      if (tornado.stateTimer >= tornado.matureDuration) {
+        tornado.state = 'weakening';
+        tornado.stateTimer = 0;
+      }
+      break;
+    }
+
+    case 'weakening': {const t = THREE.MathUtils.clamp(tornado.stateTimer / tornado.weakenDuration,0,1);
+      tornado.touchdownProgress =1 - 0.25 * THREE.MathUtils.smoothstep(t, 0, 1);
+      if (tornado.stateTimer >= tornado.weakenDuration) {
+        tornado.state = 'lifting';
+        tornado.stateTimer = 0;
+      }
+      break;
+    }
+
+    case 'lifting': {const t = THREE.MathUtils.clamp(tornado.stateTimer / tornado.liftDuration,0,1);
+      tornado.liftProgress = THREE.MathUtils.smoothstep(t, 0, 1) * 0.7;
+      if (tornado.stateTimer >= tornado.liftDuration) {
+        tornado.state = 'dissipating';
+        tornado.stateTimer = 0;
+      }
+      break;
+    }
+
+    case 'dissipating': { const t = THREE.MathUtils.clamp(tornado.stateTimer / tornado.dissipateDuration,0,1 );
+      tornado.liftProgress =0.7 + THREE.MathUtils.smoothstep(t, 0, 1) * 0.3;
+      if (tornado.stateTimer >= tornado.dissipateDuration) {tornado.state = 'removed';}
+      break;
+    }
+  }
+
+  tornado.lifecycleStrength = THREE.MathUtils.clamp(tornado.touchdownProgress * (1 - tornado.liftProgress), 0,1
+  );
 }
 
 function updateProbes(dt){
@@ -5831,28 +6232,59 @@ function updateProbes(dt){
     if(p.mesh.userData.scanner)p.mesh.userData.scanner.rotation.y+=dt*3;
   }
 }
-function updateHUD() {
-  const coinValueEl = document.getElementById('coinCount');
-  if (coinValueEl) {coinValueEl.textContent = coins;}
-  const healthPercent = THREE.MathUtils.clamp(vehicle.health / vehicle.maxHealth, 0, 1) * 100;
-  document.getElementById('healthValue').textContent = Math.ceil(vehicle.health);
-  document.getElementById('healthFill').style.width = `${healthPercent}%`;
-  const maxSpeed = VEHICLE_TIERS[currentTierIndex].speed;
-  const currentSpeed = Math.abs(vehicle.velocity);
-  document.getElementById('speedValue').textContent = currentSpeed.toFixed(0);
-  document.getElementById('speedMax').textContent = maxSpeed;
-  document.getElementById('speedFill').style.width = `${THREE.MathUtils.clamp(currentSpeed / maxSpeed, 0, 1) * 100}%`;
-  const classCounts = Object.fromEntries(TORNADO_CLASSES.map((tornadoClass) => [tornadoClass.name, 0]));
-  tornadoes.forEach((tornado) => { classCounts[tornado.class.name] += 1; });
-  document.getElementById('tornadoTotal').textContent = tornadoes.length;
-  TORNADO_CLASSES.forEach((tornadoClass) => {document.getElementById(`${tornadoClass.name.toLowerCase()}Count`).textContent = classCounts[tornadoClass.name];});
-  const nearestTornado = tornadoes.reduce((nearest, tornado) => {
-    const distance = vehicle.position.distanceTo(tornado.group.position);
-    return !nearest || distance < nearest.distance ? { tornado, distance } : nearest;}, null);
-  document.getElementById('stormDist').textContent = nearestTornado ? nearestTornado.distance.toFixed(0) : '--';
-  const pct = nearestTornado? THREE.MathUtils.clamp(1 - (nearestTornado.distance - nearestTornado.tornado.probeRadius) / 60, 0, 1) * 100: 0;
-  document.getElementById('radarFill').style.width = pct + '%';
-  updateRepairButton();
+const hudEls={
+  coinValue:document.getElementById('coinCount'),
+  healthValue:document.getElementById('healthValue'),
+  healthFill:document.getElementById('healthFill'),
+  speedValue:document.getElementById('speedValue'),
+  tornadoTotal:document.getElementById('tornadoTotal'),
+  stormDist:document.getElementById('stormDist'),
+  radarFill:document.getElementById('radarFill'),
+  heading:document.getElementById('headingValue'),
+  classCounts:Object.fromEntries(TORNADO_CLASSES.map(tc=>[tc.name,document.getElementById(`${tc.name.toLowerCase()}Count`)]))
+};
+const hudLast={coin:null,health:null,healthPct:null,speed:null,tornadoTotal:null,stormDist:null,radarPct:null,heading:null,classCounts:{}};
+const hudClassCountScratch=Object.fromEntries(TORNADO_CLASSES.map(tc=>[tc.name,0]));
+function updateHUD(){
+if(hudEls.coinValue&&hudLast.coin!==coins){hudLast.coin=coins;hudEls.coinValue.textContent=coins;}
+const healthCeil=Math.ceil(vehicle.health);
+if(hudLast.health!==healthCeil){hudLast.health=healthCeil;hudEls.healthValue.textContent=healthCeil;}
+const healthPercent=THREE.MathUtils.clamp(vehicle.health/vehicle.maxHealth,0,1)*100;
+if(hudLast.healthPct!==healthPercent){hudLast.healthPct=healthPercent;hudEls.healthFill.style.width=`${healthPercent}%`;}
+const currentSpeed=Math.abs(vehicle.velocity);
+const speedRounded=currentSpeed.toFixed(0);
+if(hudLast.speed!==speedRounded){hudLast.speed=speedRounded;hudEls.speedValue.textContent=speedRounded;}
+updateSpeedometerNeedle(currentSpeed);
+for(const key in hudClassCountScratch)hudClassCountScratch[key]=0;
+let nearestTornado=null,nearestDistance=Infinity;
+for(let i=0;i<tornadoes.length;i++){
+  const tornado=tornadoes[i];
+  hudClassCountScratch[tornado.class.name]++;
+  const distance=vehicle.position.distanceTo(tornado.group.position);
+  if(distance<nearestDistance){nearestDistance=distance;nearestTornado=tornado;}
+}
+if(hudLast.tornadoTotal!==tornadoes.length){hudLast.tornadoTotal=tornadoes.length;hudEls.tornadoTotal.textContent=tornadoes.length;}
+for(const className in hudClassCountScratch){
+  const count=hudClassCountScratch[className];
+  if(hudLast.classCounts[className]!==count){hudLast.classCounts[className]=count;const el=hudEls.classCounts[className];if(el)el.textContent=count;}
+}
+const stormDistText=nearestTornado?nearestDistance.toFixed(0):'--';
+if(hudLast.stormDist!==stormDistText){hudLast.stormDist=stormDistText;hudEls.stormDist.textContent=stormDistText;}
+const pct=nearestTornado?THREE.MathUtils.clamp(1-(nearestDistance-nearestTornado.probeRadius)/60,0,1)*100:0;
+if(hudLast.radarPct!==pct){hudLast.radarPct=pct;hudEls.radarFill.style.width=pct+'%';}
+if(hudEls.heading){
+  const headingText=compassFromHeading(vehicle.heading);
+  if(hudLast.heading!==headingText){hudLast.heading=headingText;hudEls.heading.textContent=headingText;}
+}
+updateRepairButton();
+}
+
+function compassFromHeading(heading){
+  const dirs=['N','NE','E','SE','S','SW','W','NW'];
+  let deg=(heading*180/Math.PI)%360;
+  if(deg<0)deg+=360;
+  const index=Math.round(deg/45)%8;
+  return dirs[index];
 }
 
 const minimapCanvas = document.getElementById('minimap');
@@ -5863,6 +6295,72 @@ const fullMapClose = document.getElementById('fullMapClose');
 const fullMapCtx = fullMapCanvas.getContext('2d');
 const MINIMAP_RANGE = 150;
 const MINIMAP_COLORS = {EF1: '#8fd6ff',EF2: '#ffd24d',EF3: '#ff9d3d',EF4: '#ff4d4d',EF5: '#ff00ff'};
+
+const STORM_CELL_STOPS = [
+  { stop: 0.00, rgb: '255,255,255', alpha: 0.95, label: 'core' },
+  { stop: 0.14, rgb: '255,0,255',   alpha: 0.9,  label: null },
+  { stop: 0.30, rgb: '255,40,40',   alpha: 0.82, label: 'Vortex' },
+  { stop: 0.48, rgb: '255,150,40',  alpha: 0.68, label: 'Subvortex' },
+  { stop: 0.64, rgb: '255,210,70',  alpha: 0.55, label: 'Strom' },
+  { stop: 0.80, rgb: '60,210,90',   alpha: 0.4,  label: 'Windy' },
+  { stop: 1.00, rgb: '70,190,255',  alpha: 0,    label: 'Calm' }
+];
+
+function drawStormCellGradient(ctx, x, y, radius) {
+  if (radius <= 0) return;
+  const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  for (const s of STORM_CELL_STOPS) gradient.addColorStop(s.stop, `rgba(${s.rgb},${s.alpha})`);
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = gradient;
+  ctx.fill();
+}
+
+const minimapLegend = document.createElement('div');
+minimapLegend.id = 'minimapLegend';
+minimapLegend.style.cssText = 'position:fixed;display:none;flex-direction:column;align-items:center;background:rgba(10,14,18,0.72);border:1px solid rgba(255,255,255,0.15);border-radius:8px;padding:6px 8px;font-family:sans-serif;color:#e8e8e8;z-index:40;pointer-events:none;';
+const minimapLegendTitle = document.createElement('div');
+minimapLegendTitle.textContent = 'STORM';
+minimapLegendTitle.style.cssText = 'font-weight:700;letter-spacing:1px;margin-bottom:4px;font-size:9px;opacity:0.85;';
+minimapLegend.appendChild(minimapLegendTitle);
+const minimapLegendRow = document.createElement('div');
+minimapLegendRow.style.cssText = 'display:flex;align-items:stretch;gap:5px;';
+const minimapLegendCanvas = document.createElement('canvas');
+minimapLegendCanvas.width = 14;
+minimapLegendCanvas.height = 100;
+minimapLegendCanvas.style.cssText = 'border-radius:3px;display:block;';
+const minimapLegendLabels = document.createElement('div');
+minimapLegendLabels.style.cssText = 'display:flex;flex-direction:column;justify-content:space-between;font-size:9px;line-height:1;';
+{
+  const lctx = minimapLegendCanvas.getContext('2d');
+  const lgrad = lctx.createLinearGradient(0, 0, 0, minimapLegendCanvas.height);
+  for (const s of STORM_CELL_STOPS) lgrad.addColorStop(s.stop, `rgb(${s.rgb})`);
+  lctx.fillStyle = lgrad;
+  lctx.fillRect(0, 0, minimapLegendCanvas.width, minimapLegendCanvas.height);
+  for (const s of STORM_CELL_STOPS) {
+    if (!s.label) continue;
+    const el = document.createElement('div');
+    el.textContent = s.label;
+    minimapLegendLabels.appendChild(el);
+  }
+}
+minimapLegendRow.appendChild(minimapLegendCanvas);
+minimapLegendRow.appendChild(minimapLegendLabels);
+minimapLegend.appendChild(minimapLegendRow);
+document.body.appendChild(minimapLegend);
+let minimapLegendVisible = false;
+function positionMinimapLegend() {
+  const rect = minimapCanvas.getBoundingClientRect();
+  minimapLegend.style.left = `${rect.right + 8}px`;
+  minimapLegend.style.top = `${rect.top}px`;
+}
+window.addEventListener('resize', positionMinimapLegend);
+function setMinimapLegendVisible(visible) {
+  if (visible === minimapLegendVisible) return;
+  minimapLegendVisible = visible;
+  if (visible) positionMinimapLegend();
+  minimapLegend.style.display = visible ? 'flex' : 'none';
+}
 const MINIMAP_PERIMETER_STYLES = {
   EF1: { stroke: 'rgba(255,77,77,0.45)', lineWidth: 1 },
   EF2: { stroke: 'rgba(255,77,77,0.5)', lineWidth: 1 },
@@ -6337,12 +6835,14 @@ function updateMinimap() {
     minimapCtx.stroke();
   }
 
+  let anyTornadoOnMinimap = false;
   tornadoes.forEach((tornado) => {
   const dx = tornado.group.position.x - vehicle.position.x;
   const dz = tornado.group.position.z - vehicle.position.z;
   const distance = Math.hypot(dx, dz);
 
-  if (distance > MINIMAP_RANGE + tornado.dangerRadius) return;
+  if (distance > MINIMAP_RANGE + tornado.outerRadius) return;
+  anyTornadoOnMinimap = true;
 
   const p = worldToLocal(
     tornado.group.position.x,
@@ -6352,6 +6852,24 @@ function updateMinimap() {
   const color = MINIMAP_COLORS[tornado.class.name] || '#ffffff';
 
   const tornadoRadius = tornado.dangerRadius * scale;
+  const stormCellRadius = tornado.outerRadius * scale;
+
+  if (tornado.minimapTrail) {
+    for (const trailPoint of tornado.minimapTrail) {
+      const fadeFrac = 1 - trailPoint.age / TORNADO_TRAIL_MAX_AGE;
+      if (fadeFrac <= 0) continue;
+      const tdx = trailPoint.x - vehicle.position.x;
+      const tdz = trailPoint.z - vehicle.position.z;
+      if (Math.hypot(tdx, tdz) > MINIMAP_RANGE + tornado.outerRadius) continue;
+      const tp = worldToLocal(trailPoint.x, trailPoint.z);
+      minimapCtx.save();
+      minimapCtx.globalAlpha = fadeFrac * 0.85;
+      drawStormCellGradient(minimapCtx, tp.x, tp.y, stormCellRadius * (0.6 + 0.4 * fadeFrac));
+      minimapCtx.restore();
+    }
+  }
+
+  drawStormCellGradient(minimapCtx, p.x, p.y, stormCellRadius);
 
   minimapCtx.beginPath();
 
@@ -6393,6 +6911,7 @@ function updateMinimap() {
     minimapCtx.fill();
   }
 });
+  setMinimapLegendVisible(anyTornadoOnMinimap);
 
   minimapCtx.save();
 minimapCtx.translate(centerX, centerY);
@@ -6564,6 +7083,21 @@ function drawFullMap() {
 
   const color = MINIMAP_COLORS[tornado.class.name] || '#ffffff';
   const tornadoRadius = tornado.dangerRadius * scale;
+  const stormCellRadius = tornado.outerRadius * scale;
+
+  if (tornado.minimapTrail) {
+    for (const trailPoint of tornado.minimapTrail) {
+      const fadeFrac = 1 - trailPoint.age / TORNADO_TRAIL_MAX_AGE;
+      if (fadeFrac <= 0) continue;
+      const tp = worldToFullMap(trailPoint.x, trailPoint.z);
+      fullMapCtx.save();
+      fullMapCtx.globalAlpha = fadeFrac * 0.85;
+      drawStormCellGradient(fullMapCtx, tp.x, tp.y, stormCellRadius * (0.6 + 0.4 * fadeFrac));
+      fullMapCtx.restore();
+    }
+  }
+
+  drawStormCellGradient(fullMapCtx, x, y, stormCellRadius);
 
   // Tornado danger perimeter
   fullMapCtx.beginPath();
@@ -6628,7 +7162,7 @@ const cameraShakeOffset = new THREE.Vector3();
 
 function updateCamera(dt) {
   const cameraAngle = vehicle.heading + cameraYaw;
-  const cameraDistance = 11;
+  const cameraDistance = 13;
   const horizontalDistance =Math.cos(cameraPitch) * cameraDistance;
   const camOffset = new THREE.Vector3(-Math.sin(cameraAngle) * horizontalDistance,4 + Math.sin(cameraPitch) * cameraDistance,-Math.cos(cameraAngle) * horizontalDistance);
   const desired = vehicle.position.clone().add(camOffset);
@@ -6695,6 +7229,27 @@ function updateBuildingLOD(){
   }
 }
 
+const speedoEls={needle:document.getElementById("speedoNeedle"),max:document.getElementById("speedMax")};
+let speedoLastAngle=null;
+function updateSpeedometerNeedle(speed){
+  if(!speedoEls.needle)return;
+  const max = Number(speedoEls.max?.textContent) || 25;
+  const value = Math.max(0,Math.min(Number(speed)||0,max));
+  const ratio = value / max;
+  const angle = -60 + ratio * 120;
+  if(speedoLastAngle===angle)return;
+  speedoLastAngle=angle;
+  speedoEls.needle.style.transform = `translateX(-50%) rotate(${angle}deg)`;
+}
+
+let cachedRadarDishGroup=null;
+function getRadarDishGroup(){
+  if(!cachedRadarDishGroup||!cachedRadarDishGroup.parent){
+    cachedRadarDishGroup=vehicleGroup.getObjectByName("radarDishGroup")||null;
+  }
+  return cachedRadarDishGroup;
+}
+
 function animate() {
   requestAnimationFrame(animate);
 
@@ -6726,7 +7281,7 @@ function animate() {
     tivPassiveTimer = 0;
   }
 
-  const radar = vehicleGroup.getObjectByName("radarDishGroup");
+  const radar = getRadarDishGroup();
   if (radar && currentTierIndex === 1 && chaserDeploymentState === 'deployed') {radar.rotation.y += 0.03;}
   updateTIVDeployment(dt);
   updateChaserDeployment(dt);
@@ -6740,12 +7295,19 @@ function animate() {
   updateLargeDebris(dt);
   updateVegetation(dt);
   updateRain(dt);
+  updateDayNightCycle(dt);
   updateWeather(dt);
   updateProbes(dt);
-  updateHUD();
-  updateMinimap();
+  uiUpdateAccumulator += dt;
+  if (uiUpdateAccumulator >= UI_UPDATE_INTERVAL) {
+    uiUpdateAccumulator = 0;
+    updateHUD();
+    updateMinimap();
+  }
   if (!fullMap.classList.contains('hidden')) {drawFullMap();}
   updateCamera(dt);
   composer.render();
 }
+const UI_UPDATE_INTERVAL = 1 / 30;
+let uiUpdateAccumulator = 0;
 animate();

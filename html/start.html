@@ -15,104 +15,108 @@
   </script>
 </head>
 <body>
-  <button id="menuToggle" class="iconButton" type="button" aria-label="Hide menu" aria-expanded="true">☰</button>
-  <button id="fullscreenButton" class="iconButton" type="button" aria-label="Enter fullscreen">⛶</button>
-  <canvas id="minimap" width="160" height="160" aria-label="Tornado minimap"></canvas>
+  <!-- ===================== TOP BAR ===================== -->
+  <div id="topBar">
+    <div id="topBarLeft">
+      <button id="menuToggle" class="iconButton" type="button" aria-label="Toggle storm log" aria-expanded="false">☰</button>
+    </div>
+
+    <div id="topBarCenter">
+      <div class="infoChip" id="vehicleChip">
+        <span id="topVehicleBadge">Beater Truck</span>
+      </div>
+      <div class="infoChip" id="clockChip">
+        <span class="chipIcon">🕐</span><span id="clockValue">10:00AM</span>
+      </div>
+      <div class="infoChip" id="headingChip">
+        <span id="headingValue">N</span>
+      </div>
+    </div>
+
+    <div id="topBarRight">
+      <div class="infoChip" id="moneyChip">
+        <span class="chipIcon">🪙</span><span id="coinCount">2000</span>
+      </div>
+      <button id="fullscreenButton" class="iconButton" type="button" aria-label="Enter fullscreen">⛶</button>
+    </div>
+  </div>
+
+  <!-- ===================== ACTION ICON ROW ===================== -->
+  <div id="actionBar">
+    <button id="garageButton" class="actionIcon" type="button" aria-label="Garage">
+      <span class="actionGlyph">🚚</span><span class="actionCaption">Garage</span>
+    </button>
+    <button id="probeShopButton" class="actionIcon" type="button" aria-label="Probe Shop">
+      <span class="actionGlyph">📡</span><span class="actionCaption">Probes</span>
+    </button>
+    <button id="repairButton" class="actionIcon wide" type="button" aria-label="Repair vehicle">Repair · 0c</button>
+    <button id="timeSkipButton" class="actionIcon" type="button" aria-label="Skip time forward">
+      <span class="actionGlyph">☀️</span><span class="actionCaption">+3h</span>
+    </button>
+    <div class="actionIcon decorative" aria-hidden="true"><span class="actionGlyph">👤</span></div>
+  </div>
+
+  <!-- ===================== STORM LOG DROPDOWN ===================== -->
+  <div id="hudMenu" class="hidden">
+    <div class="menuTitle">STORM LOG</div>
+    <div class="menuValue"><span id="tornadoTotal">0</span> <span class="hudSmall">TORNADOES TOTAL</span></div>
+    <div class="efGrid">
+      <span>EF1 <b id="ef1Count">0</b></span>
+      <span>EF2 <b id="ef2Count">0</b></span>
+      <span>EF3 <b id="ef3Count">0</b></span>
+      <span>EF4 <b id="ef4Count">0</b></span>
+      <span>EF5 <b id="ef5Count">0</b></span>
+    </div>
+  </div>
+
+  <!-- ===================== BOTTOM LEFT: MAP + STATUS + HEALTH ===================== -->
+  <div id="bottomLeft">
+    <div id="minimapWrap">
+      <canvas id="minimap" width="160" height="160" aria-label="Tornado minimap"></canvas>
+    </div>
+
+    <div id="statusCard">
+      <div id="statusCardText">
+        <div id="vehicleName">Beater Truck</div>
+        <div id="probeStatus">Ready</div>
+      </div>
+    </div>
+
+    <div id="healthCard">
+      <div class="hudLabel">HEALTH <span id="healthValue">100</span></div>
+      <div id="healthBar" class="hudBar">
+        <div id="healthFill"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== BOTTOM RIGHT: SPEEDOMETER ===================== -->
+  <div id="bottomRight">
+    <div id="speedoWrap">
+      <div id="speedoDial">
+        <div id="speedoNeedle"></div>
+        <div id="speedoCenter">
+          <span id="speedValue">0</span>
+          <span class="hudSmall">mph</span>
+        </div>
+      </div>
+      <div class="speedMax">MAX <span id="speedMax">25</span></div>
+    </div>
+
+    <div id="stormReadout">
+      <div id="radarBar" class="hudBar">
+        <div id="radarFill"></div>
+      </div>
+      <div id="stormReadoutText">
+        <span>NEAREST STORM</span>
+        <span><span id="stormDist">--</span> m</span>
+      </div>
+    </div>
+  </div>
 
   <div id="fullMap" class="hidden" role="dialog" aria-label="Full plot map">
     <button id="fullMapClose" class="iconButton" type="button" aria-label="Close full map">×</button>
     <canvas id="fullMapCanvas" width="720" height="720" aria-label="Full plot tornado map"></canvas>
-  </div>
-
-  <div id="hud">
-    <div id="hudMain">
-      <div id="hudHealth" class="hudCard">
-        <div class="hudLabel">HEALTH</div>
-        <div class="hudValue">
-          <span id="healthValue">100</span>
-        </div>
-        <div id="healthBar" class="hudBar">
-          <div id="healthFill"></div>
-        </div>
-      </div>
-
-      <div id="hudStorm" class="hudCard">
-        <div class="hudLabel">TORNADO</div>
-        <div class="hudValue">
-          <span id="tornadoTotal">0</span>
-          <span class="hudSmall">TOTAL</span>
-        </div>
-
-        
-      </div>
-
-      <div id="hudDistance" class="hudCard">
-        <div class="hudLabel">STORM DISTANCE</div>
-        <div class="hudValue">
-          <span id="stormDist">--</span>
-          <span class="hudSmall">m</span>
-        </div>
-
-        <div id="radarBar" class="hudBar">
-          <div id="radarFill"></div>
-        </div>
-      </div>
-
-      <div id="hudCoins" class="hudCard">
-        <div class="hudLabel">COINS</div>
-        <div class="hudValue">
-          🪙 <span id="coinCount">2000</span>
-        </div>
-      </div>
-
-      <div id="hudSpeed" class="hudCard">
-        <div class="hudLabel">SPEED</div>
-        <div class="hudValue">
-          <span id="speedValue">0</span>
-          <span class="hudSmall">km/h</span>
-        </div>
-
-        <div class="speedMax">
-          MAX <span id="speedMax">25</span>
-        </div>
-
-        <div id="speedBar" class="hudBar">
-          <div id="speedFill"></div>
-        </div>
-      </div>
-
-    </div>
-
-    <div id="hudMenu" class="hidden">
-
-      <div class="menuSection">
-        <div class="menuTitle">VEHICLE</div>
-        <div id="vehicleName">Beater Truck</div>
-      </div>
-
-      <div class="menuSection">
-        <div class="menuTitle">PROBE</div>
-        <div id="probeStatus">Ready</div>
-      </div>
-
-      <div class="menuSection">
-        <div class="menuTitle">TORNADO COUNTS</div>
-
-        <div class="efGrid">
-          <span>EF1 <b id="ef1Count">0</b></span>
-          <span>EF2 <b id="ef2Count">0</b></span>
-          <span>EF3 <b id="ef3Count">0</b></span>
-          <span>EF4 <b id="ef4Count">0</b></span>
-          <span>EF5 <b id="ef5Count">0</b></span>
-        </div>
-      </div>
-
-      <div id="shopActions">
-        <button id="garageButton" type="button">Garage</button>
-        <button id="probeShopButton" type="button">Probe Shop</button>
-        <button id="repairButton" type="button">Repair · 0c</button>
-      </div>
-    </div>
   </div>
 
   <div id="touchControls" aria-label="Touch controls">
