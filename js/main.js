@@ -8,6 +8,8 @@ import { toCreasedNormals, mergeGeometries } from 'three/addons/utils/BufferGeom
 
 import { buildTIV, createTIVDeploymentArmor, deployTIVArmor } from './vehicles/TIV2.js';
 import { buildMIV } from './vehicles/MIV3.js';
+import { createRadarMap } from './radarMap.js';
+import { createProbeResearch } from './probeResearch.js';
 
 // ---------- Basic scene setup ----------
 const scene = new THREE.Scene();
@@ -16,9 +18,9 @@ const stormSkyColor = new THREE.Color(0x07101d);
 scene.background = clearSkyColor.clone();
 scene.fog = new THREE.Fog(clearSkyColor, 70, 320);
 const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
-const SCREEN_SHAKE_STRENGTH = 0.8;
+const SCREEN_SHAKE_STRENGTH = 1;
 const SCREEN_SHAKE_CORE_BOOST = 5;
-const SCREEN_SHAKE_BY_CLASS = {EF1: 0.3,EF2: 0.45,EF3: 0.6,EF4: 0.85,EF5: 1,};
+const SCREEN_SHAKE_BY_CLASS = {EF1: 0.5,EF2: 0.75,EF3: 1,EF4: 1.25,EF5: 1.5,};
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1));
@@ -134,9 +136,12 @@ const nightHemiGround = new THREE.Color(0x05070a);
 const duskHemiSky = new THREE.Color(0x5c4058);
 const hemiSkyColor = new THREE.Color(originalHemiSky);
 const hemiGroundColor = new THREE.Color(originalHemiGround);
+const originalHemiSkyColor = new THREE.Color(originalHemiSky);
+const originalHemiGroundColor = new THREE.Color(originalHemiGround);
 let hemiTargetIntensity = 1.1;
 const daySkyColor = clearSkyColor.clone();
 let dayTimeHours = 10; // in-game clock, starts at 10:00 like the HUD's default readout
+let nightFactor = 0; // 0 = full day, 1 = full night; driven by updateDayNightCycle, read by street lamps/windows
 const DAY_LENGTH_SECONDS = 600; // one full in-game day every 10 real minutes
 const SUN_ORBIT_RADIUS = 140;
 
@@ -186,7 +191,7 @@ scene.add(grid);
 const structures = [];
 const largeDebris = [];
 const HOUSE_CAP = 20;
-const HOUSE_RESPAWN_INTERVAL = 60;
+const HOUSE_RESPAWN_INTERVAL = 90;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.85 };
 const ROAD_SIDEWALK_WIDTH = 1.7;
 const ROAD_CURB_HEIGHT = 0.16;
@@ -203,7 +208,7 @@ const sidewalkMaterial = new THREE.MeshStandardMaterial({ color: 0x9a9689, rough
 const crosswalkMaterial = new THREE.MeshStandardMaterial({ color: 0xe8e5d8, roughness: 0.82 });
 const drivewayMaterial = new THREE.MeshStandardMaterial({ color: 0x636566, roughness: 0.82, metalness: 0.03 });
 const lampPoleMaterial = new THREE.MeshStandardMaterial({ color: 0x27303a, metalness: 0.72, roughness: 0.38 });
-const lampGlowMaterial = new THREE.MeshStandardMaterial({ color: 0xffe5a8, emissive: 0xffb347, emissiveIntensity: 2.4, roughness: 0.25 });
+const lampGlowMaterial = new THREE.MeshStandardMaterial({ color: 0xffe5a8, emissive: 0xffb347, emissiveIntensity: 5, roughness: 0.25 });
 const streetLamps = [];
 const windowMaterial = new THREE.MeshStandardMaterial({color: 0x9dc8e8,emissive: 0x18334a,emissiveIntensity: 0.35,roughness: 0.28,metalness: 0.15,});
 const roofMaterial = new THREE.MeshStandardMaterial({ color: 0x4c4140, roughness: 1 });
@@ -217,6 +222,8 @@ const houseTrimMaterial = new THREE.MeshStandardMaterial({color: 0xd4d0c4,roughn
 const houseRoofMaterial = new THREE.MeshStandardMaterial({color: 0x34383b,roughness: 0.92});
 const houseWoodMaterial = new THREE.MeshStandardMaterial({color: 0x59402e,roughness: 0.8});
 const houseGlassMaterial = new THREE.MeshStandardMaterial({color: 0x9dc8e8,emissive: 0x163044,emissiveIntensity: 0.3,roughness: 0.2,metalness: 0.08});
+const litWindowMaterial = new THREE.MeshStandardMaterial({color: 0xffe3a0,emissive: 0xffb84d,emissiveIntensity: 0,roughness: 0.35,metalness: 0.05});
+const LIT_WINDOW_CHANCE = 0.3; // fraction of windows that get a warm interior glow at night
 const houseGarageMaterial = new THREE.MeshStandardMaterial({color: 0x303437,roughness: 0.75});
 const houseMetalMaterial = new THREE.MeshStandardMaterial({color: 0x73777a,roughness: 0.62,metalness: 0.45});
 
@@ -294,8 +301,60 @@ function addStreetLamp(road, position, side, isHorizontal) {
 
   lamp.traverse((obj) => { obj.castShadow = false; obj.receiveShadow = false; });
   road.add(lamp);
-  lamp.userData = { active: true, collisionRadius: 0.42, road };
+  lamp.userData = { active: true, collisionRadius: 0.42, road, bulb };
   streetLamps.push(lamp);
+}
+
+// ---------- Street lamp ground lighting (small pool, reused each frame instead of one real light per lamp) ----------
+const STREETLAMP_LIGHT_POOL_SIZE = 10;
+const STREETLAMP_LIGHT_RADIUS = 90;
+const STREETLAMP_LIGHT_RADIUS_SQ = STREETLAMP_LIGHT_RADIUS * STREETLAMP_LIGHT_RADIUS;
+const STREETLAMP_LIGHTING_INTERVAL = 0.2; // reassign a few times a second, not every frame
+const streetLampLightPool = [];
+for (let i = 0; i < STREETLAMP_LIGHT_POOL_SIZE; i++) {
+  const spot = new THREE.SpotLight(0xffc98a, 0, 25, Math.PI / 3.4, 0.65, 1.6);
+  spot.visible = false;
+  spot.castShadow = false;
+  scene.add(spot);
+  scene.add(spot.target);
+  streetLampLightPool.push(spot);
+}
+let streetLampLightingTimer = STREETLAMP_LIGHTING_INTERVAL;
+const scratchLampWorldPos = new THREE.Vector3();
+const streetLampLightCandidates = [];
+
+function updateStreetLampGroundLighting(dt) {
+  streetLampLightingTimer += dt;
+  if (streetLampLightingTimer < STREETLAMP_LIGHTING_INTERVAL) return;
+  streetLampLightingTimer = 0;
+
+  if (nightFactor <= 0.02) {
+    for (const spot of streetLampLightPool) spot.visible = false;
+    return;
+  }
+
+  const playerPosition = vehicleGroup.position;
+  streetLampLightCandidates.length = 0;
+  for (const lamp of streetLamps) {
+    if (!lamp.userData.active || lamp.userData.flight || !lamp.visible) continue;
+    const dx = lamp.position.x - playerPosition.x;
+    const dz = lamp.position.z - playerPosition.z;
+    const distSq = dx * dx + dz * dz;
+    if (distSq <= STREETLAMP_LIGHT_RADIUS_SQ) streetLampLightCandidates.push({ lamp, distSq });
+  }
+  streetLampLightCandidates.sort((a, b) => a.distSq - b.distSq);
+
+  for (let i = 0; i < streetLampLightPool.length; i++) {
+    const spot = streetLampLightPool[i];
+    const candidate = streetLampLightCandidates[i];
+    if (!candidate) { spot.visible = false; continue; }
+    candidate.lamp.userData.bulb.getWorldPosition(scratchLampWorldPos);
+    spot.position.copy(scratchLampWorldPos);
+    spot.target.position.set(scratchLampWorldPos.x, 0, scratchLampWorldPos.z);
+    spot.target.updateMatrixWorld();
+    spot.intensity = 40 * nightFactor;
+    spot.visible = true;
+  }
 }
 
 function addRoad(position, size) {
@@ -787,7 +846,7 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
         windowHeight,
         0.07
       ),
-      houseGlassMaterial
+      Math.random()<LIT_WINDOW_CHANCE ? litWindowMaterial : houseGlassMaterial
     );
     glass.position.z=0.025;
     glass.castShadow=false;
@@ -1649,7 +1708,7 @@ function updateStreetLamps(dt){
     const dz=lamp.position.z-playerPosition.z;
     lamp.visible=dx*dx+dz*dz<=STREETLIGHT_RENDER_DISTANCE_SQ;
     if(!lamp.visible)continue;
-    const lampPosition=lamp.getWorldPosition(new THREE.Vector3());
+    const lampPosition=lamp.getWorldPosition(scratchLampWorldPos);
     const tornado=tornadoes.find(candidate=>{
       const tx=lampPosition.x-candidate.group.position.x;
       const tz=lampPosition.z-candidate.group.position.z;
@@ -2049,6 +2108,10 @@ function updateDayNightCycle(dt) {
   hemiGroundColor.copy(nightHemiGround).lerp(new THREE.Color(originalHemiGround), dayFactor);
   hemiTargetIntensity = THREE.MathUtils.lerp(0.3, 1.1, dayFactor);
   ambientLight.intensity = THREE.MathUtils.lerp(0.08, 0.25, dayFactor);
+
+  nightFactor = THREE.MathUtils.clamp(1 - dayFactor * 1.35, 0, 1);
+  lampGlowMaterial.emissiveIntensity = THREE.MathUtils.lerp(0.6, 3.1, nightFactor);
+  litWindowMaterial.emissiveIntensity = THREE.MathUtils.lerp(0, 1.9, nightFactor);
 
   daySkyColor.copy(nightSkyColor).lerp(clearSkyColor, dayFactor).lerp(duskSkyColor, twilightFactor * 0.7);
 
@@ -4246,8 +4309,8 @@ if (!parent) {
 createTornado();
 
 // ---------- Vegetation ----------
-const TREE_CAP = 50;
-const VEGETATION_RESPAWN_INTERVAL = 60;
+const TREE_CAP = 25;
+const VEGETATION_RESPAWN_INTERVAL = 90;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
 const treeTrunkGeometry=new THREE.CylinderGeometry(0.22,0.34,3.5,6,1);
@@ -4430,7 +4493,6 @@ const PROBE_COOLDOWN_TIME = 10.0;
 const PROBE_LIFETIME = 60;
 const probeMarkers = [];
 const MAX_RADAR_PROBES=3;
-const RADAR_MONEY_PER_SECOND=300;
 function getOwnedRadarCount(){
   return (probeInventory.radar||0)+probeMarkers.filter(p=>p.probeType==='radar').length;
 }
@@ -4453,6 +4515,15 @@ function getRepairCost() {
 
 const probeInventory={dot1:0,dot5:0,twistX:0,radar:0};
 let activeProbeType = 'dot1';
+
+// ---------- Probe research: probes record tornado data, rewards come from data quality ----------
+const probeResearch = createProbeResearch({
+  tornadoes,
+  probeMarkers,
+  addCoins: (amount) => { coins += amount; updateCoinsUI(); },
+  getVehiclePosition: () => vehicle.position,
+  retrieveProbe: (p) => retrieveProbe(p)
+});
 
 function createTornadoProbe(position,inCore){
   const probe=new THREE.Group();
@@ -5208,7 +5279,7 @@ function tryDropProbe(){
   probeInventory[activeProbeType]-=1;
   probeCooldown=PROBE_COOLDOWN_TIME;
   scene.add(marker);
-  probeMarkers.push({
+  const probeEntry={
     mesh:marker,
     tornado:null,
     probeType:activeProbeType,
@@ -5216,9 +5287,26 @@ function tryDropProbe(){
     maxHp:PROBE_HP_BY_TYPE[activeProbeType],
     earnings:0,
     blink:Math.random()*Math.PI*2,
-    lifetime:PROBE_LIFETIME,
+    lifetime:probeResearch.specs[activeProbeType]?probeResearch.specs[activeProbeType].life:PROBE_LIFETIME,
     payoutTimer:0,
-  });
+  };
+  probeMarkers.push(probeEntry);
+  probeResearch.attach(probeEntry);
+}
+
+// Pick a deployed probe back up (within 7 m). Its data is banked and the probe returns to inventory if there is room.
+function retrieveProbe(p){
+  const idx=probeMarkers.indexOf(p);
+  if(idx<0)return false;
+  probeResearch.finish(p,'retrieved');
+  scene.remove(p.mesh);
+  probeMarkers.splice(idx,1);
+  if(totalProbeCount()<VEHICLE_TIERS[currentTierIndex].probeCapacity)probeInventory[p.probeType]+=1;
+  return true;
+}
+function tryRetrieveNearestProbe(){
+  const p=probeResearch.nearestRetrievable();
+  if(p)retrieveProbe(p);
 }
 
 function updateCoinsUI() {
@@ -5244,16 +5332,19 @@ function renderProbeShop(){
       <h3>${probe.name}</h3>
       <p>Owned: ${probeInventory[probe.id]}</p>
       <p>Cost: ${probe.cost} coins</p>
-      <p>Payout: +${probe.payout} coins</p>
+      <p>Data value: x${(probeResearch.specs[probe.id]||{dataValue:1}).dataValue.toFixed(2)} · Battery: ${(probeResearch.specs[probe.id]||{life:60}).life}s</p>
+      <p>Earns from data quality</p>
       <button type="button" ${cannotBuy?'disabled':''}>${radarLimitReached?'Max 3 Owned':probe.id===activeProbeType?'Selected · Buy 1':'Select · Buy 1'}</button>
     `;
     card.addEventListener('click',event=>{
       if(event.target.tagName==='BUTTON')return;
       activeProbeType=probe.id;
+      probeResearch.preview(activeProbeType);
       renderProbeShop();
     });
     card.querySelector('button').addEventListener('click',()=>{
       activeProbeType=probe.id;
+      probeResearch.preview(activeProbeType);
       if(totalProbeCount()<capacity&&coins>=probe.cost&&!radarLimitReached){
         coins-=probe.cost;
         probeInventory[probe.id]+=1;
@@ -5313,7 +5404,7 @@ let cameraYaw = 0;
 let cameraPitch = 0.3;
 let lastPointerX = 0;
 let lastPointerY = 0;
-window.addEventListener('keydown', (e) => {keys[e.code] = true;if (e.code === 'Space') tryDropProbe();});
+window.addEventListener('keydown', (e) => {keys[e.code] = true;if (e.code === 'Space') tryDropProbe();if (e.code === 'KeyE') tryRetrieveNearestProbe();});
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 document.getElementById('probeButton').addEventListener('click', tryDropProbe);
 const joystick = document.getElementById('joystick');
@@ -5608,8 +5699,8 @@ function resolveTreeCollision() {
 function resolveStreetLampCollision() {
   const vehicleRadius = 1.3;
   for (const lamp of streetLamps) {
-    if (!lamp.userData.active) continue;
-    const lampPosition = lamp.getWorldPosition(new THREE.Vector3());
+    if (!lamp.userData.active || !lamp.visible) continue;
+    const lampPosition = lamp.getWorldPosition(scratchLampWorldPos);
     const dx = vehicle.position.x - lampPosition.x;
     const dz = vehicle.position.z - lampPosition.z;
     const distance = Math.hypot(dx, dz);
@@ -6146,71 +6237,46 @@ function updateProbes(dt){
     const p=probeMarkers[i];
     p.lifetime-=dt;
 
+    // battery ran out: bank whatever data was recorded
     if(p.lifetime<=0){
+      probeResearch.finish(p,'expired');
       scene.remove(p.mesh);
       probeMarkers.splice(i,1);
       continue;
     }
 
-    const probe=PROBE_TYPES.find(item=>item.id===p.probeType);
+    // record tornado measurements (wind, pressure, depth, ...) and update data quality
+    probeResearch.sample(p,dt);
+
+    // Radar probes are remote sensing stations: they never take damage and only spin/blink
     if(p.probeType==='radar'){
-      if(tornadoes.length>0){
-        const tornado=tornadoes[0];
-        const moneyPerSecond=RADAR_MONEY_PER_SECOND;
-        p.earnings+=moneyPerSecond*dt;
-      
-        if(p.earnings>=1){
-          const payout=Math.floor(p.earnings);
-          coins+=payout;
-          p.earnings-=payout;
-          updateCoinsUI();
-        }
+      if(p.mesh.userData.radarGroup){
+        p.mesh.userData.radarGroup.rotation.y+=dt*1.8;
       }
-
-  if(p.mesh.userData.radarGroup){
-    p.mesh.userData.radarGroup.rotation.y+=dt*1.8;
-  }
-
-  if(p.mesh.userData.statusLight){
-    p.blink=(p.blink||0)+dt*4;
-    p.mesh.userData.statusLight.material.emissiveIntensity=1.5+Math.sin(p.blink)*1.2;
-  }
-
-  if(p.mesh.userData.antennaTip){
-    p.mesh.userData.antennaTip.material.emissiveIntensity=1.5+Math.sin(p.blink)*0.6;
-  }
-
-  continue;
-}
-
-    let activeTornado=null;
-    let closestDistance=Infinity;
-
-    for(const tornado of tornadoes){
-      if(!tornado||!tornado.group)continue;
-
-      const distance=p.mesh.position.distanceTo(tornado.group.position);
-
-      if(distance<=tornado.outerRadius&&distance<closestDistance){
-        activeTornado=tornado;
-        closestDistance=distance;
+      if(p.mesh.userData.statusLight){
+        p.blink=(p.blink||0)+dt*4;
+        p.mesh.userData.statusLight.material.emissiveIntensity=1.5+Math.sin(p.blink)*1.2;
       }
+      if(p.mesh.userData.antennaTip){
+        p.mesh.userData.antennaTip.material.emissiveIntensity=1.5+Math.sin(p.blink)*0.6;
+      }
+      continue;
     }
 
-    if(!activeTornado)continue;
+    const tornado=probeResearch.activeTornado(p);
 
-    const tornado=activeTornado;
-    const moneyPerSecond=(tornado.class.reward*0.1+probe.payout*0.05)*0.75;
-
-    p.earnings+=moneyPerSecond*dt;
-
-    if(p.earnings>=1){
-      const payout=Math.floor(p.earnings);
-      coins+=payout;
-      p.earnings-=payout;
-      updateCoinsUI();
+    if(!tornado){
+      // the tornado has moved on: finish the mission once data was recorded
+      if(probeResearch.shouldEnd(p)){
+        probeResearch.finish(p,'complete');
+        scene.remove(p.mesh);
+        probeMarkers.splice(i,1);
+      }
+      continue;
     }
 
+    // tornado damage: higher EF = more dangerous, deeper = more dangerous
+    const closestDistance=p.research.cur.dist;
     const depth=THREE.MathUtils.clamp(1-closestDistance/tornado.dangerRadius,0,1);
     const baseDamage=PROBE_DAMAGE_BY_CLASS[tornado.class.name]||5;
     const damagePerSecond=baseDamage+depth*baseDamage*2;
@@ -6218,6 +6284,7 @@ function updateProbes(dt){
     p.hp-=damagePerSecond*dt;
 
     if(p.hp<=0){
+      probeResearch.finish(p,'destroyed');
       scene.remove(p.mesh);
       probeMarkers.splice(i,1);
       continue;
@@ -6233,6 +6300,8 @@ function updateProbes(dt){
     if(p.mesh.userData.fan)p.mesh.userData.fan.rotation.y+=dt*8;
     if(p.mesh.userData.scanner)p.mesh.userData.scanner.rotation.y+=dt*3;
   }
+
+  probeResearch.updateUI(dt);
 }
 const hudEls={
   coinValue:document.getElementById('coinCount'),
@@ -6291,423 +6360,26 @@ function compassFromHeading(heading){
 
 const minimapCanvas = document.getElementById('minimap');
 const minimapCtx = minimapCanvas.getContext('2d');
-const fullMap = document.getElementById('fullMap');
-const fullMapCanvas = document.getElementById('fullMapCanvas');
-const fullMapClose = document.getElementById('fullMapClose');
-const fullMapCtx = fullMapCanvas.getContext('2d');
 const MINIMAP_RANGE = 150;
-const MINIMAP_COLORS = {EF1: '#8fd6ff',EF2: '#ffd24d',EF3: '#ff9d3d',EF4: '#ff4d4d',EF5: '#ff00ff'};
 
-const STORM_CELL_STOPS = [
-  { stop: 0.00, rgb: '255,255,255', alpha: 0.95, label: 'core' },
-  { stop: 0.14, rgb: '255,0,255',   alpha: 0.9,  label: null },
-  { stop: 0.30, rgb: '255,40,40',   alpha: 0.82, label: 'Vortex' },
-  { stop: 0.48, rgb: '255,150,40',  alpha: 0.68, label: 'Subvortex' },
-  { stop: 0.64, rgb: '255,210,70',  alpha: 0.55, label: 'Strom' },
-  { stop: 0.80, rgb: '60,210,90',   alpha: 0.4,  label: 'Windy' },
-  { stop: 1.00, rgb: '70,190,255',  alpha: 0,    label: 'Calm' }
-];
+// ---------- Storm radar (radarMap.js) - replaces the old full map ----------
+const stormRadar = createRadarMap({
+  groundSize,
+  roadLayout: ROAD_LAYOUT,
+  roadSidewalkWidth: ROAD_SIDEWALK_WIDTH,
+  vehicle,
+  tornadoes,
+  structures,
+  trees,
+  probeMarkers,
+  trailMaxAge: TORNADO_TRAIL_MAX_AGE,
+  minimapCanvas,
+  minimapRange: MINIMAP_RANGE,
+  getRadarRange: () => VEHICLE_TIERS[currentTierIndex].radarRange,
+  getStationName: () => VEHICLE_TIERS[currentTierIndex].name.toUpperCase()
+});
+// Later: stormRadar.setPOIs('gas', [{x, z}, ...]); stormRadar.setPOIs('repair', [{x, z}, ...]);
 
-function drawStormCellGradient(ctx, x, y, radius) {
-  if (radius <= 0) return;
-  const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
-  for (const s of STORM_CELL_STOPS) gradient.addColorStop(s.stop, `rgba(${s.rgb},${s.alpha})`);
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fillStyle = gradient;
-  ctx.fill();
-}
-
-const minimapLegend = document.createElement('div');
-minimapLegend.id = 'minimapLegend';
-minimapLegend.style.cssText = 'position:fixed;display:none;flex-direction:column;align-items:center;background:rgba(10,14,18,0.72);border:1px solid rgba(255,255,255,0.15);border-radius:8px;padding:6px 8px;font-family:sans-serif;color:#e8e8e8;z-index:40;pointer-events:none;';
-const minimapLegendTitle = document.createElement('div');
-minimapLegendTitle.textContent = 'STORM';
-minimapLegendTitle.style.cssText = 'font-weight:700;letter-spacing:1px;margin-bottom:4px;font-size:9px;opacity:0.85;';
-minimapLegend.appendChild(minimapLegendTitle);
-const minimapLegendRow = document.createElement('div');
-minimapLegendRow.style.cssText = 'display:flex;align-items:stretch;gap:5px;';
-const minimapLegendCanvas = document.createElement('canvas');
-minimapLegendCanvas.width = 14;
-minimapLegendCanvas.height = 100;
-minimapLegendCanvas.style.cssText = 'border-radius:3px;display:block;';
-const minimapLegendLabels = document.createElement('div');
-minimapLegendLabels.style.cssText = 'display:flex;flex-direction:column;justify-content:space-between;font-size:9px;line-height:1;';
-{
-  const lctx = minimapLegendCanvas.getContext('2d');
-  const lgrad = lctx.createLinearGradient(0, 0, 0, minimapLegendCanvas.height);
-  for (const s of STORM_CELL_STOPS) lgrad.addColorStop(s.stop, `rgb(${s.rgb})`);
-  lctx.fillStyle = lgrad;
-  lctx.fillRect(0, 0, minimapLegendCanvas.width, minimapLegendCanvas.height);
-  for (const s of STORM_CELL_STOPS) {
-    if (!s.label) continue;
-    const el = document.createElement('div');
-    el.textContent = s.label;
-    minimapLegendLabels.appendChild(el);
-  }
-}
-minimapLegendRow.appendChild(minimapLegendCanvas);
-minimapLegendRow.appendChild(minimapLegendLabels);
-minimapLegend.appendChild(minimapLegendRow);
-document.body.appendChild(minimapLegend);
-let minimapLegendVisible = false;
-function positionMinimapLegend() {
-  const rect = minimapCanvas.getBoundingClientRect();
-  minimapLegend.style.left = `${rect.right + 8}px`;
-  minimapLegend.style.top = `${rect.top}px`;
-}
-window.addEventListener('resize', positionMinimapLegend);
-function setMinimapLegendVisible(visible) {
-  if (visible === minimapLegendVisible) return;
-  minimapLegendVisible = visible;
-  if (visible) positionMinimapLegend();
-  minimapLegend.style.display = visible ? 'flex' : 'none';
-}
-const MINIMAP_PERIMETER_STYLES = {
-  EF1: { stroke: 'rgba(255,77,77,0.45)', lineWidth: 1 },
-  EF2: { stroke: 'rgba(255,77,77,0.5)', lineWidth: 1 },
-  EF3: { stroke: 'rgba(255,77,77,0.6)', lineWidth: 1.25 },
-  EF4: { stroke: 'rgba(255,77,77,0.85)', lineWidth: 2 },
-  EF5: { stroke: 'rgba(255,77,77,0.9)', lineWidth: 2.5 }
-};
-
-function getMinimapPerimeterStyle(tornado, scale = 1) {
-  const baseStyle = MINIMAP_PERIMETER_STYLES[tornado.class.name] || {stroke: 'rgba(255,255,255,0.6)',lineWidth: 1};
-  return {stroke: baseStyle.stroke,lineWidth: Math.max(baseStyle.lineWidth, scale * baseStyle.lineWidth)};
-}
-
-function minimapWorldToScreen(x, z, centerX, centerY, scale, headingSin, headingCos) {
-  const dx = x - vehicle.position.x;
-  const dz = z - vehicle.position.z;
-  const localRight = dx * headingCos - dz * headingSin;
-  const localForward = dx * headingSin + dz * headingCos;
-  return {x: -localRight * scale,y: -localForward * scale,distance: Math.hypot(dx, dz)};
-}
-
-function drawMinimapRoads(scale) {
-  const roadHalfWidth = ROAD_LAYOUT.halfWidth;
-  const sidewalkWidth = ROAD_SIDEWALK_WIDTH * scale;
-  const intersectionSize = (ROAD_LAYOUT.halfWidth * 2 + ROAD_SIDEWALK_WIDTH * 2) * scale;
-  const crossingWidth = ZEBRA_CROSSING_WIDTH * scale;
-
-  minimapCtx.save();
-
-  for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
-    const offset = i * ROAD_LAYOUT.spacing;
-
-    const x = offset * scale;
-    const z = offset * scale;
-    const halfLength = ROAD_LAYOUT.length * 0.5 * scale;
-    const width = roadHalfWidth * 2 * scale;
-
-    minimapCtx.fillStyle = '#8f8b7e';
-
-    minimapCtx.fillRect(
-      -halfLength,
-      -width / 2 - sidewalkWidth + z,
-      ROAD_LAYOUT.length * scale,
-      sidewalkWidth
-    );
-
-    minimapCtx.fillRect(
-      -halfLength,
-      width / 2 + z,
-      ROAD_LAYOUT.length * scale,
-      sidewalkWidth
-    );
-
-    minimapCtx.fillRect(
-      -width / 2 - sidewalkWidth + x,
-      -halfLength,
-      sidewalkWidth,
-      ROAD_LAYOUT.length * scale
-    );
-
-    minimapCtx.fillRect(
-      width / 2 + x,
-      -halfLength,
-      sidewalkWidth,
-      ROAD_LAYOUT.length * scale
-    );
-
-    minimapCtx.fillStyle = '#34383b';
-
-    minimapCtx.fillRect(
-      -halfLength,
-      -width / 2 + z,
-      ROAD_LAYOUT.length * scale,
-      width
-    );
-
-    minimapCtx.fillRect(
-      -width / 2 + x,
-      -halfLength,
-      width,
-      ROAD_LAYOUT.length * scale
-    );
-
-    minimapCtx.strokeStyle = '#7f8588';
-    minimapCtx.lineWidth = Math.max(1, scale * 0.45);
-
-    minimapCtx.strokeRect(
-      -halfLength,
-      -width / 2 + z,
-      ROAD_LAYOUT.length * scale,
-      width
-    );
-
-    minimapCtx.strokeRect(
-      -width / 2 + x,
-      -halfLength,
-      width,
-      ROAD_LAYOUT.length * scale
-    );
-
-    minimapCtx.strokeStyle = '#d7c979';
-    minimapCtx.lineWidth = Math.max(0.7, scale * 0.3);
-    minimapCtx.setLineDash([5 * scale, 13 * scale]);
-
-    minimapCtx.beginPath();
-    minimapCtx.moveTo(-halfLength, z);
-    minimapCtx.lineTo(halfLength, z);
-    minimapCtx.stroke();
-
-    minimapCtx.beginPath();
-    minimapCtx.moveTo(x, -halfLength);
-    minimapCtx.lineTo(x, halfLength);
-    minimapCtx.stroke();
-
-    minimapCtx.setLineDash([]);
-  }
-
-  for (let xIndex = -ROAD_LAYOUT.count; xIndex <= ROAD_LAYOUT.count; xIndex++) {
-    for (let zIndex = -ROAD_LAYOUT.count; zIndex <= ROAD_LAYOUT.count; zIndex++) {
-      const x = xIndex * ROAD_LAYOUT.spacing * scale;
-      const z = zIndex * ROAD_LAYOUT.spacing * scale;
-
-      minimapCtx.fillStyle = '#3c4145';
-      minimapCtx.fillRect(
-        x - intersectionSize / 2,
-        z - intersectionSize / 2,
-        intersectionSize,
-        intersectionSize
-      );
-
-      minimapCtx.fillStyle = '#e8e5d8';
-      const stripeWidth = Math.max(0.8, 0.42 * scale);
-      const stripeGap = Math.max(1, 0.55 * scale);
-      const crossingLength = (ROAD_LAYOUT.halfWidth * 2 + 0.9) * scale;
-      const approachOffset = intersectionSize / 2 + crossingWidth / 2;
-
-      for (const direction of [
-        { x: 0, z: -approachOffset, horizontal: true },
-        { x: 0, z: approachOffset, horizontal: true },
-        { x: -approachOffset, z: 0, horizontal: false },
-        { x: approachOffset, z: 0, horizontal: false }
-      ]) {
-        for (let offset = -crossingLength / 2; offset <= crossingLength / 2; offset += stripeWidth + stripeGap) {
-          minimapCtx.fillRect(
-            x + direction.x + (direction.horizontal ? offset - stripeWidth / 2 : -crossingWidth / 2),
-            z + direction.z + (direction.horizontal ? -crossingWidth / 2 : offset - stripeWidth / 2),
-            direction.horizontal ? stripeWidth : crossingWidth,
-            direction.horizontal ? crossingWidth : stripeWidth
-          );
-        }
-      }
-    }
-  }
-
-  minimapCtx.restore();
-}
-
-function drawMinimapBuildings(scale, centerX, centerY, headingSin, headingCos) {
-  structures.forEach((structure) => {
-    if (structure.type !== 'building' || structure.destroyed || !structure.object) return;
-
-    const pos = structure.object.position;
-    const point = minimapWorldToScreen(
-      pos.x,
-      pos.z,
-      centerX,
-      centerY,
-      scale,
-      headingSin,
-      headingCos
-    );
-
-    if (point.distance > MINIMAP_RANGE + 20) return;
-
-    const dims = structure.object.userData.dimensions;
-
-    let size = 4;
-
-    if (dims) {
-      size = THREE.MathUtils.clamp(
-        Math.max(dims.width || 8, dims.depth || 8) * scale * 0.65,
-        3,
-        8
-      );
-    }
-
-    minimapCtx.save();
-    minimapCtx.translate(point.x, point.y);
-    minimapCtx.rotate(-vehicle.heading + (structure.object.rotation?.y || 0));
-
-    minimapCtx.fillStyle = '#c7b08a';
-    minimapCtx.strokeStyle = '#6d6252';
-    minimapCtx.lineWidth = 1;
-
-    if (dims) {
-      const w = THREE.MathUtils.clamp((dims.width || 8) * scale, 4, 12);
-      const h = THREE.MathUtils.clamp((dims.depth || 8) * scale, 4, 12);
-
-      minimapCtx.fillRect(-w / 2, -h / 2, w, h);
-      minimapCtx.strokeRect(-w / 2, -h / 2, w, h);
-    } else {
-      minimapCtx.fillRect(-size / 2, -size / 2, size, size);
-      minimapCtx.strokeRect(-size / 2, -size / 2, size, size);
-    }
-
-    minimapCtx.restore();
-  });
-}
-
-function drawMinimapTrees(scale, centerX, centerY, headingSin, headingCos) {
-  for (let i = 0; i < trees.length; i++) {
-    const tree = trees[i];
-
-    if (!tree || !tree.position || tree.userData?.flight) continue;
-
-    const point = minimapWorldToScreen(
-      tree.position.x,
-      tree.position.z,
-      centerX,
-      centerY,
-      scale,
-      headingSin,
-      headingCos
-    );
-
-    if (point.distance > MINIMAP_RANGE) continue;
-
-    minimapCtx.beginPath();
-    minimapCtx.arc(
-      point.x,
-      point.y,
-      2.2,
-      0,
-      Math.PI * 2
-    );
-
-    minimapCtx.fillStyle = '#3f8f4d';
-    minimapCtx.fill();
-
-    minimapCtx.strokeStyle = '#1d5427';
-    minimapCtx.lineWidth = 0.6;
-    minimapCtx.stroke();
-  }
-}
-
-function drawMinimapProbes(scale, centerX, centerY, headingSin, headingCos) {
-  probeMarkers.forEach((probe) => {
-    if (!probe.mesh) return;
-    const pos = probe.mesh.position;
-    const point = minimapWorldToScreen(pos.x,pos.z,centerX,centerY,scale,headingSin,headingCos);
-    if (point.distance > MINIMAP_RANGE) return;
-    minimapCtx.beginPath();
-    minimapCtx.arc(point.x, point.y, 2.5, 0, Math.PI * 2);
-    minimapCtx.fillStyle = '#ffffff';
-    minimapCtx.fill();
-    minimapCtx.strokeStyle = '#63d8ff';
-    minimapCtx.lineWidth = 1;
-    minimapCtx.stroke();
-  });
-}
-
-function drawMinimapTornadoes(scale, centerX, centerY, headingSin, headingCos) {
-  tornadoes.forEach((tornado) => {
-    const point = minimapWorldToScreen(tornado.group.position.x,tornado.group.position.z,centerX,centerY,scale,headingSin,headingCos);
-    if (point.distance > MINIMAP_RANGE + tornado.dangerRadius) return;
-    const color = MINIMAP_COLORS[tornado.class.name] || '#ffffff';
-    minimapCtx.beginPath();
-    minimapCtx.arc(point.x,point.y,tornado.dangerRadius * scale,0,Math.PI * 2);
-    const perimeterStyle = getMinimapPerimeterStyle(tornado);
-    minimapCtx.strokeStyle = perimeterStyle.stroke;
-    minimapCtx.lineWidth = perimeterStyle.lineWidth;
-    minimapCtx.stroke();
-    drawTornadoDirectionIndicator(tornado,p,tornado.dangerRadius * scale,headingSin,headingCos);
-    if (point.distance <= MINIMAP_RANGE) {
-      minimapCtx.beginPath();
-      minimapCtx.arc(point.x,point.y,3 + tornado.class.size * 1.2,0,Math.PI * 2);
-      minimapCtx.fillStyle = color;
-      minimapCtx.fill();
-    }
-  });
-}
-function drawTornadoDirectionIndicator(tornado,point,radius,headingSin,headingCos) {
-  const direction = tornado.direction;
-  if (!direction) return;
-  const dx = direction.x;
-  const dz = direction.y;
-  const length = Math.hypot(dx, dz);
-  if (length < 0.001) return;
-  const vx = dx / length;
-  const vz = dz / length;
-  const localRight =vx * headingCos -vz * headingSin;
-  const localForward = vx * headingSin + vz * headingCos;
-  const dirX = -localRight;
-  const dirY = -localForward;
-  const dirLength = Math.hypot(dirX, dirY);
-  if (dirLength < 0.001) return;
-  const nx = dirX / dirLength;
-  const ny = dirY / dirLength;
-  const tipX = point.x + nx * radius;
-  const tipY = point.y + ny * radius;
-  const triangleLength = 8;
-  const triangleWidth = 5;
-  const baseX = tipX - nx * triangleLength;
-  const baseY = tipY - ny * triangleLength;
-  const px = -ny;
-  const py = nx;
-  minimapCtx.beginPath();
-  minimapCtx.moveTo(tipX, tipY);
-  minimapCtx.lineTo(baseX + px * triangleWidth,baseY + py * triangleWidth);
-  minimapCtx.lineTo(baseX - px * triangleWidth,baseY - py * triangleWidth);
-  minimapCtx.closePath();
-  minimapCtx.fillStyle = '#ffffff';
-  minimapCtx.fill();
-}
-function drawFullMapTornadoDirectionIndicator(tornado,x,y,radius) {
-  const direction = tornado.direction;
-  if (!direction) return;
-  const dx = direction.x;
-  const dz = direction.y;
-  const length = Math.hypot(dx, dz);
-  if (length < 0.001) return;
-  const vx = dx / length;
-  const vz = dz / length;
-  const dirX = -vx;
-  const dirY = -vz;
-  const dirLength = Math.hypot(dirX, dirY);
-  if (dirLength < 0.001) return;
-  const nx = dirX / dirLength;
-  const ny = dirY / dirLength;
-  const tipX = x + nx * radius;
-  const tipY = y + ny * radius;
-  const triangleLength = 10;
-  const triangleWidth = 6;
-  const baseX = tipX - nx * triangleLength;
-  const baseY = tipY - ny * triangleLength;
-  const px = -ny;
-  const py = nx;
-  fullMapCtx.beginPath();
-  fullMapCtx.moveTo(tipX, tipY);
-  fullMapCtx.lineTo(baseX + px * triangleWidth,baseY + py * triangleWidth);
-  fullMapCtx.lineTo( baseX - px * triangleWidth, baseY - py * triangleWidth);
-  fullMapCtx.closePath();
-  fullMapCtx.fillStyle = '#ffffff';
-  fullMapCtx.fill();
-}
 function updateMinimap() {
   const width = minimapCanvas.width;
   const height = minimapCanvas.height;
@@ -6837,83 +6509,10 @@ function updateMinimap() {
     minimapCtx.stroke();
   }
 
-  let anyTornadoOnMinimap = false;
-  tornadoes.forEach((tornado) => {
-  const dx = tornado.group.position.x - vehicle.position.x;
-  const dz = tornado.group.position.z - vehicle.position.z;
-  const distance = Math.hypot(dx, dz);
-
-  if (distance > MINIMAP_RANGE + tornado.outerRadius) return;
-  anyTornadoOnMinimap = true;
-
-  const p = worldToLocal(
-    tornado.group.position.x,
-    tornado.group.position.z
-  );
-
-  const color = MINIMAP_COLORS[tornado.class.name] || '#ffffff';
-
-  const tornadoRadius = tornado.dangerRadius * scale;
-  const stormCellRadius = tornado.outerRadius * scale;
-
-  if (tornado.minimapTrail) {
-    for (const trailPoint of tornado.minimapTrail) {
-      const fadeFrac = 1 - trailPoint.age / TORNADO_TRAIL_MAX_AGE;
-      if (fadeFrac <= 0) continue;
-      const tdx = trailPoint.x - vehicle.position.x;
-      const tdz = trailPoint.z - vehicle.position.z;
-      if (Math.hypot(tdx, tdz) > MINIMAP_RANGE + tornado.outerRadius) continue;
-      const tp = worldToLocal(trailPoint.x, trailPoint.z);
-      minimapCtx.save();
-      minimapCtx.globalAlpha = fadeFrac * 0.85;
-      drawStormCellGradient(minimapCtx, tp.x, tp.y, stormCellRadius * (0.6 + 0.4 * fadeFrac));
-      minimapCtx.restore();
-    }
-  }
-
-  drawStormCellGradient(minimapCtx, p.x, p.y, stormCellRadius);
-
-  minimapCtx.beginPath();
-
-  minimapCtx.arc(
-    p.x,
-    p.y,
-    tornadoRadius,
-    0,
-    Math.PI * 2
-  );
-
-  const perimeterStyle = getMinimapPerimeterStyle(tornado);
-
-  minimapCtx.strokeStyle = perimeterStyle.stroke;
-  minimapCtx.lineWidth = perimeterStyle.lineWidth;
-  minimapCtx.stroke();
-
-  // Direction indicator
-  drawTornadoDirectionIndicator(
-    tornado,
-    p,
-    tornadoRadius,
-    headingSin,
-    headingCos
-  );
-
-  if (distance <= MINIMAP_RANGE) {
-    minimapCtx.beginPath();
-
-    minimapCtx.arc(
-      p.x,
-      p.y,
-      3 + tornado.class.size * 1.2,
-      0,
-      Math.PI * 2
-    );
-
-    minimapCtx.fillStyle = color;
-    minimapCtx.fill();
-  }
-});
-  setMinimapLegendVisible(anyTornadoOnMinimap);
+  // Storm radar: weather layer (cloud density) + radar-limited contacts
+  const radarView = {centerX, centerY, scale, headingSin, headingCos, mapRadius: mapSize / 2};
+  stormRadar.drawMinimapWeather(minimapCtx, radarView);
+  stormRadar.drawMinimapContacts(minimapCtx, radarView);
 
   minimapCtx.save();
 minimapCtx.translate(centerX, centerY);
@@ -6929,236 +6528,10 @@ minimapCtx.fillStyle = '#4dff88';
 minimapCtx.fill();
 
 minimapCtx.restore();
-}
-function drawFullMap() {
-  const width = fullMapCanvas.width;
-  const height = fullMapCanvas.height;
-  const centerX = width / 2;
-  const centerY = height / 2;
-  const scale = Math.min(width, height) / groundSize;
-  const worldToFullMap = (x, z) => ({x: centerX - x * scale,y: centerY - z * scale});
-  fullMapCtx.clearRect(0, 0, width, height);
-  fullMapCtx.fillStyle = '#182b25';
-  fullMapCtx.fillRect(0, 0, width, height);
-
-  // Grid
-  for (let world = -TORNADO_BOUNDARY;world <= TORNADO_BOUNDARY;world += 100) {
-    const x = centerX + world * scale;
-    const y = centerY - world * scale;
-    fullMapCtx.strokeStyle = 'rgba(180, 220, 190, 0.14)';
-    fullMapCtx.lineWidth = 1;
-    fullMapCtx.beginPath();
-    fullMapCtx.moveTo(x, 0);
-    fullMapCtx.lineTo(x, height);
-    fullMapCtx.moveTo(0, y);
-    fullMapCtx.lineTo(width, y);
-    fullMapCtx.stroke();
-  }
-
-  structures.forEach((structure) => {
-    if (structure.type !== 'building' || structure.destroyed || !structure.object) return;
-    const pos = structure.object.position;
-    const point = worldToFullMap(pos.x, pos.z);
-    const dims = structure.object.userData?.dimensions;
-    const buildingWidth = Math.max(3, (dims?.width || 8) * scale);
-    const buildingDepth = Math.max(3, (dims?.depth || 8) * scale);
-    fullMapCtx.save();
-    fullMapCtx.translate(point.x, point.y);
-    fullMapCtx.rotate(-(structure.object.rotation?.y || 0));
-    fullMapCtx.fillStyle = '#77736b';
-    fullMapCtx.strokeStyle = '#4f4a43';
-    fullMapCtx.lineWidth = 1;
-    fullMapCtx.fillRect(
-      -buildingWidth / 2,
-      -buildingDepth / 2,
-      buildingWidth,
-      buildingDepth
-    );
-    fullMapCtx.strokeRect(
-      -buildingWidth / 2,
-      -buildingDepth / 2,
-      buildingWidth,
-      buildingDepth
-    );
-
-    fullMapCtx.restore();
-  });
-
-  trees.forEach((tree) => {
-    if (!tree || tree.userData?.flight) return;
-    const point = worldToFullMap(tree.position.x, tree.position.z);
-    fullMapCtx.beginPath();
-    fullMapCtx.arc(point.x, point.y, 2, 0, Math.PI * 2);
-    fullMapCtx.fillStyle = '#3d8c55';
-    fullMapCtx.fill();
-    fullMapCtx.strokeStyle = '#1d5427';
-    fullMapCtx.lineWidth = 0.6;
-    fullMapCtx.stroke();
-  });
-
-  for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
-    const offset = i * ROAD_LAYOUT.spacing;
-    const roadStart = -ROAD_LAYOUT.length / 2;
-    const roadEnd = ROAD_LAYOUT.length / 2;
-    const roadWidth = Math.max(4, ROAD_LAYOUT.halfWidth * 2 * scale);
-    const sidewalkWidth = Math.max(1, ROAD_SIDEWALK_WIDTH * scale);
-    const horizontalStart = worldToFullMap(roadStart, offset);
-    const horizontalEnd = worldToFullMap(roadEnd, offset);
-    const verticalStart = worldToFullMap(offset, roadStart);
-    const verticalEnd = worldToFullMap(offset, roadEnd);
-
-    fullMapCtx.strokeStyle = '#8f8b7e';
-    fullMapCtx.lineWidth = roadWidth + sidewalkWidth * 2;
-    fullMapCtx.lineCap = 'butt';
-
-    fullMapCtx.beginPath();
-    fullMapCtx.moveTo(horizontalStart.x, horizontalStart.y);
-    fullMapCtx.lineTo(horizontalEnd.x, horizontalEnd.y);
-    fullMapCtx.stroke();
-
-    fullMapCtx.beginPath();
-    fullMapCtx.moveTo(verticalStart.x, verticalStart.y);
-    fullMapCtx.lineTo(verticalEnd.x, verticalEnd.y);
-    fullMapCtx.stroke();
-
-    fullMapCtx.strokeStyle = '#3c4145';
-    fullMapCtx.lineWidth = roadWidth;
-    fullMapCtx.lineCap = 'butt';
-
-    fullMapCtx.beginPath();
-    fullMapCtx.moveTo(horizontalStart.x, horizontalStart.y);
-    fullMapCtx.lineTo(horizontalEnd.x, horizontalEnd.y);
-    fullMapCtx.stroke();
-
-    fullMapCtx.beginPath();
-    fullMapCtx.moveTo(verticalStart.x, verticalStart.y);
-    fullMapCtx.lineTo(verticalEnd.x, verticalEnd.y);
-    fullMapCtx.stroke();
-
-    fullMapCtx.strokeStyle = '#7f8588';
-    fullMapCtx.lineWidth = 1;
-
-    fullMapCtx.beginPath();
-    fullMapCtx.moveTo(horizontalStart.x, horizontalStart.y - roadWidth / 2);
-    fullMapCtx.lineTo(horizontalEnd.x, horizontalEnd.y - roadWidth / 2);
-    fullMapCtx.moveTo(horizontalStart.x, horizontalStart.y + roadWidth / 2);
-    fullMapCtx.lineTo(horizontalEnd.x, horizontalEnd.y + roadWidth / 2);
-    fullMapCtx.moveTo(verticalStart.x - roadWidth / 2, verticalStart.y);
-    fullMapCtx.lineTo(verticalEnd.x - roadWidth / 2, verticalEnd.y);
-    fullMapCtx.moveTo(verticalStart.x + roadWidth / 2, verticalStart.y);
-    fullMapCtx.lineTo(verticalEnd.x + roadWidth / 2, verticalEnd.y);
-    fullMapCtx.stroke();
-
-    fullMapCtx.strokeStyle = '#d7c979';
-    fullMapCtx.lineWidth = 1;
-    fullMapCtx.setLineDash([5, 9]);
-
-    fullMapCtx.beginPath();
-    fullMapCtx.moveTo(horizontalStart.x, horizontalStart.y);
-    fullMapCtx.lineTo(horizontalEnd.x, horizontalEnd.y);
-    fullMapCtx.moveTo(verticalStart.x, verticalStart.y);
-    fullMapCtx.lineTo(verticalEnd.x, verticalEnd.y);
-    fullMapCtx.stroke();
-    fullMapCtx.setLineDash([]);
-  }
-
-  probeMarkers.forEach((probe) => {
-    if (!probe.mesh) return;
-
-    const point = worldToFullMap(probe.mesh.position.x, probe.mesh.position.z);
-
-    fullMapCtx.beginPath();
-    fullMapCtx.arc(point.x, point.y, 3, 0, Math.PI * 2);
-    fullMapCtx.fillStyle = '#ffffff';
-    fullMapCtx.fill();
-
-    fullMapCtx.strokeStyle = '#63d8ff';
-    fullMapCtx.lineWidth = 1.25;
-    fullMapCtx.stroke();
-  });
-
-  tornadoes.forEach((tornado) => {
-  const { x, y } = worldToFullMap(
-    tornado.group.position.x,
-    tornado.group.position.z
-  );
-
-  const color = MINIMAP_COLORS[tornado.class.name] || '#ffffff';
-  const tornadoRadius = tornado.dangerRadius * scale;
-  const stormCellRadius = tornado.outerRadius * scale;
-
-  if (tornado.minimapTrail) {
-    for (const trailPoint of tornado.minimapTrail) {
-      const fadeFrac = 1 - trailPoint.age / TORNADO_TRAIL_MAX_AGE;
-      if (fadeFrac <= 0) continue;
-      const tp = worldToFullMap(trailPoint.x, trailPoint.z);
-      fullMapCtx.save();
-      fullMapCtx.globalAlpha = fadeFrac * 0.85;
-      drawStormCellGradient(fullMapCtx, tp.x, tp.y, stormCellRadius * (0.6 + 0.4 * fadeFrac));
-      fullMapCtx.restore();
-    }
-  }
-
-  drawStormCellGradient(fullMapCtx, x, y, stormCellRadius);
-
-  // Tornado danger perimeter
-  fullMapCtx.beginPath();
-  fullMapCtx.arc(
-    x,
-    y,
-    tornadoRadius,
-    0,
-    Math.PI * 2
-  );
-
-  const perimeterStyle = getMinimapPerimeterStyle(tornado, 2);
-
-  fullMapCtx.strokeStyle = perimeterStyle.stroke;
-  fullMapCtx.lineWidth = perimeterStyle.lineWidth;
-  fullMapCtx.stroke();
-
-  // Movement direction arrow
-  drawFullMapTornadoDirectionIndicator(
-    tornado,
-    x,
-    y,
-    tornadoRadius
-  );
-
-  // Tornado center
-  fullMapCtx.beginPath();
-  fullMapCtx.arc(
-    x,
-    y,
-    5 + tornado.class.size * 1.8,
-    0,
-    Math.PI * 2
-  );
-
-  fullMapCtx.fillStyle = color;
-  fullMapCtx.fill();
-});
-
-  const player = worldToFullMap(vehicle.position.x, vehicle.position.z);
-
-  fullMapCtx.beginPath();
-  fullMapCtx.arc(player.x,player.y,5,0,Math.PI * 2);
-  fullMapCtx.fillStyle = '#4dff88';
-  fullMapCtx.fill();
-
-  fullMapCtx.strokeStyle = 'rgba(127, 208, 255, 0.45)';
-  fullMapCtx.lineWidth = 2;
-  fullMapCtx.strokeRect(0, 0, width, height);
-}
-function toggleFullMap() {
-  const isHidden = fullMap.classList.toggle('hidden');
-  if (!isHidden) drawFullMap();
+  minimapCtx.restore(); // pops the circular clip pushed at the top
 }
 
-minimapCanvas.addEventListener('click', toggleFullMap);
-fullMapClose.addEventListener('click', (event) => {event.stopPropagation();fullMap.classList.add('hidden');});
-fullMap.addEventListener('click', (event) => {if (event.target === fullMap) fullMap.classList.add('hidden');});
-window.addEventListener('keydown', (event) => {if (event.code === 'Escape') fullMap.classList.add('hidden');});
+minimapCanvas.addEventListener('click', () => stormRadar.toggle());
 const cameraBasePosition = new THREE.Vector3();
 const cameraShakeOffset = new THREE.Vector3();
 
@@ -7294,6 +6667,7 @@ function animate() {
   updateStructures(dt);
   updateBuildingLOD();
   updateStreetLamps(dt);
+  updateStreetLampGroundLighting(dt);
   updateLargeDebris(dt);
   updateVegetation(dt);
   updateRain(dt);
@@ -7306,7 +6680,7 @@ function animate() {
     updateHUD();
     updateMinimap();
   }
-  if (!fullMap.classList.contains('hidden')) {drawFullMap();}
+  stormRadar.update(dt);
   updateCamera(dt);
   composer.render();
 }
