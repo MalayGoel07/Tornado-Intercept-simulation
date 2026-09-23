@@ -550,14 +550,14 @@ startScreen.style.opacity = "0";
 startScreen.style.transform = "scale(1.08)";
 
 setTimeout(() => {
-window.location.href = "../html/start.html";
+window.location.href = "../start.html";
 }, 2000);
 });
 
 const tutorialButton = document.getElementById("tutorialButton");
 
 tutorialButton.addEventListener("click", () => {
-window.location.href = "../html/tutorial.html";
+window.location.href = "../tutorial.html";
 });
 
 window.addEventListener("resize", () => {
