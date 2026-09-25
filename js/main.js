@@ -351,11 +351,21 @@ starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3
 const starMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 1.4, transparent: true, opacity: 0, depthWrite: false });
 const stars = new THREE.Points(starGeometry, starMaterial);
 scene.add(stars);
-const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(24, 16, 16), new THREE.MeshBasicMaterial({ color: 0xe8ecff }));
-moonMesh.visible = true;
+const moonMesh=new THREE.Mesh(
+  new THREE.SphereGeometry(24,16,16),
+  new THREE.MeshBasicMaterial({
+    color:0xe8ecff,
+    fog:false
+  })
+);moonMesh.visible = true;
 scene.add(moonMesh);
-const sunMesh = new THREE.Mesh(new THREE.SphereGeometry(40, 32, 32), new THREE.MeshBasicMaterial({color: 0xffa347}));
-sunMesh.visible = true;
+const sunMesh=new THREE.Mesh(
+  new THREE.SphereGeometry(40,32,32),
+  new THREE.MeshBasicMaterial({
+    color:0xffa347,
+    fog:false
+  })
+);sunMesh.visible = true;
 scene.add(sunMesh);
 const groundSize = 1200;
 const groundTexture = createSurfaceTexture('#31472a', ['#1e301d', '#49623b', '#6e7540'], 36, 36);
@@ -372,6 +382,8 @@ const largeDebris = [];
 const HOUSE_CAP = 40;
 const HOUSE_RESPAWN_INTERVAL = 90;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.85 };
+const BYPASS={z:500,deckY:12,width:12,xMin:-560,xMax:560,rampXs:[-225,225],rampBottomZ:350,rampTopZ:500,rampBottomY:0.08};
+const BYPASS_DECK_SURFACE_Y=BYPASS.deckY+0.35;
 const ROAD_SIDEWALK_WIDTH = 1.7;
 const ROAD_CURB_HEIGHT = 0.16;
 const ROAD_CURB_WIDTH = 0.2;
@@ -611,6 +623,109 @@ function generateRoads(count, spacing, roadLength) {
   }
 }
 generateRoads(ROAD_LAYOUT.count, ROAD_LAYOUT.spacing, ROAD_LAYOUT.length);
+const bypassGroup=new THREE.Group();
+scene.add(bypassGroup);
+
+const bypassRoadMat=new THREE.MeshStandardMaterial({color:0x292929,roughness:0.92,metalness:0.02});
+const bypassLineMat=new THREE.MeshStandardMaterial({color:0xf4f4f4,roughness:0.7});
+const bypassBarrierMat=new THREE.MeshStandardMaterial({color:0x777777,roughness:0.8});
+const bypassSupportMat=new THREE.MeshStandardMaterial({color:0x555555,roughness:0.9});
+
+function addBypassBox(size,position,material,rotationZ=0){
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(size.x,size.y,size.z),material);
+  mesh.position.set(position.x,position.y,position.z);
+  mesh.rotation.x=rotationZ;
+  mesh.castShadow=true;
+  mesh.receiveShadow=true;
+  bypassGroup.add(mesh);
+  return mesh;
+}
+
+function addBypassDeck(){
+  const length=BYPASS.xMax-BYPASS.xMin;
+  addBypassBox({x:length,y:0.7,z:BYPASS.width},{x:(BYPASS.xMin+BYPASS.xMax)/2,y:BYPASS.deckY,z:BYPASS.z},bypassRoadMat);
+  const dashLength=8,dashGap=8;
+  for(let x=BYPASS.xMin+5;x<BYPASS.xMax;x+=dashLength+dashGap)addBypassBox({x:dashLength,y:0.035,z:0.18},{x,y:BYPASS.deckY+0.38,z:BYPASS.z},bypassLineMat);
+  const edgeOffset=BYPASS.width/2-0.8;
+  addBypassBox({x:length,y:0.04,z:0.18},{x:(BYPASS.xMin+BYPASS.xMax)/2,y:BYPASS.deckY+0.38,z:BYPASS.z-edgeOffset},bypassLineMat);
+  addBypassBox({x:length,y:0.04,z:0.18},{x:(BYPASS.xMin+BYPASS.xMax)/2,y:BYPASS.deckY+0.38,z:BYPASS.z+edgeOffset},bypassLineMat);
+  const barrierHeight=1.1;
+  const rampGap=18;
+  for(const zSide of [-1,1]){
+    let start=BYPASS.xMin;
+    for(const rampX of BYPASS.rampXs){
+      const end=rampX-rampGap/2;
+      if(end>start){
+        const segmentLength=end-start;
+        addBypassBox({x:segmentLength,y:barrierHeight,z:0.45},{x:start+segmentLength/2,y:BYPASS.deckY+0.9,z:BYPASS.z+zSide*BYPASS.width/2},bypassBarrierMat);
+      }
+      start=rampX+rampGap/2;
+    }
+    if(start<BYPASS.xMax){
+      const segmentLength=BYPASS.xMax-start;
+      addBypassBox({x:segmentLength,y:barrierHeight,z:0.45},{x:start+segmentLength/2,y:BYPASS.deckY+0.9,z:BYPASS.z+zSide*BYPASS.width/2},bypassBarrierMat);
+    }
+  }
+  for(let x=BYPASS.xMin+20;x<BYPASS.xMax;x+=55)addBypassBox({x:2.2,y:BYPASS.deckY,z:2.2},{x,y:BYPASS.deckY/2,z:BYPASS.z},bypassSupportMat);
+}
+
+function addBypassRamp(rampX){
+  const bottomZ=BYPASS.rampBottomZ,topZ=BYPASS.rampTopZ,bottomY=BYPASS.rampBottomY,topY=BYPASS.deckY;
+  const dz=topZ-bottomZ,dy=topY-bottomY;
+  const rampLength=Math.sqrt(dz*dz+dy*dy);
+  const angle=-Math.atan2(dy,dz);
+  const rampCenterZ=bottomZ+dz/2;
+  const rampCenterY=bottomY+dy/2;
+  addBypassBox({x:BYPASS.width,y:0.7,z:rampLength},{x:rampX,y:rampCenterY,z:rampCenterZ},bypassRoadMat,angle);
+  for(let i=0;i<9;i++){
+    const t=(i+0.5)/9;
+    const z=bottomZ+dz*t;
+    const y=bottomY+dy*t;
+    addBypassBox({x:0.18,y:0.04,z:6},{x:rampX,y:y+0.4,z:z},bypassLineMat,angle);
+  }
+  const sideOffset=BYPASS.width/2;
+  const railLength=rampLength-10;
+  const railCenterZ=bottomZ+(railLength/2);
+  const railCenterY=bottomY+(topY-bottomY)*(railLength/(2*rampLength));
+  addBypassBox({x:0.45,y:1,z:railLength},{x:rampX-sideOffset,y:railCenterY+0.8,z:railCenterZ},bypassBarrierMat,angle);
+  addBypassBox({x:0.45,y:1,z:railLength},{x:rampX+sideOffset,y:railCenterY+0.8,z:railCenterZ},bypassBarrierMat,angle);
+  addBypassBox({x:BYPASS.width+8,y:0.25,z:18},{x:rampX,y:bottomY,z:bottomZ-8},bypassRoadMat);
+}
+
+addBypassDeck();
+for(const rampX of BYPASS.rampXs)addBypassRamp(rampX);
+
+function getBypassSurfaceY(x,z,currentY=ROAD_SURFACE_Y){
+  const halfWidth=BYPASS.width*0.5;
+  const deckSurfaceY=BYPASS.deckY+0.35;
+
+  if(x>=BYPASS.xMin&&x<=BYPASS.xMax&&Math.abs(z-BYPASS.z)<=halfWidth&&currentY>=BYPASS.deckY-2){
+    return deckSurfaceY;
+  }
+
+  for(const rampX of BYPASS.rampXs){
+    if(Math.abs(x-rampX)>halfWidth)continue;
+    if(z<BYPASS.rampBottomZ||z>BYPASS.rampTopZ)continue;
+
+    const t=THREE.MathUtils.clamp(
+      (z-BYPASS.rampBottomZ)/(BYPASS.rampTopZ-BYPASS.rampBottomZ),
+      0,
+      1
+    );
+
+    return THREE.MathUtils.lerp(
+      BYPASS.rampBottomY,
+      deckSurfaceY,
+      t
+    );
+  }
+
+  return null;
+}
+
+function getDrivingSurfaceY(x,z,currentY=ROAD_SURFACE_Y){
+  return getBypassSurfaceY(x,z,currentY)??ROAD_SURFACE_Y;
+}
 function addStopSign(x, z, facing) {
   const sign = new THREE.Group();
   sign.position.set(x, 0, z);
@@ -687,6 +802,7 @@ function isPointOnRoad(x, z, safetyMargin = 0) {
     if (Math.abs(z - offset) <= halfWidth && Math.abs(x) <= halfLength) return true;
     if (Math.abs(x - offset) <= halfWidth && Math.abs(z) <= halfLength) return true;
   }
+  if(getBypassSurfaceY(x,z)!==null)return true;
   return false;
 }
 function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivewayLength=0){
@@ -1173,50 +1289,55 @@ function triggerThunder() {
   }
   thunderTimer = THREE.MathUtils.randFloat(10, 40) / 1.2;
 }
-function updateDayNightCycle(dt) {
-  dayTimeHours = (dayTimeHours + dt * (24 / DAY_LENGTH_SECONDS)) % 24;
-  const angle = ((dayTimeHours - 6) / 24) * Math.PI * 2;
-  const sunHeight = Math.sin(angle);
-  const dayFactor = THREE.MathUtils.clamp(sunHeight, 0, 1);
-  const SUN_HEIGHT = 440;
-  const eveningWindow = THREE.MathUtils.smoothstep(dayTimeHours, 15.5, 16.5) *(1 - THREE.MathUtils.smoothstep(dayTimeHours, 16.5, 18.0));
-  const twilightFactor = THREE.MathUtils.clamp(1 - Math.abs(sunHeight) * 1.6, 0, 1);
-  const enhancedTwilight = THREE.MathUtils.clamp(twilightFactor + eveningWindow * 0.55, 0, 1);
-  sun.position.set(vehicle.position.x + Math.cos(angle) * SUN_ORBIT_RADIUS, vehicle.position.y + sunHeight * SUN_HEIGHT, vehicle.position.z + 40);
+function updateDayNightCycle(dt){
+  dayTimeHours=(dayTimeHours+dt*(24/DAY_LENGTH_SECONDS))%24;
+  const angle=((dayTimeHours-6)/24)*Math.PI*2;
+  const sunHeight=Math.sin(angle);
+  const dayFactor=THREE.MathUtils.clamp(sunHeight,0,1);
+  const SUN_HEIGHT=440;
+  const eveningWindow=THREE.MathUtils.smoothstep(dayTimeHours,15.5,16.5)*(1-THREE.MathUtils.smoothstep(dayTimeHours,16.5,18.0));
+  const twilightFactor=THREE.MathUtils.clamp(1-Math.abs(sunHeight)*1.6,0,1);
+  const enhancedTwilight=THREE.MathUtils.clamp(twilightFactor+eveningWindow*0.55,0,1);
+
+  sun.position.set(vehicle.position.x+Math.cos(angle)*SUN_ORBIT_RADIUS,vehicle.position.y+sunHeight*SUN_HEIGHT,vehicle.position.z+40);
   sun.target.position.copy(vehicle.position);
   sun.target.updateMatrixWorld();
-  const sunAboveHorizon = THREE.MathUtils.smoothstep(sunHeight, -0.15, 0.15);
-  sun.intensity = THREE.MathUtils.lerp(0.05,2.2,dayFactor);
-  sunMesh.material.color.copy(new THREE.Color(0xffa347)).lerp(new THREE.Color(0xff5c35), 1 - sunAboveHorizon);
-  hemiSkyColor.copy(nightHemiSky).lerp(new THREE.Color(originalHemiSky), dayFactor).lerp(duskHemiSky, enhancedTwilight * 0.5);
-  hemiGroundColor.copy(nightHemiGround).lerp(new THREE.Color(originalHemiGround), dayFactor);
-  hemiTargetIntensity = THREE.MathUtils.lerp(0.3, 1.1, dayFactor);
-  ambientLight.intensity = THREE.MathUtils.lerp(0.08, 0.25, dayFactor);
-  nightFactor = THREE.MathUtils.clamp(1 - dayFactor * 1.35, 0, 1);
-  lampGlowMaterial.emissiveIntensity = THREE.MathUtils.lerp(0.6, 3.1, nightFactor);
-  litWindowMaterial.emissiveIntensity = THREE.MathUtils.lerp(0, 1.9, nightFactor);
-  const dawnDuskFogColor = new THREE.Color(0xcf9569);
-  daySkyColor.copy(nightSkyColor).lerp(clearSkyColor, dayFactor).lerp(dawnDuskFogColor, enhancedTwilight * 0.35);  
-  sunsetSkyUniforms.uDayFactor.value = dayFactor;
-  sunsetSkyUniforms.uTwilight.value = enhancedTwilight;
-  stars.position.copy(vehicle.position);
-  stars.material.opacity = THREE.MathUtils.clamp(1 - dayFactor * 1.5, 0, 1);
-  moonMesh.visible = true;
-  moonMesh.position.set(vehicle.position.x - Math.cos(angle) * SUN_ORBIT_RADIUS, vehicle.position.y - sunHeight * 110, vehicle.position.z - 40);
-  sunMesh.visible = true;
-  sunMesh.position.copy(sun.position);
-  const timeGlyphEl = document.querySelector('#timeSkipButton .actionGlyph');
-  if (timeGlyphEl) timeGlyphEl.textContent = dayFactor > 0.06 ? '☀️' : '🌙';
-  const clockEl = document.getElementById('clockValue');
-  if (clockEl) {
-    const h = Math.floor(dayTimeHours);
-    const m = Math.floor((dayTimeHours - h) * 60);
-    const ampm = h >= 12 ? 'PM' : 'AM';
-    let displayHour = h % 12;
-    if (displayHour === 0) displayHour = 12;
-    clockEl.textContent = `${displayHour}:${m < 10 ? '0' : ''}${m}${ampm}`;
-  }
+  sun.intensity=THREE.MathUtils.lerp(0.05,2.2,dayFactor);
 
+  const normalSun = new THREE.Color(0xffc15a);
+  const normalMoon = new THREE.Color(0xe8ecff);
+
+  sunMesh.material.color.copy(normalSun);
+  moonMesh.material.color.copy(normalMoon);
+
+  hemiSkyColor.copy(nightHemiSky).lerp(new THREE.Color(originalHemiSky),dayFactor).lerp(duskHemiSky,enhancedTwilight*0.5);
+  hemiGroundColor.copy(nightHemiGround).lerp(new THREE.Color(originalHemiGround),dayFactor);
+  hemiTargetIntensity=THREE.MathUtils.lerp(0.3,1.1,dayFactor);
+  ambientLight.intensity=THREE.MathUtils.lerp(0.08,0.25,dayFactor);
+  nightFactor=THREE.MathUtils.clamp(1-dayFactor*1.35,0,1);
+  lampGlowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0.6,3.1,nightFactor);
+  litWindowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0,1.9,nightFactor);
+  const dawnDuskFogColor=new THREE.Color(0xcf9569);
+  daySkyColor.copy(nightSkyColor).lerp(clearSkyColor,dayFactor).lerp(dawnDuskFogColor,enhancedTwilight*0.35);
+  sunsetSkyUniforms.uDayFactor.value=dayFactor;
+  sunsetSkyUniforms.uTwilight.value=enhancedTwilight;
+  stars.position.copy(vehicle.position);
+  stars.material.opacity=THREE.MathUtils.clamp(1-dayFactor*1.5,0,1);
+  moonMesh.visible=true;
+  moonMesh.position.set(vehicle.position.x-Math.cos(angle)*SUN_ORBIT_RADIUS,vehicle.position.y-sunHeight*110,vehicle.position.z-40);
+  sunMesh.visible=true;
+  sunMesh.position.copy(sun.position);
+  const timeGlyphEl=document.querySelector('#timeSkipButton .actionGlyph');
+  if(timeGlyphEl)timeGlyphEl.textContent=dayFactor>0.06?'☀️':'🌙';
+  const clockEl=document.getElementById('clockValue');
+  if(clockEl){
+    const h=Math.floor(dayTimeHours);
+    const m=Math.floor((dayTimeHours-h)*60);
+    const ampm=h>=12?'PM':'AM';
+    let displayHour=h%12;
+    if(displayHour===0)displayHour=12;
+    clockEl.textContent=`${displayHour}:${m<10?'0':''}${m}${ampm}`;
+  }
 }
 function updateWeather(dt) {
   const gravity = new THREE.Vector3(0, -18.8, 0);
@@ -1289,9 +1410,9 @@ function updateWeather(dt) {
 }
 const VEHICLE_TIERS = [
   { name: 'Sedan', cost: 0, speed: 35, acceleration: 9, deceleration: 15, weight: 1.0, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 2, color: 0x996633, fuelCapacity: 1500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Dow-6', cost: 7500, speed: 15, acceleration: 4, deceleration: 20, weight: 1.5, resistance: 25, turn: 1.5, radarRange: 1500, probeCapacity: 2, color: 0x3377cc, fuelCapacity: 4500, fuelConsumption: 2.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'AIV', cost: 30000, speed: 25, acceleration: 7, deceleration: 35, weight: 3, resistance: 100, turn: 2.6, radarRange: 250, probeCapacity: 4, color: 0x555555, fuelCapacity: 3000, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'TIV', cost: 75000, speed: 20, acceleration: 6, deceleration: 40, weight: 5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 5, color: 0x222222, fuelCapacity: 3000, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  }
+  { name: 'Dow-6', cost: 7500, speed: 15, acceleration: 4, deceleration: 20, weight: 1.5, resistance: 25, turn: 1.5, radarRange: 1500, probeCapacity: 1, color: 0x3377cc, fuelCapacity: 4500, fuelConsumption: 2.0, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  },
+  { name: 'AIV', cost: 30000, speed: 25, acceleration: 7, deceleration: 35, weight: 3, resistance: 100, turn: 2, radarRange: 250, probeCapacity: 4, color: 0x555555, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'TIV', cost: 75000, speed: 20, acceleration: 6, deceleration: 40, weight: 5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 3, color: 0x222222, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  }
 ];
 let unlockedTiers = [0];
 try {
@@ -1300,7 +1421,7 @@ try {
 } catch (err) { unlockedTiers = [0]; }
 function persistUnlockedTiers() { try { localStorage.setItem('unlockedTiers', JSON.stringify(unlockedTiers)); } catch (err) {} }
 let currentTierIndex = 0;
-let coins = 2000;
+let coins = 20000;
 const CHASER_DEPLOY_TIME = 5;
 let chaserDeploymentState = 'retracted';
 let chaserDeploymentProgress = 0;
@@ -1341,6 +1462,7 @@ vehicleGroup.add(leftTailLight);
 vehicleGroup.add(rightTailLight);
 const suspensionWheels=[];
 const ROAD_SURFACE_Y=0.08;
+const BYPASS_VEHICLE_LIFT=0.25;
 const SUSPENSION_STRENGTH=0.04;
 const SUSPENSION_SPEED=12;
 const SUSPENSION_BOUNCE_SPEED=7;
@@ -1369,14 +1491,15 @@ function updateRoadTireSuspension(dt){
   if(!suspensionWheels.length)return;
   const speed=Math.abs(Number(vehicle.velocity)||0);
   const movement=Math.min(speed/30,1);
-  const airborne=vehicle.position.y>0.08;
+  const surfaceY=getDrivingSurfaceY(vehicle.position.x,vehicle.position.z,vehicle.position.y);
+  const airborne=vehicle.position.y>surfaceY+BYPASS_VEHICLE_LIFT+0.18;
   for(const wheel of suspensionWheels){
     if(!wheel.parent)continue;
     const baseY=wheel.userData.suspensionBaseY;
     const radius=wheel.userData.suspensionRadius;
     if(baseY===undefined||radius===undefined)continue;
     if(airborne){wheel.position.y=baseY;continue;}
-    const restY=ROAD_SURFACE_Y+radius;
+    const restY=baseY;
     const bounce=Math.sin(vehicle.position.x*0.08+vehicle.position.z*0.08)*SUSPENSION_STRENGTH*movement;
     wheel.position.y=THREE.MathUtils.lerp(wheel.position.y,restY+bounce,1-Math.exp(-SUSPENSION_SPEED*dt));
   }
@@ -2792,12 +2915,12 @@ const probeMarkers = [];
 const MAX_RADAR_PROBES=3;
 function getOwnedRadarCount(){return (probeInventory.radar||0)+probeMarkers.filter(p=>p.probeType==='radar').length;}
 const PROBE_TYPES=[
-  {id:'dot1',name:'Dot-1',cost:100,payout:250},
-  {id:'dot5',name:'Dot-5',cost:250,payout:500},
-  {id:'twistX',name:'Twist-X',cost:1000,payout:1000},
-  {id:'radar',name:'Radar',cost:10000,payout:750}
+  {id:'dot1',name:'Dot-1',cost:100,payout:300},
+  {id:'dot5',name:'Dot-5',cost:200,payout:600},
+  {id:'twistX',name:'Twist-X',cost:750,payout:3000},
+  {id:'radar',name:'Radar',cost:7500,payout:5000}
 ];
-const PROBE_HP_BY_TYPE = {dot1: 100,dot5: 125,twistX: 250};
+const PROBE_HP_BY_TYPE = {dot1: 100,dot5: 125,twistX: 250,radar: 120};
 const PROBE_DAMAGE_BY_CLASS = {EF1: 2,EF2: 5,EF3: 7,EF4: 15,EF5: 20};
 const REPAIR_TIER_COST = 50;
 function getRepairCost() {
@@ -3249,6 +3372,30 @@ function vortexFalloff(distance, coreRadius, outerRadius) {
 function resolveBuildingCollision(){const p=vehicle.position;for(const s of structures){if(s.type!=='building'||s.destroyed)continue;const b=s.object,dx=p.x-b.position.x,dz=p.z-b.position.z,ox=b.userData.collisionHalfWidth+1.35-Math.abs(dx),oz=b.userData.collisionHalfDepth+2.3-Math.abs(dz);if(ox<=0||oz<=0)continue;if(ox<oz)p.x+=Math.sign(dx||1)*ox;else p.z+=Math.sign(dz||1)*oz;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
 function resolveTreeCollision(){for(const t of trees){if(t.userData.flight)continue;const dx=vehicle.position.x-t.position.x,dz=vehicle.position.z-t.position.z,d=Math.hypot(dx,dz),m=1.3+(t.userData.trunkRadius||0.35);if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=t.position.x+nx*m;vehicle.position.z=t.position.z+nz*m;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
 function resolveStreetLampCollision(){for(const l of streetLamps){if(!l.userData.active||!l.visible)continue;const lp=l.getWorldPosition(scratchLampWorldPos),dx=vehicle.position.x-lp.x,dz=vehicle.position.z-lp.z,d=Math.hypot(dx,dz),m=1.3+l.userData.collisionRadius;if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=lp.x+nx*m;vehicle.position.z=lp.z+nz*m;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
+function xOnBypassDeck(x,z){
+  return x>=BYPASS.xMin&&x<=BYPASS.xMax&&Math.abs(z-BYPASS.z)<=BYPASS.width*0.5;
+}
+function resolveBypassCollision(){
+  const p=vehicle.position;
+  const half=BYPASS.width*0.5;
+  const rampGap=10;
+
+  if(p.y>=BYPASS.deckY-1.8&&xOnBypassDeck(p.x,p.z)){
+    let nearRamp=false;
+    for(const rampX of BYPASS.rampXs){
+      if(Math.abs(p.x-rampX)<=rampGap)nearRamp=true;
+    }
+    if(!nearRamp){
+      const limit=half-1.35;
+      const dz=p.z-BYPASS.z;
+      if(Math.abs(dz)>limit){
+        p.z=BYPASS.z+Math.sign(dz||1)*limit;
+        vehicle.velocity=0;
+        vehicle.externalVelocity.z=0;
+      }
+    }
+  }
+}
 function getEffectiveRepel(tornado) {
   const tier = VEHICLE_TIERS[currentTierIndex];
   const tivUndeployed = currentTierIndex === 3 && tivDeploymentState !== 'deployed';
@@ -3324,13 +3471,34 @@ function updateVehicle(dt) {
   vehicle.externalVelocity.x *= horizontalDamping;
   vehicle.externalVelocity.z *= horizontalDamping;
   vehicle.externalVelocity.y *= Math.pow(0.55, dt);
-  if (vehicle.position.y <= 0) {
-    vehicle.position.y = 0;
-    if (vehicle.externalVelocity.y < 0) vehicle.externalVelocity.y = 0;
+  const drivingSurfaceY=getDrivingSurfaceY(vehicle.position.x,vehicle.position.z,vehicle.position.y);
+  const onElevatedSurface=drivingSurfaceY>ROAD_SURFACE_Y+0.5;
+  let targetRampTilt=0;
+  for(const rampX of BYPASS.rampXs){
+    if(Math.abs(vehicle.position.x-rampX)<=BYPASS.width*0.5&&vehicle.position.z>=BYPASS.rampBottomZ&&vehicle.position.z<=BYPASS.rampTopZ){
+      const slope=(BYPASS.deckY-BYPASS.rampBottomY)/(BYPASS.rampTopZ-BYPASS.rampBottomZ);
+      targetRampTilt=-Math.atan(slope)*0.85;
+      break;
+    }
+  }
+  vehicleGroup.rotation.x=THREE.MathUtils.lerp(vehicleGroup.rotation.x,targetRampTilt,1-Math.exp(-8*dt));
+
+  if(onElevatedSurface){
+    vehicle.position.y=THREE.MathUtils.lerp(
+      vehicle.position.y,
+      drivingSurfaceY,
+      1-Math.exp(-14*dt)
+    );
+    if(Math.abs(vehicle.position.y-drivingSurfaceY)<0.03)vehicle.position.y=drivingSurfaceY;
+    if(vehicle.externalVelocity.y<0)vehicle.externalVelocity.y=0;
+  }else if(vehicle.position.y<=drivingSurfaceY){
+    vehicle.position.y=drivingSurfaceY;
+    if(vehicle.externalVelocity.y<0)vehicle.externalVelocity.y=0;
   }
   resolveBuildingCollision();
   resolveTreeCollision();
   resolveStreetLampCollision();
+  resolveBypassCollision();
   tornadoes.forEach((tornado) => {
     const offset = vehicle.position.clone().sub(tornado.group.position);
     offset.y = 0;
