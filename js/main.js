@@ -10,12 +10,178 @@ import { buildMIV } from './vehicles/MIV3.js';
 import { createRadarMap } from './radarMap.js';
 import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
+import { createFuelSystem } from './Fuel.js';
 
 const scene = new THREE.Scene();
-const clearSkyColor = new THREE.Color(0x111b2d);
+
+const clearSkyColor = new THREE.Color(0x77abe9);
 const stormSkyColor = new THREE.Color(0x07101d);
-scene.background = clearSkyColor.clone();
+
+// Keep a dark fallback background behind the sky shader.
+scene.background = new THREE.Color(0x17233f);
+
 scene.fog = new THREE.Fog(clearSkyColor, 70, 320);
+
+const sunsetSkyUniforms = {
+  uTime: { value: 0 },
+  uDayFactor: { value: 1 },
+  uTwilight: { value: 0 },
+  uStorm: { value: 0 }
+};
+
+const sunsetSkyMaterial = new THREE.ShaderMaterial({
+  uniforms: sunsetSkyUniforms,
+
+  side: THREE.BackSide,
+
+  depthWrite: false,
+  depthTest: false,
+
+  vertexShader: `
+    varying vec3 vWorldPosition;
+
+    void main() {
+      vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+      vWorldPosition = worldPosition.xyz;
+
+      gl_Position = projectionMatrix *
+                    modelViewMatrix *
+                    vec4(position, 1.0);
+    }
+  `,
+
+  fragmentShader: `
+    uniform float uTime;
+    uniform float uDayFactor;
+    uniform float uTwilight;
+    uniform float uStorm;
+
+    varying vec3 vWorldPosition;
+
+    vec3 sunsetGradient(float height) {
+
+      // Sunset palette
+      vec3 topColor       = vec3(0.055, 0.090, 0.180); // deep blue
+      vec3 upperPurple = vec3(0.30, 0.19, 0.42);
+      vec3 middlePink  = vec3(0.68, 0.30, 0.42);
+      vec3 orange         = vec3(0.950, 0.430, 0.230); // orange
+      vec3 horizon        = vec3(1.000, 0.690, 0.400); // golden orange
+
+      vec3 color;
+
+      if (height > 0.62) {
+        color = mix(
+          upperPurple,
+          topColor,
+          smoothstep(0.62, 1.0, height)
+        );
+      }
+      else if (height > 0.40) {
+        color = mix(
+          middlePink,
+          upperPurple,
+          smoothstep(0.40, 0.62, height)
+        );
+      }
+      else if (height > 0.18) {
+        color = mix(
+          orange,
+          middlePink,
+          smoothstep(0.18, 0.40, height)
+        );
+      }
+      else {
+        color = mix(
+          horizon,
+          orange,
+          smoothstep(0.0, 0.18, height)
+        );
+      }
+
+      return color;
+    }
+
+    void main() {
+
+      // Convert world position into vertical sky coordinate.
+      vec3 direction = normalize(vWorldPosition - cameraPosition);
+
+      float height = direction.y * 0.5 + 0.5;
+      height = clamp(height, 0.0, 1.0);
+
+      // Stronger sunset near the horizon.
+      float sunsetStrength =
+        smoothstep(0.0, 0.75, uTwilight);
+
+      vec3 sunsetColor = sunsetGradient(height);
+
+      // Normal daytime blue sky.
+      vec3 dayTop = vec3(0.25, 0.47, 0.80);
+      vec3 dayHorizon = vec3(0.62, 0.76, 0.88);
+
+      vec3 dayColor = mix(
+        dayHorizon,
+        dayTop,
+        smoothstep(0.0, 1.0, height)
+      );
+
+      // Proper night sky.
+      vec3 nightColor = vec3(
+        0.0118,  // 0x03
+        0.0196,  // 0x05
+        0.0392   // 0x0a
+      );
+
+      // Day -> sunset -> night
+      vec3 daySunsetColor = mix(
+        dayColor,
+        sunsetColor,
+        sunsetStrength
+      );
+
+      // Use the sun's height to determine day/night.
+      float nightAmount = 1.0 - uDayFactor;
+
+      // Smooth transition into complete darkness.
+      nightAmount = smoothstep(0.0, 0.32, nightAmount);
+
+      // Final sky.
+      vec3 color = mix(
+        daySunsetColor,
+        nightColor,
+        nightAmount
+      );
+
+      // Slight animated atmospheric movement.
+      float wave =
+        sin(uTime * 0.025 + height * 8.0) * 0.015;
+
+      color += wave * (1.0 - height);
+
+      // Storm darkening.
+      vec3 stormColor = vec3(0.025, 0.055, 0.095);
+
+      color = mix(
+        color,
+        stormColor,
+        uStorm * 0.72
+      );
+
+      gl_FragColor = vec4(color, 1.0);
+    }
+  `
+});
+
+const sunsetSky = new THREE.Mesh(
+  new THREE.SphereGeometry(600, 64, 32),
+  sunsetSkyMaterial
+);
+
+sunsetSky.frustumCulled = false;
+sunsetSky.renderOrder = -1000;
+
+scene.add(sunsetSky);
+
 const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
 const SCREEN_SHAKE_STRENGTH = 1;
 const SCREEN_SHAKE_CORE_BOOST = 5;
@@ -41,6 +207,36 @@ composer.addPass(renderPass);
 composer.addPass(ssaoPass);
 composer.addPass(bloomPass);
 
+function updateSunsetSky(dt) {
+
+  sunsetSkyUniforms.uTime.value += dt;
+
+  // Keep the sky centered on the camera so the player
+  // can never reach the edge of the sky sphere.
+  sunsetSky.position.copy(camera.position);
+
+  // Current day/night values are already calculated
+  // by your existing day/night system.
+  const angle = ((dayTimeHours - 6) / 24) * Math.PI * 2;
+
+  const sunHeight = Math.sin(angle);
+
+  const dayFactor = THREE.MathUtils.clamp(
+    sunHeight,
+    0,
+    1
+  );
+
+  const twilightFactor = THREE.MathUtils.clamp(
+    1 - Math.abs(sunHeight) * 1.6,
+    0,
+    1
+  );
+
+  sunsetSkyUniforms.uDayFactor.value = dayFactor;
+  sunsetSkyUniforms.uTwilight.value = twilightFactor;
+  sunsetSkyUniforms.uStorm.value = rainAmount;
+}
 function createSurfaceTexture(baseColor, fleckColors, repeatX, repeatY) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
@@ -139,7 +335,7 @@ const daySkyColor = clearSkyColor.clone();
 let dayTimeHours = 10;
 let nightFactor = 0;
 const DAY_LENGTH_SECONDS = 600;
-const SUN_ORBIT_RADIUS = 140;
+const SUN_ORBIT_RADIUS = 560;
 const starGeometry = new THREE.BufferGeometry();
 const STAR_COUNT = 420;
 const starPositions = new Float32Array(STAR_COUNT * 3);
@@ -155,10 +351,10 @@ starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3
 const starMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 1.4, transparent: true, opacity: 0, depthWrite: false });
 const stars = new THREE.Points(starGeometry, starMaterial);
 scene.add(stars);
-const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(6, 16, 16), new THREE.MeshBasicMaterial({ color: 0xe8ecff }));
+const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(24, 16, 16), new THREE.MeshBasicMaterial({ color: 0xe8ecff }));
 moonMesh.visible = true;
 scene.add(moonMesh);
-const sunMesh = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 32), new THREE.MeshBasicMaterial({color: 0xffa347}));
+const sunMesh = new THREE.Mesh(new THREE.SphereGeometry(40, 32, 32), new THREE.MeshBasicMaterial({color: 0xffa347}));
 sunMesh.visible = true;
 scene.add(sunMesh);
 const groundSize = 1200;
@@ -854,7 +1050,7 @@ for(let i=0;i<32;i++){
     cloud.add(wisp);
   }
   const cloudSpread=groundSize*0.48;
-  cloud.position.set(THREE.MathUtils.randFloat(-cloudSpread,cloudSpread),THREE.MathUtils.randFloat(75,105),THREE.MathUtils.randFloat(-cloudSpread,cloudSpread));
+  cloud.position.set(THREE.MathUtils.randFloat(-cloudSpread,cloudSpread),THREE.MathUtils.randFloat(120,155),THREE.MathUtils.randFloat(-cloudSpread,cloudSpread));
   cloud.rotation.y=Math.random()*Math.PI;
   cloud.scale.setScalar(THREE.MathUtils.randFloat(0.8,1.5));
   cloud.userData.speed=THREE.MathUtils.randFloat(0.8,1.8);
@@ -982,22 +1178,27 @@ function updateDayNightCycle(dt) {
   const angle = ((dayTimeHours - 6) / 24) * Math.PI * 2;
   const sunHeight = Math.sin(angle);
   const dayFactor = THREE.MathUtils.clamp(sunHeight, 0, 1);
+  const SUN_HEIGHT = 440;
+  const eveningWindow = THREE.MathUtils.smoothstep(dayTimeHours, 15.5, 16.5) *(1 - THREE.MathUtils.smoothstep(dayTimeHours, 16.5, 18.0));
   const twilightFactor = THREE.MathUtils.clamp(1 - Math.abs(sunHeight) * 1.6, 0, 1);
-  const SUN_HEIGHT = 110;
+  const enhancedTwilight = THREE.MathUtils.clamp(twilightFactor + eveningWindow * 0.55, 0, 1);
   sun.position.set(vehicle.position.x + Math.cos(angle) * SUN_ORBIT_RADIUS, vehicle.position.y + sunHeight * SUN_HEIGHT, vehicle.position.z + 40);
   sun.target.position.copy(vehicle.position);
   sun.target.updateMatrixWorld();
   const sunAboveHorizon = THREE.MathUtils.smoothstep(sunHeight, -0.15, 0.15);
   sun.intensity = THREE.MathUtils.lerp(0.05,2.2,dayFactor);
   sunMesh.material.color.copy(new THREE.Color(0xffa347)).lerp(new THREE.Color(0xff5c35), 1 - sunAboveHorizon);
-  hemiSkyColor.copy(nightHemiSky).lerp(new THREE.Color(originalHemiSky), dayFactor).lerp(duskHemiSky, twilightFactor * 0.5);
+  hemiSkyColor.copy(nightHemiSky).lerp(new THREE.Color(originalHemiSky), dayFactor).lerp(duskHemiSky, enhancedTwilight * 0.5);
   hemiGroundColor.copy(nightHemiGround).lerp(new THREE.Color(originalHemiGround), dayFactor);
   hemiTargetIntensity = THREE.MathUtils.lerp(0.3, 1.1, dayFactor);
   ambientLight.intensity = THREE.MathUtils.lerp(0.08, 0.25, dayFactor);
   nightFactor = THREE.MathUtils.clamp(1 - dayFactor * 1.35, 0, 1);
   lampGlowMaterial.emissiveIntensity = THREE.MathUtils.lerp(0.6, 3.1, nightFactor);
   litWindowMaterial.emissiveIntensity = THREE.MathUtils.lerp(0, 1.9, nightFactor);
-  daySkyColor.copy(nightSkyColor).lerp(clearSkyColor, dayFactor).lerp(duskSkyColor, twilightFactor * 0.7);
+  const dawnDuskFogColor = new THREE.Color(0xcf9569);
+  daySkyColor.copy(nightSkyColor).lerp(clearSkyColor, dayFactor).lerp(dawnDuskFogColor, enhancedTwilight * 0.35);  
+  sunsetSkyUniforms.uDayFactor.value = dayFactor;
+  sunsetSkyUniforms.uTwilight.value = enhancedTwilight;
   stars.position.copy(vehicle.position);
   stars.material.opacity = THREE.MathUtils.clamp(1 - dayFactor * 1.5, 0, 1);
   moonMesh.visible = true;
@@ -1015,6 +1216,7 @@ function updateDayNightCycle(dt) {
     if (displayHour === 0) displayHour = 12;
     clockEl.textContent = `${displayHour}:${m < 10 ? '0' : ''}${m}${ampm}`;
   }
+
 }
 function updateWeather(dt) {
   const gravity = new THREE.Vector3(0, -18.8, 0);
@@ -1026,8 +1228,12 @@ function updateWeather(dt) {
   }, null);
   const tornadoVolume = nearestTornado ? THREE.MathUtils.clamp(1 - nearestTornado.distance / TORNADO_AUDIO_RANGE, 0, 1) * 0.75: 0;
   tornadoAudio.volume = THREE.MathUtils.lerp(tornadoAudio.volume, tornadoVolume, Math.min(1, dt * 4));
-  scene.background.lerpColors(daySkyColor, stormSkyColor, rainAmount);
-  scene.fog.color.lerpColors(daySkyColor, stormSkyColor, rainAmount);
+  updateSunsetSky(dt);  
+  scene.fog.color.lerpColors(
+    daySkyColor,
+    stormSkyColor,
+    rainAmount
+  );
   scene.fog.near = THREE.MathUtils.lerp(70, 48, rainAmount);
   scene.fog.far = THREE.MathUtils.lerp(320, 210, rainAmount);
   groundMaterial.roughness = THREE.MathUtils.lerp(0.92, 0.58, rainAmount);
@@ -1082,10 +1288,10 @@ function updateWeather(dt) {
   }
 }
 const VEHICLE_TIERS = [
-  { name: 'Sedan', cost: 0, speed: 35, acceleration: 9, deceleration: 15, weight: 1.0, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 2, color: 0x996633 },
-  { name: 'Dow-6', cost: 7500, speed: 15, acceleration: 4, deceleration: 20, weight: 1.5, resistance: 25, turn: 1.5, radarRange: 1500, probeCapacity: 2, color: 0x3377cc },
-  { name: 'AIV', cost: 30000, speed: 25, acceleration: 7, deceleration: 35, weight: 3, resistance: 100, turn: 2.6, radarRange: 250, probeCapacity: 4, color: 0x555555 },
-  { name: 'TIV', cost: 75000, speed: 20, acceleration: 6, deceleration: 40, weight: 5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 5, color: 0x222222 }
+  { name: 'Sedan', cost: 0, speed: 35, acceleration: 9, deceleration: 15, weight: 1.0, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 2, color: 0x996633, fuelCapacity: 1500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Dow-6', cost: 7500, speed: 15, acceleration: 4, deceleration: 20, weight: 1.5, resistance: 25, turn: 1.5, radarRange: 1500, probeCapacity: 2, color: 0x3377cc, fuelCapacity: 4500, fuelConsumption: 2.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'AIV', cost: 30000, speed: 25, acceleration: 7, deceleration: 35, weight: 3, resistance: 100, turn: 2.6, radarRange: 250, probeCapacity: 4, color: 0x555555, fuelCapacity: 3000, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'TIV', cost: 75000, speed: 20, acceleration: 6, deceleration: 40, weight: 5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 5, color: 0x222222, fuelCapacity: 3000, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  }
 ];
 let unlockedTiers = [0];
 try {
@@ -1719,6 +1925,25 @@ const repairSystem = createRepairSystem({
   onVehicleDestroyed: () => {},
   onVehicleRecovered: () => {}
 });
+const fuelSystem = createFuelSystem({
+  scene,
+  vehicle,
+  vehicleGroup,
+  groundSize,
+  roadLayout: ROAD_LAYOUT,
+  structures,
+  vehicleTiers: VEHICLE_TIERS,
+  getTierIndex: () => currentTierIndex,
+  getCoins: () => coins,
+  spendCoins: (amount) => {
+    if (coins < amount) return false;
+    coins -= amount;
+    updateCoinsUI();
+    return true;
+  },
+  isPointOnRoad,
+  getNearestTornadoDistance: () =>tornadoes.reduce((best, t) =>Math.min(best,vehicle.position.distanceTo(t.group.position)),Infinity),
+});
 const vehicleSmokeParticles = [];
 let vehicleSmokeEmitTimer = 0;
 const SMOKE_SETTINGS = [
@@ -2035,8 +2260,8 @@ function buildFunnelMaterial(opts) {
   };
   return new THREE.ShaderMaterial({
     uniforms,
-    transparent: true,
-    depthWrite: false,
+    transparent: false,
+    depthWrite: true,
     side: THREE.DoubleSide,
     fog: false,
     vertexShader: `
@@ -2082,16 +2307,18 @@ function buildFunnelMaterial(opts) {
       varying vec3 vNormalW;
       varying vec3 vViewDir;
       void main(){
-        float heightMask = smoothstep(uBottomFrac - 0.05, uBottomFrac + 0.08, vHeight);
-        float edgeBreak = mix(1.0, vNoise, 0.6);
-        float diffuse = max(dot(vNormalW, normalize(uSunDir)), 0.0) * 0.55 + 0.45;
-        float fresnel = pow(1.0 - max(dot(vNormalW, vViewDir), 0.0), 2.0);
-        vec3 base = mix(uColorBottom, uColorTop, vHeight);
-        vec3 lit = base * diffuse * uSunColor + fresnel * 0.25;
-        float alpha = uOpacity * uDensity * heightMask * edgeBreak * (0.5 + 0.5 * fresnel);
-        if(alpha < 0.01) discard;
-        gl_FragColor = vec4(lit, alpha);
-      }
+      if (vHeight < uBottomFrac) discard;
+      float heightMask = smoothstep(uBottomFrac, uBottomFrac + 0.13, vHeight);
+      float edgeBreak = mix(1.0, vNoise, 0.6);
+      if (edgeBreak < 0.3) discard;
+      float diffuse = max(dot(vNormalW, normalize(uSunDir)), 0.0) * 0.8 + 0.2;
+      float fresnel = pow(1.0 - max(dot(vNormalW, vViewDir), 0.0), 2.0);
+      vec3 base = mix(uColorBottom, uColorTop, vHeight);
+      vec3 lit = base * diffuse * uSunColor;
+      lit += fresnel * base * 0.15;
+
+      gl_FragColor = vec4(lit, heightMask);
+    }
     `
   });
 }
@@ -2231,13 +2458,13 @@ function createTornadoDebrisSystem(tornadoClass, group) {
   return { meshes, data, totalActive: data.length };
 }
 function createTornadoSubVortices(tornadoClass, parentGroup) {
-  const count = tornadoClass.size >= 1.75 ? 3 : tornadoClass.size >= 1.25 ? 2 : 0;
+  const count = tornadoClass.size > 1.75 ? 3 : tornadoClass.size >= 1.25 ? 2 : 0;
   const list = [];
   if (!parentGroup || count === 0) return list;
   const subFunnelGeometry = new THREE.CylinderGeometry(3.2, 0.9, 80, 28, 28, true);
   for (let i = 0; i < count; i++) {
     const seed = Math.random() * 500;
-    const funnelMaterial = buildFunnelMaterial({ colorTop: 0x8a9aab, colorBottom: 0xb8c3cc, turbulence: 0.55, twist: 4.2, seed, opacity: 0.65 });
+    const funnelMaterial = buildFunnelMaterial({colorTop: 0x3b3e43,colorBottom: 0x575d63,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});    
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
     funnel.position.y = 40;
     funnel.castShadow = true;
@@ -2249,7 +2476,7 @@ function createTornadoSubVortices(tornadoClass, parentGroup) {
     parentGroup.add(dust);
     list.push({
       angle: Math.random() * Math.PI * 2,
-      radius: THREE.MathUtils.randFloat(6, 12) * Math.min(1.15, tornadoClass.size),
+      radius: THREE.MathUtils.randFloat(14, 20) * Math.min(1.15, tornadoClass.size),
       orbitSpeed: THREE.MathUtils.randFloat(0.7, 1.35),
       spinSpeed: THREE.MathUtils.randFloat(3, 6),
       strength: THREE.MathUtils.randFloat(0.9, 1.35),
@@ -2298,8 +2525,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   scene.add(group);
   const seed = Math.random() * 500;
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
-  const outerFunnelMaterial = buildFunnelMaterial({ colorTop: 0x9fb0c2, colorBottom: 0xc9d4de, turbulence: 0.42, twist: 3.2, seed, opacity: 1 });
-  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(25, 8, 82, 56, 48, true), outerFunnelMaterial);
+  const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0x3b3e43,colorBottom: 0x575d63,turbulence: 0.42,twist: 3.2,seed,opacity: 1});  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(25, 8, 82, 56, 48, true), outerFunnelMaterial);
   funnel.position.y = 41;
   funnel.castShadow = true;
   funnel.receiveShadow = false;
@@ -2315,37 +2541,72 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   group.add(haze);
   const debrisSystem = createTornadoDebrisSystem(tornadoClass, group);
   const subVortices = createTornadoSubVortices(tornadoClass,group);
+
   const cloudCluster = new THREE.Group();
   const tornadoCloudGeometry = new THREE.SphereGeometry(5, 16, 10);
-  const tornadoCloudMaterial = new THREE.MeshStandardMaterial({ color: 0x627283, roughness: 1, metalness: 0, transparent: true, opacity: 0.72, depthWrite: false });
   const isTinySubtornado = parent && tornadoClass.name === 'EF0.5';
-  const cloudCount = isTinySubtornado ? 14 : THREE.MathUtils.clamp(Math.round(14 + tornadoClass.size * 2), 14, 28);
-  for (let i = 0; i < cloudCount; i++) {
-    const cloudPuff = new THREE.Mesh(tornadoCloudGeometry, tornadoCloudMaterial);
-    const cloudAngle = Math.random() * Math.PI * 2;
-    const cloudRadius = THREE.MathUtils.randFloat(18, 26);
-    const heightJitter = THREE.MathUtils.randFloat(-6, 8) * (isTinySubtornado ? 0.6 : 1);
-    cloudPuff.position.set(Math.cos(cloudAngle) * cloudRadius, 38 + heightJitter, Math.sin(cloudAngle) * cloudRadius);
-    cloudPuff.scale.set(THREE.MathUtils.randFloat(1.2, 2.3), THREE.MathUtils.randFloat(0.9, 1.5), THREE.MathUtils.randFloat(1.1, 2.0));
-    cloudPuff.rotation.set(THREE.MathUtils.randFloat(-0.3, 0.3), Math.random() * Math.PI * 2, THREE.MathUtils.randFloat(-0.3, 0.3));
-    cloudCluster.add(cloudPuff);
+
+  const cloudShellMaterials = [
+    new THREE.MeshStandardMaterial({ color: 0x3f4750, roughness: 1, metalness: 0, transparent: true, opacity: 0.85, depthWrite: false }),
+    new THREE.MeshStandardMaterial({ color: 0x545e68, roughness: 1, metalness: 0, transparent: true, opacity: 0.7,  depthWrite: false }),
+    new THREE.MeshStandardMaterial({ color: 0x6d7883, roughness: 1, metalness: 0, transparent: true, opacity: 0.55, depthWrite: false }),
+    new THREE.MeshStandardMaterial({ color: 0x8a94a0, roughness: 1, metalness: 0, transparent: true, opacity: 0.4,  depthWrite: false }),
+    new THREE.MeshStandardMaterial({ color: 0xa3aab3, roughness: 1, metalness: 0, transparent: true, opacity: 0.25, depthWrite: false })
+  ];
+  const shellCount = cloudShellMaterials.length;
+
+  // FIXED constant, no tornadoClass.size multiplier here — the group's own
+  // scale (3*size, size, 3*size) already grows this with class, same as the funnel.
+  const baseRadius = isTinySubtornado ? 34 : 62;
+  const cloudShells = [];
+
+  for (let s = 0; s < shellCount; s++) {
+    const shellGroup = new THREE.Group();
+    const radiusMin = baseRadius * (0.22 + s * 0.19);
+    const radiusMax = baseRadius * (0.42 + s * 0.22);
+    const puffsInShell = isTinySubtornado
+      ? Math.round(16 + s * 5)
+      : Math.round(50 + s * 18);
+    for (let i = 0; i < puffsInShell; i++) {
+      const puff = new THREE.Mesh(tornadoCloudGeometry, cloudShellMaterials[s]);
+      const angle = Math.random() * Math.PI * 2;
+      const radius = THREE.MathUtils.randFloat(radiusMin, radiusMax);
+      const heightJitter = THREE.MathUtils.randFloat(-8, 10) * (isTinySubtornado ? 0.6 : 1) - s * 1.3;
+      puff.position.set(Math.cos(angle) * radius, heightJitter, Math.sin(angle) * radius);
+      const puffScale = THREE.MathUtils.randFloat(1.2, 2.6) * (1 + s * 0.16);
+      puff.scale.set(puffScale, puffScale * THREE.MathUtils.randFloat(0.55, 0.85), puffScale * THREE.MathUtils.randFloat(0.85, 1.15));
+      puff.rotation.set(THREE.MathUtils.randFloatSpread(0.4), Math.random() * Math.PI * 2, THREE.MathUtils.randFloatSpread(0.4));
+      shellGroup.add(puff);
+    }
+    shellGroup.position.y = 38;
+    shellGroup.userData.rotationSpeed = (0.9 - s * 0.15) * (isTinySubtornado ? 0.7 : 1);
+    cloudCluster.add(shellGroup);
+    cloudShells.push(shellGroup);
   }
-  const topPuffCount = isTinySubtornado ? 3 : Math.round(4 + tornadoClass.size);
+
+  const topShellGroup = new THREE.Group();
+  const topPuffCount = isTinySubtornado ? 10 : 22;
   for (let i = 0; i < topPuffCount; i++) {
-    const topPuff = new THREE.Mesh(tornadoCloudGeometry, tornadoCloudMaterial);
+    const topPuff = new THREE.Mesh(tornadoCloudGeometry, cloudShellMaterials[0]);
     const angle = Math.random() * Math.PI * 2;
-    const radius = THREE.MathUtils.randFloat(2, 8);
-    topPuff.position.set(Math.cos(angle) * radius, 44 + THREE.MathUtils.randFloat(0, 6), Math.sin(angle) * radius);
-    topPuff.scale.set(THREE.MathUtils.randFloat(1.0, 1.8), THREE.MathUtils.randFloat(0.9, 1.4), THREE.MathUtils.randFloat(1.0, 1.8));
+    const radius = THREE.MathUtils.randFloat(2, 11);
+    topPuff.position.set(Math.cos(angle) * radius, THREE.MathUtils.randFloat(2, 9), Math.sin(angle) * radius);
+    topPuff.scale.set(THREE.MathUtils.randFloat(1.3, 2.2), THREE.MathUtils.randFloat(1.0, 1.7), THREE.MathUtils.randFloat(1.3, 2.2));
     topPuff.rotation.y = Math.random() * Math.PI * 2;
-    cloudCluster.add(topPuff);
+    topShellGroup.add(topPuff);
   }
+  topShellGroup.position.y = 44;
+  topShellGroup.userData.rotationSpeed = 1.1;
+  cloudCluster.add(topShellGroup);
+  cloudShells.push(topShellGroup);
+
   if (!parent) {
     cloudCluster.position.y = 62;
     if (tornadoClass.size < 1) cloudCluster.scale.y /= tornadoClass.size;
     cloudCluster.rotation.y = Math.random() * Math.PI * 2;
     group.add(cloudCluster);
   }
+
   const wallCloudMaterial = buildWallCloudMaterial(seed + 12);
   const wallCloud = new THREE.Mesh(new THREE.CircleGeometry(11, 40), wallCloudMaterial);
   wallCloud.rotation.x = Math.PI / 2;
@@ -2381,7 +2642,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const tornado={
     class:tornadoClass, group, baseScale:group.scale.clone(), funnel, tornadoDust, haze, debrisSystem, subVortices,
     debris: { rotation: { y: 0 }, position: { y: 0 } },
-    cloudCluster, wallCloud, dangerRing, probeZone,
+    cloudCluster, cloudShells, wallCloud, dangerRing, probeZone,
     age:0, state: 'forming', stateTimer: 0,
     formDuration, touchdownDuration, matureDuration, weakenDuration, liftDuration, dissipateDuration,
     touchdownProgress: 0, liftProgress: 0, lifecycleStrength: 0,
@@ -3212,13 +3473,18 @@ function updateTornadoVisuals(tornado, dt) {
   outerU.uTime.value = tornado.age;
   outerU.uBottomFrac.value = bottomFrac;
   outerU.uSpinDir.value = tornado.spinDirection;
-  outerU.uDensity.value = 0.5 + tornado.lifecycleStrength * 0.5;
-  outerU.uOpacity.value = 0.5 + tornado.lifecycleStrength * 0.4;
+  outerU.uDensity.value = 0.75 + tornado.lifecycleStrength * 0.25;
+  outerU.uOpacity.value = 0.85 + tornado.lifecycleStrength * 0.415
   const dustStrength = THREE.MathUtils.smoothstep(tornado.touchdownProgress, 0.45, 1) * Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
   const rotationSpeed = 0.6 + tornado.lifecycleStrength * 1.9 + tornado.class.size * 0.15;
   tornado.funnel.rotation.y += dt * rotationSpeed * tornado.spinDirection;
   if (tornado.tornadoDust) tornado.tornadoDust.rotation.y += dt * rotationSpeed * 0.8 * tornado.spinDirection;
-  if (tornado.cloudCluster) tornado.cloudCluster.rotation.y += dt * (0.35 + tornado.class.size * 0.2);
+  if (tornado.cloudShells) {
+    const spinScale = 0.3 + tornado.class.size * 0.15;
+    for (const shell of tornado.cloudShells) {
+      shell.rotation.y += dt * shell.userData.rotationSpeed * spinScale * tornado.spinDirection;
+    }
+  }  
   if (tornado.wallCloud) tornado.wallCloud.rotation.z += dt * 0.15 * tornado.spinDirection;
   const wobbleX = Math.sin(tornado.age * 0.9) * 1.6 + Math.sin(tornado.age * 2.3 + tornado.orbitAngle) * 0.6;
   const wobbleZ = Math.cos(tornado.age * 0.75) * 1.6 + Math.cos(tornado.age * 2.1 + tornado.orbitAngle) * 0.6;
@@ -3475,6 +3741,7 @@ const stormRadar = createRadarMap({
   getStationName: () => VEHICLE_TIERS[currentTierIndex].name.toUpperCase()
 });
 stormRadar.setPOIs('repair', repairSystem.getShopPositions());
+stormRadar.setPOIs('gas', fuelSystem.getStationPositions());
 
 function updateMinimap() {
   const width = minimapCanvas.width;
@@ -3555,6 +3822,7 @@ function updateMinimap() {
   minimapCtx.fillStyle = '#4dff88';
   minimapCtx.fill();
   minimapCtx.restore();
+  fuelSystem.drawMinimapMarkers(minimapCtx, worldToLocal);
   repairSystem.drawMinimapMarkers(minimapCtx, worldToLocal);
   minimapCtx.restore();
 }
@@ -3663,10 +3931,12 @@ function animate() {
   } else tivPassiveTimer = 0;
   const radar = getRadarDishGroup();
   if (radar && currentTierIndex === 1 && chaserDeploymentState === 'deployed') radar.rotation.y += 0.03;
+  updateSunsetSky(dt)
   updateTIVDeployment(dt);
   updateChaserDeployment(dt);
   repairSystem.update(dt);
   updateVehicle(dt);
+  fuelSystem.update(dt);
   updateRoadTireSuspension(dt);
   updateVehicleSmoke(dt);
   updateTornado(dt);
