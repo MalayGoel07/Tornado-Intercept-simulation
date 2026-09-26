@@ -1,33 +1,10 @@
-// DevEvent.js
-// ---------------------------------------------------------------------------
-// Developer-only special event system.
-//
-// This file is intentionally self-contained and kept OUT of the normal
-// tornado spawn table / normal vehicle unlock flow so that:
-//   1) EF6 can never appear from chooseTornadoClass() / the weighted spawn table
-//   2) The DEV Interceptor can never be bought, earned, or randomly unlocked
-//   3) Future one-off "developer events" can be added as siblings of this file
-//      without touching the core simulation in main.js.
-//
-// main.js stays the "owner" of the scene/vehicle/tornado arrays — this module
-// only ever receives references to them via `deps` and never imports main.js.
-// See INTEGRATION NOTES at the bottom of this file for the exact hookup.
-// ---------------------------------------------------------------------------
-
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-
-/* ============================================================================
-   SECTION 1 — DEV VEHICLE ACCESS (uid allowlist)
-   ============================================================================ */
+import { buildTIV } from './vehicles/TIV2.js';
 
 const DEV_ACCESS_STORAGE_KEY = 'devVehicleAccessUids';
 const LOCAL_UID_STORAGE_KEY = 'playerUid';
-
-// Hardcoded studio/developer uids. Add teammate uids here directly.
-const DEV_UID_ALLOWLIST = [
-  'DEV-0001',
-];
+const DEV_UID_ALLOWLIST = ['DEV-0001',];
 
 export function getLocalUid() {
   try {
@@ -50,11 +27,8 @@ function loadGrantedUids() {
     return [];
   }
 }
-function saveGrantedUids(list) {
-  try { localStorage.setItem(DEV_ACCESS_STORAGE_KEY, JSON.stringify(list)); } catch (err) {}
-}
+function saveGrantedUids(list) {try { localStorage.setItem(DEV_ACCESS_STORAGE_KEY, JSON.stringify(list)); } catch (err) {}}
 
-/** Dev tooling hook: hand the DEV vehicle to a specific player uid. */
 export function grantDevVehicleToUid(uid) {
   if (!uid) return;
   const list = loadGrantedUids();
@@ -67,33 +41,18 @@ export function hasDevVehicleAccess(uid = getLocalUid()) {
   return DEV_UID_ALLOWLIST.includes(uid) || loadGrantedUids().includes(uid);
 }
 
-/* ============================================================================
-   SECTION 2 — DEV VEHICLE TIER + MODEL
-   ============================================================================
-   Appended by main.js as an EXTRA entry in VEHICLE_TIERS (its own index, after
-   the four normal tiers). Its enormous `resistance` is what makes it shrug off
-   every normal tornado's vortex force (see getEffectiveRepel in main.js —
-   effective repel is `class.repel - tier.resistance`, clamped to >=0). Raw
-   damage immunity against EF1-EF5 falls out for free: main.js reads
-   `damageByTier?.[tierIndex] ?? 0`, and those classes' arrays simply don't
-   have a slot for the DEV tier index, so the lookup is undefined -> 0.
-   EF6 is the one exception: its damageByTier array below has an explicit
-   slot so its core still ticks 2 damage into the DEV vehicle.
-   ============================================================================ */
-
 export const DEV_VEHICLE_TIER = {
-  name: 'DEV Interceptor',
-  devOnly: true,       // main.js should hide this from the normal garage list
-                        // unless hasDevVehicleAccess() is true for this player
+  name: 'DIV',
+  devOnly: true,
   cost: 0,
-  speed: 42,
-  acceleration: 16,
-  deceleration: 50,
-  weight: 7,
-  resistance: 500,      // higher than any normal or EF6 `repel` value
+  speed: 50,
+  acceleration: 50,
+  deceleration: 200,
+  weight: 10,
+  resistance: 500,
   turn: 2.6,
   radarRange: 5000,
-  probeCapacity: 4,
+  probeCapacity: 10,
   color: 0xff2ea6,
   fuelCapacity: 999999,
   fuelConsumption: 0,
@@ -101,75 +60,186 @@ export const DEV_VEHICLE_TIER = {
   refuelSpeedMultiplier: 1,
 };
 
-/**
- * Builds a simple, distinctive armored interceptor body directly into `group`.
- * Self-contained (own materials/geometry) so it can be dropped into
- * vehicleStyleGroups[devTierIndex] the same way buildTIV/buildMIV are used.
- */
-export function buildDevInterceptor(group) {
-  const paint = new THREE.MeshStandardMaterial({ color: 0xff2ea6, metalness: 0.35, roughness: 0.35 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x101114, metalness: 0.6, roughness: 0.4 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x0d1b22, metalness: 0.2, roughness: 0.1, transparent: true, opacity: 0.82 });
-  const glow = new THREE.MeshStandardMaterial({ color: 0x35ffe6, emissive: 0x18e0c8, emissiveIntensity: 2.2 });
-  const chrome = new THREE.MeshStandardMaterial({ color: 0xd9dcdd, metalness: 0.9, roughness: 0.2 });
+const DEV_ARMOR_HULL_STATIONS = [[-4.30, 0.84], [-3.65, 1.48], [-3.05, 1.50], [-1.85, 1.50], [-0.20, 1.50],[1.10, 1.50], [2.50, 1.50], [3.40, 1.42], [4.00, 1.28], [4.30, 1.20]];
+const DEV_ARMOR_WHEEL_X = 1.05;
+const DEV_ARMOR_AXLES_Z = [-2.45, 1.5, 2.55];
 
-  const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.rotation.set(rx, ry, rz);
-    group.add(m);
-    return m;
-  };
-
-  // Reinforced chassis
-  add(new RoundedBoxGeometry(2.3, 0.9, 4.6, 2, 0.12), paint, 0, 0.75, 0);
-  add(new RoundedBoxGeometry(2.5, 0.35, 4.8, 2, 0.08), dark, 0, 0.25, 0);
-  // Cabin
-  add(new RoundedBoxGeometry(1.9, 0.85, 2.1, 2, 0.15), paint, 0, 1.55, -0.3);
-  add(new RoundedBoxGeometry(1.75, 0.55, 1.9, 2, 0.1), glass, 0, 1.7, -0.35);
-  // Nose ram / bull-bar
-  add(new RoundedBoxGeometry(2.2, 0.55, 0.3, 1, 0.08), dark, 0, 0.85, 2.35);
-  for (const x of [-0.85, 0, 0.85]) add(new THREE.CylinderGeometry(0.05, 0.05, 0.6, 8), chrome, x, 0.95, 2.5, Math.PI / 2, 0, 0);
-  // Roof array / beacon rig (also doubles as a visual "storm sensor mast")
-  add(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 8), dark, 0, 2.55, -0.3);
-  add(new THREE.SphereGeometry(0.12, 10, 8), glow, 0, 3.05, -0.3);
-  for (const x of [-0.5, 0.5]) add(new RoundedBoxGeometry(0.3, 0.14, 0.3, 1, 0.04), glow, x, 2.05, -0.3);
-  // Tail lights
-  for (const x of [-0.85, 0.85]) add(new RoundedBoxGeometry(0.35, 0.18, 0.08), glow, x, 0.8, -2.32);
-  // Simple static wheels (no suspension coupling — kept independent of main.js internals)
-  const wheelGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.4, 16);
-  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a3, metalness: 0.8, roughness: 0.3 });
-  for (const x of [-1.15, 1.15]) {
-    for (const z of [-1.55, 1.55]) {
-      const wheel = new THREE.Mesh(wheelGeo, wheelMat);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(x, 0.5, z);
-      group.add(wheel);
-      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.42, 12), rimMat);
-      rim.rotation.z = Math.PI / 2;
-      rim.position.set(x, 0.5, z);
-      group.add(rim);
+function devArmorHullHalfWidthAt(z) {
+  for (let i = 0; i < DEV_ARMOR_HULL_STATIONS.length - 1; i++) {
+    const [z0, w0] = DEV_ARMOR_HULL_STATIONS[i];
+    const [z1, w1] = DEV_ARMOR_HULL_STATIONS[i + 1];
+    if (z >= z0 && z <= z1) {
+      const t = z1 === z0 ? 0 : (z - z0) / (z1 - z0);
+      return THREE.MathUtils.lerp(w0, w1, t);
     }
   }
-  group.traverse((obj) => { obj.castShadow = false; obj.receiveShadow = false; });
+  const clamped = THREE.MathUtils.clamp(z, DEV_ARMOR_HULL_STATIONS[0][0], DEV_ARMOR_HULL_STATIONS[DEV_ARMOR_HULL_STATIONS.length - 1][0]);
+  return clamped === z ? DEV_ARMOR_HULL_STATIONS[0][1] : DEV_ARMOR_HULL_STATIONS[DEV_ARMOR_HULL_STATIONS.length - 1][1];
+}
+
+function devArmorPlate(parent, geometry, material, x, y, z, rx = 0, ry = 0, rz = 0) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  mesh.rotation.set(rx, ry, rz);
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  parent.add(mesh);
+  return mesh;
+}
+function devArmorRod(parent, a, b, radius, material, radialSegments = 8) {
+  const dir = new THREE.Vector3().subVectors(b, a);
+  const len = dir.length();
+  if (len < 1e-4) return null;
+  const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, radialSegments), material);
+  mesh.position.copy(mid);
+  mesh.quaternion.copy(quat);
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  parent.add(mesh);
+  return mesh;
+}
+
+function addHeavyStaticArmor(bodyGroup) {
+  const armorMat = new THREE.MeshStandardMaterial({ color: 0x1b1e21, metalness: 0.55, roughness: 0.42 });
+  const armorMatAlt = new THREE.MeshStandardMaterial({ color: 0x24282c, metalness: 0.5, roughness: 0.46 });
+  const strutMat = new THREE.MeshStandardMaterial({ color: 0x3a3f43, metalness: 0.85, roughness: 0.3 });
+  const rivetMat = new THREE.MeshStandardMaterial({ color: 0x8a9095, metalness: 0.9, roughness: 0.24 });
+  const shackleMat = new THREE.MeshStandardMaterial({ color: 0x555a5e, metalness: 0.9, roughness: 0.22 });
+  const armorGroup = new THREE.Group();
+  armorGroup.name = 'devHeavyStaticArmor';
+  bodyGroup.add(armorGroup);
+  const rivetRow = (parent, a, b, count, radius = 0.028) => {
+    for (let i = 0; i < count; i++) {
+      const t = (i + 0.5) / count;
+      const p = new THREE.Vector3().lerpVectors(a, b, t);
+      devArmorPlate(parent, new THREE.CylinderGeometry(radius, radius, 0.03, 6), rivetMat, p.x, p.y, p.z, Math.PI / 2);
+    }
+  };
+
+  {
+    const front = new THREE.Group();
+    armorGroup.add(front);
+    devArmorPlate(front, new RoundedBoxGeometry(1.9, 0.85, 0.16, 1, 0.03), armorMat, 0, 0.95, -4.52, 0.18, 0, 0);
+    devArmorPlate(front, new RoundedBoxGeometry(2.05, 0.7, 0.09, 1, 0.02), armorMatAlt, 0, 0.98, -4.84, 0.18, 0, 0);
+    for (const x of [-0.75, -0.25, 0.25, 0.75]) {devArmorRod(front, new THREE.Vector3(x, 0.7, -4.58), new THREE.Vector3(x, 0.72, -4.8), 0.028, strutMat);}
+    for (const s of [-1, 1]) {devArmorPlate(front, new RoundedBoxGeometry(0.5, 0.7, 0.14, 1, 0.02), armorMat, s * 1.18, 0.9, -4.2, 0, -s * 0.55, 0);}
+    rivetRow(front, new THREE.Vector3(-0.85, 1.32, -4.5), new THREE.Vector3(0.85, 1.32, -4.5), 9);
+  }
+
+  for (const s of [-1, 1]) {
+    const side = new THREE.Group();
+    armorGroup.add(side);
+    const segments = [[-4.15, -2.75], [-2.75, -1.1], [-1.1, 0.65], [0.65, 2.35], [2.35, 3.9]];
+    for (const [z0, z1] of segments) {
+      const zc = (z0 + z1) / 2;
+      const len = z1 - z0;
+      const w = devArmorHullHalfWidthAt(zc);
+      devArmorPlate(side, new RoundedBoxGeometry(0.1, 0.6, len - 0.06, 1, 0.02), armorMat, s * (w + 0.07), 0.62, zc);
+      devArmorPlate(side, new RoundedBoxGeometry(0.06, 0.68, len - 0.16, 1, 0.015), armorMatAlt, s * (w + 0.34), 0.64, zc);
+      for (const zOff of [-len * 0.3, 0, len * 0.3]) {
+        devArmorRod(side, new THREE.Vector3(s * (w + 0.1), 0.5, zc + zOff), new THREE.Vector3(s * (w + 0.33), 0.5, zc + zOff), 0.024, strutMat);
+        devArmorRod(side, new THREE.Vector3(s * (w + 0.1), 0.85, zc + zOff), new THREE.Vector3(s * (w + 0.33), 0.85, zc + zOff), 0.024, strutMat);
+      }
+      rivetRow(side, new THREE.Vector3(s * (w + 0.07), 0.9, z0 + 0.1), new THREE.Vector3(s * (w + 0.07), 0.9, z1 - 0.1), Math.max(2, Math.round(len / 0.5)));
+    }
+    const upperW = devArmorHullHalfWidthAt(-0.3);
+    devArmorPlate(side, new RoundedBoxGeometry(0.07, 0.9, 6.2, 1, 0.02), armorMatAlt, s * (upperW + 0.05), 1.55, -0.3);
+    rivetRow(side, new THREE.Vector3(s * (upperW + 0.09), 1.95, -3.1), new THREE.Vector3(s * (upperW + 0.09), 1.95, 2.5), 10);
+  }
+
+  for (const x of [-DEV_ARMOR_WHEEL_X - 0.16, DEV_ARMOR_WHEEL_X + 0.16]) {
+    for (const z of DEV_ARMOR_AXLES_Z) {
+      devArmorPlate(armorGroup, new RoundedBoxGeometry(0.34, 0.5, 0.85, 1, 0.03), armorMat, x, 0.78, z);
+      devArmorPlate(armorGroup, new RoundedBoxGeometry(0.4, 0.1, 0.95, 1, 0.02), armorMatAlt, x, 1.02, z);
+    }
+  }
+
+  {
+    devArmorPlate(armorGroup, new RoundedBoxGeometry(2.1, 0.14, 3.0, 1, 0.03), armorMat, 0, 2.62, 0.2);
+    devArmorPlate(armorGroup, new THREE.CylinderGeometry(1.05, 1.05, 0.22, 16), armorMatAlt, 0, 2.7, 0.45, 0, Math.PI / 8, 0);
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      devArmorPlate(armorGroup, new THREE.BoxGeometry(0.1, 0.24, 0.1), rivetMat, Math.sin(a) * 1.02, 2.82, 0.45 + Math.cos(a) * 1.02);
+    }
+  }
+
+  {
+    devArmorPlate(armorGroup, new RoundedBoxGeometry(2.3, 0.85, 0.18, 1, 0.03), armorMat, 0, 1.0, 4.52);
+    devArmorPlate(armorGroup, new RoundedBoxGeometry(2.5, 0.5, 0.1, 1, 0.02), armorMatAlt, 0, 1.28, 4.68);
+    for (const s of [-1, 1]) {devArmorPlate(armorGroup, new THREE.TorusGeometry(0.14, 0.035, 8, 16), shackleMat, s * 0.85, 0.6, 4.62, Math.PI / 2, 0, 0);}
+    rivetRow(armorGroup, new THREE.Vector3(-0.9, 1.34, 4.55), new THREE.Vector3(0.9, 1.34, 4.55), 9);
+  }
+{
+  devArmorPlate(armorGroup, new RoundedBoxGeometry(3.0, 0.22, 8.4, 1, 0.03), armorMatAlt, 0, 0.28, 0.1);
+  for (const s of [-1, 1]) {devArmorPlate(armorGroup, new RoundedBoxGeometry(0.16, 0.16, 8.2, 1, 0.02), armorMat, s * 1.58, 0.3, 0.1);}
+  for (let i = 0; i < 10; i++) {
+    const x = -1.3 + i * (2.6 / 9);
+    devArmorPlate(armorGroup, new THREE.CylinderGeometry(0.028, 0.028, 0.03, 6), rivetMat, x, 0.28, -3.95, Math.PI / 2);
+  }
+}
+}
+
+const DEV_COLOR_CYCLE = [
+  new THREE.Color(0xff0000), // red
+  new THREE.Color(0xffff00), // yellow
+  new THREE.Color(0x00ff00), // green
+  new THREE.Color(0x0000ff), // blue
+  new THREE.Color(0xee82ee), // violet
+  new THREE.Color(0x4b0082), // indigo
+  new THREE.Color(0x000000), // black
+  new THREE.Color(0xffffff), // white
+];
+const DEV_COLOR_STEP_SECONDS = 1.4;
+const _devColorMaterials = [];
+const _devColorScratch = new THREE.Color();
+let _devColorTime = 0;
+
+function collectAndCloneMaterials(root) {
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const wasArray = Array.isArray(obj.material);
+    const materials = wasArray ? obj.material : [obj.material];
+    const cloned = materials.map((mat) => {
+      const clone = mat.clone();
+      const hasEmissiveGlow = !!clone.emissive && !clone.emissive.equals(new THREE.Color(0x000000));
+      _devColorMaterials.push({ material: clone, hasEmissiveGlow });
+      return clone;
+    });
+    obj.material = wasArray ? cloned : cloned[0];
+  });
+}
+export function updateDevInterceptorRainbow(dt) {
+  if (!_devColorMaterials.length) return;
+  _devColorTime += dt;
+  const stepCount = DEV_COLOR_CYCLE.length;
+  const cyclePos = (_devColorTime / DEV_COLOR_STEP_SECONDS) % stepCount;
+  const indexA = Math.floor(cyclePos);
+  const indexB = (indexA + 1) % stepCount;
+  const t = cyclePos - indexA;
+  _devColorScratch.copy(DEV_COLOR_CYCLE[indexA]).lerp(DEV_COLOR_CYCLE[indexB], t);
+  for (const entry of _devColorMaterials) {
+    if (entry.material.color) entry.material.color.copy(_devColorScratch);
+    if (entry.hasEmissiveGlow) entry.material.emissive.copy(_devColorScratch);
+  }
+}
+
+export function buildDevInterceptor(group) {
+  _devColorMaterials.length = 0;
+  const bodyGroup = buildTIV(group);
+  addHeavyStaticArmor(bodyGroup);
+  group.scale.set(1.5, 1.5, 1.5);
+  collectAndCloneMaterials(group);
   return group;
 }
 
-/* ============================================================================
-   SECTION 3 — EF6 CLASS DEFINITION (never part of TORNADO_CLASSES)
-   ============================================================================
-   `devTierIndex` is the index the DEV tier ends up at in VEHICLE_TIERS
-   (main.js decides this — typically VEHICLE_TIERS.length before pushing
-   DEV_VEHICLE_TIER). Passed in so the per-tier arrays line up correctly.
-   ============================================================================ */
-
 export function buildEF6Class(devTierIndex = 4) {
-  const damageByTier = [90, 75, 55, 35];
-  const nearbyDamageByTier = [45, 35, 25, 15];
+  const damageByTier = [100, 100, 75, 50];
+  const nearbyDamageByTier = [50, 35, 25, 15];
   const coreDecelerationByTier = [45, 32, 20, 12];
   const repelByTier = [420, 340, 240, 170];
-  damageByTier[devTierIndex] = 2;      // <- the ONE exception: EF6 core still ticks the DEV vehicle
+  damageByTier[devTierIndex] = 1;
   nearbyDamageByTier[devTierIndex] = 0;
   coreDecelerationByTier[devTierIndex] = 0;
   repelByTier[devTierIndex] = 0;
@@ -177,8 +247,8 @@ export function buildEF6Class(devTierIndex = 4) {
   return {
     name: 'EF6',
     isDevEvent: true,
-    chance: 0,          // NEVER weighted into chooseTornadoClass()
-    size: 9.5,           // ~1.9x EF5 — dangerRadius ≈ 380 units => ~30% of a 1200x1200 map
+    chance: 0,
+    size: 9.5,
     reward: 25000,
     repel: 260,
     repelByTier,
@@ -189,16 +259,12 @@ export function buildEF6Class(devTierIndex = 4) {
   };
 }
 
-/* ============================================================================
-   SECTION 4 — THE EVENT SYSTEM
-   ============================================================================ */
-
-const DEFAULT_TRIGGER_CODE = 'DEVSTORM-EF6-9X4Q'; // known only to devs; not listed anywhere player-facing
-const COUNTDOWN_SECONDS = 30;
+const DEFAULT_TRIGGER_CODE = 'DEVSTORM-EF6-9X4Q';
+const COUNTDOWN_SECONDS = 25;
 const EVENT_LIFECYCLE = {
   formDuration: 6,
   touchdownDuration: 4,
-  matureDuration: 100,
+  matureDuration: 420,
   weakenDuration: 8,
   liftDuration: 8,
   dissipateDuration: 5,
@@ -241,7 +307,7 @@ export function createDevEventSystem(deps) {
   const audio = {
     alarm: safeAudio(audioBasePath + 'dev_event_alarm.wav', { loop: true, volume: 0.55 }),
     radio: safeAudio(audioBasePath + 'dev_event_radio.wav', { volume: 0.7 }),
-    music: safeAudio(audioBasePath + 'dev_event_music.mp3', { loop: true, volume: 0.4 }),
+    music: safeAudio(audioBasePath + 'dev_event_music.mp3', { loop: true, volume: 0.05 }),
   };
   function safeAudio(src, opts = {}) {
     try {
@@ -330,7 +396,8 @@ export function createDevEventSystem(deps) {
     // Give the scripted event a controlled, predictable lifecycle instead of
     // the randomized duration normal tornadoes get.
     Object.assign(ef6, EVENT_LIFECYCLE, { isDevEvent: true, coreHoldTime: 0 });
-
+    ef6.speed = 1.2;
+    ef6.speedTimer = -Infinity;
     state = 'active';
     setBanner('⚠ EF6 TORNADO ACTIVE ⚠', 'EXTREME DANGER — SEEK ARMORED SHELTER');
     showBanner();
@@ -454,94 +521,3 @@ export function createDevEventSystem(deps) {
     EF6_CLASS,
   };
 }
-
-/* ============================================================================
-   INTEGRATION NOTES (main.js) — nothing below this line executes; it's a
-   checklist for wiring this module into the existing game loop.
-   ============================================================================
-
-1) Import at the top of main.js:
-
-   import {
-     createDevEventSystem, DEV_VEHICLE_TIER, buildDevInterceptor,
-     hasDevVehicleAccess, getLocalUid, grantDevVehicleToUid,
-   } from './DevEvent.js';
-
-2) Register the DEV tier (do this right after VEHICLE_TIERS is declared):
-
-   const DEV_TIER_INDEX = VEHICLE_TIERS.length;
-   VEHICLE_TIERS.push(DEV_VEHICLE_TIER);
-
-   Then extend the three tier-indexed arrays used in updateVehicle/updateCamera
-   so index DEV_TIER_INDEX isn't `undefined` (NaN would silently zero out the
-   EF6-core-does-2-damage behavior):
-     damageRadiusByTier.push(0.5);
-     nearbyRadiusByTier.push(1.0);
-     DANGER_RADIUS_BY_TIER.push(0.8);
-     SMOKE_SETTINGS.push({ rate: 0.05, size: 0.7, life: 0.22, spread: 0.4, rise: 1.4, rearOffset: 3.3, yOffset: 0.65 });
-
-   Add a 5th vehicle body group and build it:
-     vehicleStyleGroups.push(new THREE.Group());
-     vehicleGroup.add(vehicleStyleGroups[DEV_TIER_INDEX]);
-     buildDevInterceptor(vehicleStyleGroups[DEV_TIER_INDEX]);
-
-   In applyVehicleTier(index), add a case for DEV_TIER_INDEX to position the
-   headlights/taillights (same pattern as the existing `if (index === 3)` block),
-   and gate the DEV tier out of renderGarage() unless hasDevVehicleAccess():
-
-     VEHICLE_TIERS.forEach((tier, i) => {
-       if (tier.devOnly && !hasDevVehicleAccess()) return; // skip card entirely
-       ...existing card creation...
-     });
-
-3) Add 'EF6' to the screen-shake table and violent-tornado check in
-   updateCamera():
-     const SCREEN_SHAKE_BY_CLASS = { EF1:0.5, EF2:0.75, EF3:1, EF4:1.25, EF5:1.5, EF6:3 };
-     const isViolentTornado = ['EF4','EF5','EF6'].includes(tornado.class.name);
-
-4) Instantiate the system once, after `vehicle`, `tornadoes`, `cloudLayer`,
-   `scene`, and `setRain` all exist:
-
-     const devEventSystem = createDevEventSystem({
-       scene, vehicle, vehicleGroup, tornadoes,
-       createTornado, disposeObject3D,
-       cloudLayer, setRain,
-       getGroundSize: () => groundSize,
-       devTierIndex: DEV_TIER_INDEX,
-       getCurrentTierIndex: () => currentTierIndex,
-     });
-
-5) Wire the redeem-code box to it (inside redeemCode(rawCode), before the
-   normal REDEEM_CODES lookup):
-
-     const devResult = devEventSystem.tryHandleCode(rawCode);
-     if (devResult.handled) {
-       setFeedback(devResult.message, devResult.ok ? '#4dff88' : '#ff5c5c');
-       return;
-     }
-
-6) In updateTornado(), skip the normal population/spawn block while the dev
-   event owns the sky:
-
-     if (!devEventSystem.isSuppressingNormalSpawns()) {
-       tornadoPopulationTimer += dt;
-       ...existing spawn-check block...
-     }
-
-7) In updateWeather(dt), near the end, add:
-
-     devEventSystem.applyWeatherOverride();
-
-8) In updateMinimap(), right before `minimapCtx.restore()`, add:
-
-     devEventSystem.renderMinimapError(minimapCtx, minimapCanvas.width, minimapCanvas.height);
-
-9) In animate(), call once per frame (anywhere near the other update*(dt) calls):
-
-     devEventSystem.update(dt);
-
-That's the entire integration surface — everything else (collision, structure
-damage, minimap contacts, HUD tornado counts, camera shake) already works for
-EF6 automatically because it's created via the real `createTornado()` and
-lives in the same shared `tornadoes` array as every other storm.
-============================================================================ */

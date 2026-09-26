@@ -19,7 +19,8 @@ const RADAR_REWARDS={
   EF2:10000,
   EF3:15000,
   EF4:20000,
-  EF5:25000
+  EF5:25000,
+  EF6:50000,
 };
 const CLASS_TABLE={
   'EF0.5':{ef:0.5,vmax:113,drop:8,reward:50},
@@ -27,7 +28,8 @@ const CLASS_TABLE={
   EF2:{ef:2,vmax:209,drop:40,reward:600},
   EF3:{ef:3,vmax:265,drop:65,reward:1000},
   EF4:{ef:4,vmax:330,drop:95,reward:3000},
-  EF5:{ef:5,vmax:402,drop:130,reward:6000}
+  EF5:{ef:5,vmax:402,drop:130,reward:6000},
+  EF6:{ef:6,vmax:500,drop:200,reward:15000}
 };
 
 const EF_CURVE=[[0,0],[100,0.5],[169,1],[209,2],[265,3],[330,4],[402,5]];

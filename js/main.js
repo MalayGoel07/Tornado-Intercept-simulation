@@ -11,6 +11,8 @@ import { createRadarMap } from './radarMap.js';
 import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
 import { createFuelSystem } from './Fuel.js';
+import {createDevEventSystem, DEV_VEHICLE_TIER, buildDevInterceptor,hasDevVehicleAccess, getLocalUid, grantDevVehicleToUid,revokeDevVehicleFromUid, updateDevInterceptorRainbow,} from './DevEvent.js';
+window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
 const scene = new THREE.Scene();
 
@@ -185,7 +187,7 @@ scene.add(sunsetSky);
 const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
 const SCREEN_SHAKE_STRENGTH = 1;
 const SCREEN_SHAKE_CORE_BOOST = 5;
-const SCREEN_SHAKE_BY_CLASS = {EF1: 0.5,EF2: 0.75,EF3: 1,EF4: 1.25,EF5: 1.5,};
+const SCREEN_SHAKE_BY_CLASS = {EF1: 0.5,EF2: 0.75,EF3: 1,EF4: 1.25,EF5: 1.5, EF6:3};
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 3));
@@ -208,31 +210,12 @@ composer.addPass(ssaoPass);
 composer.addPass(bloomPass);
 
 function updateSunsetSky(dt) {
-
   sunsetSkyUniforms.uTime.value += dt;
-
-  // Keep the sky centered on the camera so the player
-  // can never reach the edge of the sky sphere.
   sunsetSky.position.copy(camera.position);
-
-  // Current day/night values are already calculated
-  // by your existing day/night system.
   const angle = ((dayTimeHours - 6) / 24) * Math.PI * 2;
-
   const sunHeight = Math.sin(angle);
-
-  const dayFactor = THREE.MathUtils.clamp(
-    sunHeight,
-    0,
-    1
-  );
-
-  const twilightFactor = THREE.MathUtils.clamp(
-    1 - Math.abs(sunHeight) * 1.6,
-    0,
-    1
-  );
-
+  const dayFactor = THREE.MathUtils.clamp(sunHeight,0,1);
+  const twilightFactor = THREE.MathUtils.clamp(1 - Math.abs(sunHeight) * 1.6,0,1);
   sunsetSkyUniforms.uDayFactor.value = dayFactor;
   sunsetSkyUniforms.uTwilight.value = twilightFactor;
   sunsetSkyUniforms.uStorm.value = rainAmount;
@@ -265,7 +248,13 @@ const tornadoAudio = new Audio('../audio/tornado.mp3');
 tornadoAudio.loop = true;
 tornadoAudio.volume = 0;
 const thunderAudioSources = ['../audio/t1.wav', '../audio/close-t2.wav'];
-const TORNADO_AUDIO_RANGE = 100;
+const TORNADO_AUDIO_RANGE = 250;
+const TORNADO_AUDIO_VOLUME = 0.75;
+
+function getTornadoAudioRange(tornado) {
+  if (!tornado) return TORNADO_AUDIO_RANGE;
+  return tornado.outerRadius || tornado.dangerRadius || TORNADO_AUDIO_RANGE;
+}
 let audioUnlocked = sessionStorage.getItem("gameStarted") === "true";
 let rainAmount = 0;
 let rainTarget = 0;
@@ -382,8 +371,9 @@ const largeDebris = [];
 const HOUSE_CAP = 40;
 const HOUSE_RESPAWN_INTERVAL = 90;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.85 };
-const BYPASS={z:500,deckY:12,width:12,xMin:-560,xMax:560,rampXs:[-225,225],rampBottomZ:350,rampTopZ:500,rampBottomY:0.08};
+const BYPASS={z:500, deckY:12, width:12,xMin:-560, xMax:560,rampXs:[-225,225],rampBottomZ:350, rampTopZ:500,rampBottomY:0.08,pierSpacing:42,rampPierSpacing:22};
 const BYPASS_DECK_SURFACE_Y=BYPASS.deckY+0.35;
+const BYPASS_RAMP_SNAP_TOLERANCE=2.4;
 const ROAD_SIDEWALK_WIDTH = 1.7;
 const ROAD_CURB_HEIGHT = 0.16;
 const ROAD_CURB_WIDTH = 0.2;
@@ -623,13 +613,21 @@ function generateRoads(count, spacing, roadLength) {
   }
 }
 generateRoads(ROAD_LAYOUT.count, ROAD_LAYOUT.spacing, ROAD_LAYOUT.length);
+
+// --- replaces everything from `const bypassGroup=...` through
+//     `function getDrivingSurfaceY(...)` ---
+
 const bypassGroup=new THREE.Group();
 scene.add(bypassGroup);
 
-const bypassRoadMat=new THREE.MeshStandardMaterial({color:0x292929,roughness:0.92,metalness:0.02});
+const bypassRoadMat=roadMaterial; // reuse the same paved-asphalt look as the ground roads
 const bypassLineMat=new THREE.MeshStandardMaterial({color:0xf4f4f4,roughness:0.7});
-const bypassBarrierMat=new THREE.MeshStandardMaterial({color:0x777777,roughness:0.8});
-const bypassSupportMat=new THREE.MeshStandardMaterial({color:0x555555,roughness:0.9});
+const bypassYellowLineMat=new THREE.MeshStandardMaterial({color:0xe8c33c,roughness:0.7});
+const bypassBarrierMat=new THREE.MeshStandardMaterial({color:0xbdbdb7,roughness:0.88,metalness:0.02});
+const bypassBarrierCapMat=new THREE.MeshStandardMaterial({color:0x8f8f89,roughness:0.85});
+const bypassSupportMat=new THREE.MeshStandardMaterial({color:0x6c6c67,roughness:0.86,metalness:0.04});
+const bypassPierCapMat=new THREE.MeshStandardMaterial({color:0x5c5c58,roughness:0.84});
+const bypassAbutmentMat=new THREE.MeshStandardMaterial({color:0x76766f,roughness:0.9});
 
 function addBypassBox(size,position,material,rotationZ=0){
   const mesh=new THREE.Mesh(new THREE.BoxGeometry(size.x,size.y,size.z),material);
@@ -641,32 +639,101 @@ function addBypassBox(size,position,material,rotationZ=0){
   return mesh;
 }
 
+// Stepped concrete barrier profile (base -> mid -> cap, each a bit narrower),
+// approximating a Jersey-barrier silhouette without needing a full extrusion.
+// Local origin sits at the road surface the barrier is bolted to.
+function addBypassBarrierSegment(x,surfaceY,z,length,rotationY=0){
+  const group=new THREE.Group();
+  group.position.set(x,surfaceY,z);
+  group.rotation.y=rotationY;
+  bypassGroup.add(group);
+  const base=new THREE.Mesh(new THREE.BoxGeometry(length,0.5,0.62),bypassBarrierMat);
+  base.position.y=0.25;
+  base.castShadow=true;base.receiveShadow=true;
+  group.add(base);
+  const mid=new THREE.Mesh(new THREE.BoxGeometry(length,0.36,0.4),bypassBarrierMat);
+  mid.position.y=0.5+0.18;
+  group.add(mid);
+  const cap=new THREE.Mesh(new THREE.BoxGeometry(length,0.14,0.26),bypassBarrierCapMat);
+  cap.position.y=0.5+0.36+0.07;
+  group.add(cap);
+  return group;
+}
+
+// Twin-column pier + cap beam, sized to hold up the deck/ramp surface at
+// `surfaceY`. Callers skip placing these wherever surfaceY is too low for a
+// pier to make sense (the embankment/wing walls cover that span instead).
+function addBypassPier(x,z,surfaceY){
+  const capThickness=0.7;
+  const capTopY=Math.max(1.4,surfaceY-0.35);
+  const capBottomY=capTopY-capThickness;
+  const colHeight=Math.max(0.5,capBottomY);
+  const colOffset=BYPASS.width*0.27;
+  const group=new THREE.Group();
+  group.position.set(x,0,z);
+  bypassGroup.add(group);
+  for(const side of [-1,1]){
+    const col=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.68,colHeight,12),bypassSupportMat);
+    col.position.set(side*colOffset,colHeight/2,0);
+    col.castShadow=true;col.receiveShadow=true;
+    group.add(col);
+    const footing=new THREE.Mesh(new THREE.BoxGeometry(1.7,0.5,2.3),bypassSupportMat);
+    footing.position.set(side*colOffset,0.25,0);
+    footing.receiveShadow=true;
+    group.add(footing);
+  }
+  const cap=new THREE.Mesh(new THREE.BoxGeometry(BYPASS.width*0.74,capThickness,2.0),bypassPierCapMat);
+  cap.position.y=capBottomY+capThickness/2;
+  cap.castShadow=true;cap.receiveShadow=true;
+  group.add(cap);
+  return group;
+}
+
 function addBypassDeck(){
   const length=BYPASS.xMax-BYPASS.xMin;
   addBypassBox({x:length,y:0.7,z:BYPASS.width},{x:(BYPASS.xMin+BYPASS.xMax)/2,y:BYPASS.deckY,z:BYPASS.z},bypassRoadMat);
-  const dashLength=8,dashGap=8;
-  for(let x=BYPASS.xMin+5;x<BYPASS.xMax;x+=dashLength+dashGap)addBypassBox({x:dashLength,y:0.035,z:0.18},{x,y:BYPASS.deckY+0.38,z:BYPASS.z},bypassLineMat);
+
+  // double solid yellow centerline — reads as a two-way undivided highway
+  for(const yOff of [-0.09,0.09])addBypassBox({x:length,y:0.03,z:0.1},{x:(BYPASS.xMin+BYPASS.xMax)/2,y:BYPASS.deckY+0.39,z:BYPASS.z+yOff},bypassYellowLineMat);
+
   const edgeOffset=BYPASS.width/2-0.8;
   addBypassBox({x:length,y:0.04,z:0.18},{x:(BYPASS.xMin+BYPASS.xMax)/2,y:BYPASS.deckY+0.38,z:BYPASS.z-edgeOffset},bypassLineMat);
   addBypassBox({x:length,y:0.04,z:0.18},{x:(BYPASS.xMin+BYPASS.xMax)/2,y:BYPASS.deckY+0.38,z:BYPASS.z+edgeOffset},bypassLineMat);
-  const barrierHeight=1.1;
+
   const rampGap=18;
   for(const zSide of [-1,1]){
     let start=BYPASS.xMin;
     for(const rampX of BYPASS.rampXs){
       const end=rampX-rampGap/2;
       if(end>start){
-        const segmentLength=end-start;
-        addBypassBox({x:segmentLength,y:barrierHeight,z:0.45},{x:start+segmentLength/2,y:BYPASS.deckY+0.9,z:BYPASS.z+zSide*BYPASS.width/2},bypassBarrierMat);
+        const segLen=end-start;
+        addBypassBarrierSegment(start+segLen/2,BYPASS_DECK_SURFACE_Y,BYPASS.z+zSide*BYPASS.width/2,segLen);
       }
       start=rampX+rampGap/2;
     }
     if(start<BYPASS.xMax){
-      const segmentLength=BYPASS.xMax-start;
-      addBypassBox({x:segmentLength,y:barrierHeight,z:0.45},{x:start+segmentLength/2,y:BYPASS.deckY+0.9,z:BYPASS.z+zSide*BYPASS.width/2},bypassBarrierMat);
+      const segLen=BYPASS.xMax-start;
+      addBypassBarrierSegment(start+segLen/2,BYPASS_DECK_SURFACE_Y,BYPASS.z+zSide*BYPASS.width/2,segLen);
     }
   }
-  for(let x=BYPASS.xMin+20;x<BYPASS.xMax;x+=55)addBypassBox({x:2.2,y:BYPASS.deckY,z:2.2},{x,y:BYPASS.deckY/2,z:BYPASS.z},bypassSupportMat);
+
+  for(let x=BYPASS.xMin+20;x<BYPASS.xMax;x+=BYPASS.pierSpacing){
+    if(BYPASS.rampXs.some(rampX=>Math.abs(x-rampX)<24))continue; // the ramp's own piers cover this span
+    addBypassPier(x,BYPASS.z,BYPASS_DECK_SURFACE_Y);
+  }
+
+  // simple deck lighting, mounted just inboard of the barrier
+  for(let x=BYPASS.xMin+40;x<BYPASS.xMax;x+=BYPASS.pierSpacing*2){
+    for(const side of [-1,1]){
+      const poleZ=BYPASS.z+side*(BYPASS.width/2-1.3);
+      const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.09,3.4,8),lampPoleMaterial);
+      pole.position.set(x,BYPASS_DECK_SURFACE_Y+1.7,poleZ);
+      bypassGroup.add(pole);
+      const glow=new THREE.Mesh(new THREE.SphereGeometry(0.13,8,6),lampGlowMaterial);
+      glow.position.set(x,BYPASS_DECK_SURFACE_Y+3.4,poleZ);
+      bypassGroup.add(glow);
+    }
+  }
 }
 
 function addBypassRamp(rampX){
@@ -677,18 +744,60 @@ function addBypassRamp(rampX){
   const rampCenterZ=bottomZ+dz/2;
   const rampCenterY=bottomY+dy/2;
   addBypassBox({x:BYPASS.width,y:0.7,z:rampLength},{x:rampX,y:rampCenterY,z:rampCenterZ},bypassRoadMat,angle);
+
   for(let i=0;i<9;i++){
     const t=(i+0.5)/9;
     const z=bottomZ+dz*t;
     const y=bottomY+dy*t;
     addBypassBox({x:0.18,y:0.04,z:6},{x:rampX,y:y+0.4,z:z},bypassLineMat,angle);
   }
+
   const sideOffset=BYPASS.width/2;
   const railLength=rampLength-10;
   const railCenterZ=bottomZ+(railLength/2);
   const railCenterY=bottomY+(topY-bottomY)*(railLength/(2*rampLength));
-  addBypassBox({x:0.45,y:1,z:railLength},{x:rampX-sideOffset,y:railCenterY+0.8,z:railCenterZ},bypassBarrierMat,angle);
-  addBypassBox({x:0.45,y:1,z:railLength},{x:rampX+sideOffset,y:railCenterY+0.8,z:railCenterZ},bypassBarrierMat,angle);
+  for(const s of [-1,1]){
+    const group=new THREE.Group();
+    group.position.set(rampX+s*sideOffset,railCenterY+0.3,railCenterZ);
+    group.rotation.x=angle;
+    bypassGroup.add(group);
+    const base=new THREE.Mesh(new THREE.BoxGeometry(0.62,0.5,railLength),bypassBarrierMat);
+    base.position.y=0.25;
+    base.castShadow=true;base.receiveShadow=true;
+    group.add(base);
+    const mid=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.36,railLength),bypassBarrierMat);
+    mid.position.y=0.5+0.18;
+    group.add(mid);
+    const cap=new THREE.Mesh(new THREE.BoxGeometry(0.26,0.14,railLength),bypassBarrierCapMat);
+    cap.position.y=0.5+0.36+0.07;
+    group.add(cap);
+  }
+
+  // wing-wall embankment near the low end, stepping up until the deck
+  // clears the ground — stands in for graded earth alongside the approach
+  const wingLength=(topZ-bottomZ)*0.4;
+  const wingSteps=6;
+  for(const s of [-1,1]){
+    for(let i=0;i<wingSteps;i++){
+      const t0=i/wingSteps, t1=(i+1)/wingSteps;
+      const zMid=bottomZ+wingLength*(t0+t1)/2;
+      const yAtMid=bottomY+dy*((zMid-bottomZ)/dz);
+      const h=Math.max(0.15,Math.min(yAtMid,3.2));
+      const seg=new THREE.Mesh(new THREE.BoxGeometry(0.45,h,wingLength/wingSteps+0.05),bypassAbutmentMat);
+      seg.position.set(rampX+s*(sideOffset+0.35),h/2,zMid);
+      seg.receiveShadow=true;
+      bypassGroup.add(seg);
+    }
+  }
+
+  for(let i=0;i<9;i++){
+    const t=(i+0.5)/9;
+    const y=bottomY+dy*t;
+    if(y<2)continue; // too close to ground — the wing walls cover this span
+    const z=bottomZ+dz*t;
+    addBypassPier(rampX,z,y+0.35);
+  }
+
   addBypassBox({x:BYPASS.width+8,y:0.25,z:18},{x:rampX,y:bottomY,z:bottomZ-8},bypassRoadMat);
 }
 
@@ -697,10 +806,9 @@ for(const rampX of BYPASS.rampXs)addBypassRamp(rampX);
 
 function getBypassSurfaceY(x,z,currentY=ROAD_SURFACE_Y){
   const halfWidth=BYPASS.width*0.5;
-  const deckSurfaceY=BYPASS.deckY+0.35;
 
   if(x>=BYPASS.xMin&&x<=BYPASS.xMax&&Math.abs(z-BYPASS.z)<=halfWidth&&currentY>=BYPASS.deckY-2){
-    return deckSurfaceY;
+    return BYPASS_DECK_SURFACE_Y;
   }
 
   for(const rampX of BYPASS.rampXs){
@@ -712,15 +820,28 @@ function getBypassSurfaceY(x,z,currentY=ROAD_SURFACE_Y){
       0,
       1
     );
+    const rampY=THREE.MathUtils.lerp(BYPASS.rampBottomY,BYPASS_DECK_SURFACE_Y,t);
 
-    return THREE.MathUtils.lerp(
-      BYPASS.rampBottomY,
-      deckSurfaceY,
-      t
-    );
+    // Only pull the vehicle onto the ramp once it's already close to that
+    // height (climbing/descending it). Otherwise it's underneath the
+    // elevated span at ground level and should just keep driving there.
+    if(Math.abs(currentY-rampY)<=BYPASS_RAMP_SNAP_TOLERANCE)return rampY;
   }
 
   return null;
+}
+
+// Pure footprint test (ignores height) — used for placement checks like
+// "don't spawn a tree on the bypass", where the whole corridor — including
+// the ground under an elevated ramp — should still count as road-adjacent.
+function isInBypassFootprint(x,z){
+  const halfWidth=BYPASS.width*0.5;
+  if(x>=BYPASS.xMin&&x<=BYPASS.xMax&&Math.abs(z-BYPASS.z)<=halfWidth)return true;
+  for(const rampX of BYPASS.rampXs){
+    if(Math.abs(x-rampX)>halfWidth)continue;
+    if(z>=BYPASS.rampBottomZ&&z<=BYPASS.rampTopZ)return true;
+  }
+  return false;
 }
 
 function getDrivingSurfaceY(x,z,currentY=ROAD_SURFACE_Y){
@@ -802,7 +923,7 @@ function isPointOnRoad(x, z, safetyMargin = 0) {
     if (Math.abs(z - offset) <= halfWidth && Math.abs(x) <= halfLength) return true;
     if (Math.abs(x - offset) <= halfWidth && Math.abs(z) <= halfLength) return true;
   }
-  if(getBypassSurfaceY(x,z)!==null)return true;
+  if(isInBypassFootprint(x,z))return true;
   return false;
 }
 function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivewayLength=0){
@@ -1115,7 +1236,7 @@ function updateStructures(dt) {
       }
       continue;
     }
-    const destructiveClasses = structure.type === 'road' ? ['EF2', 'EF3', 'EF4', 'EF5'] : ['EF3', 'EF4', 'EF5'];
+    const destructiveClasses = structure.type === 'road' ? ['EF2', 'EF3', 'EF4', 'EF5','EF6'] : ['EF3', 'EF4', 'EF5','EF6'];
     const tornado = tornadoes.find((candidate) => (destructiveClasses.includes(candidate.class.name) && structure.object.position.distanceTo(candidate.group.position) <= candidate.dangerRadius));
     if (!tornado) continue;
     const debrisStrength = { EF2: 0.4, EF3: 0.6, EF4: 0.8, EF5: 1.0 }[tornado.class.name];
@@ -1344,17 +1465,18 @@ function updateWeather(dt) {
   thunderTimer -= dt;
   if (thunderTimer <= 0) triggerThunder();
   const nearestTornado = tornadoes.reduce((nearest, tornado) => {
-    const distance = vehicle.position.distanceTo(tornado.group.position);
-    return !nearest || distance < nearest.distance ? { tornado, distance } : nearest;
-  }, null);
-  const tornadoVolume = nearestTornado ? THREE.MathUtils.clamp(1 - nearestTornado.distance / TORNADO_AUDIO_RANGE, 0, 1) * 0.75: 0;
-  tornadoAudio.volume = THREE.MathUtils.lerp(tornadoAudio.volume, tornadoVolume, Math.min(1, dt * 4));
+  const distance = vehicle.position.distanceTo(tornado.group.position);
+  return !nearest || distance < nearest.distance? { tornado, distance }: nearest;}, null);
+  if (nearestTornado && audioUnlocked) {
+    if (tornadoAudio.paused) {tornadoAudio.play().catch(() => {});}
+    const tornadoAudioRange = getTornadoAudioRange(nearestTornado.tornado);
+    const tornadoVolume = THREE.MathUtils.clamp(1 - nearestTornado.distance / tornadoAudioRange, 0, 1) * TORNADO_AUDIO_VOLUME;
+    tornadoAudio.volume = THREE.MathUtils.lerp(tornadoAudio.volume,tornadoVolume,Math.min(1, dt * 4));
+  } else {
+    tornadoAudio.volume = THREE.MathUtils.lerp(tornadoAudio.volume,0, Math.min(1, dt * 4));
+  }
   updateSunsetSky(dt);  
-  scene.fog.color.lerpColors(
-    daySkyColor,
-    stormSkyColor,
-    rainAmount
-  );
+  scene.fog.color.lerpColors(daySkyColor,stormSkyColor,rainAmount);
   scene.fog.near = THREE.MathUtils.lerp(70, 48, rainAmount);
   scene.fog.far = THREE.MathUtils.lerp(320, 210, rainAmount);
   groundMaterial.roughness = THREE.MathUtils.lerp(0.92, 0.58, rainAmount);
@@ -1407,6 +1529,7 @@ function updateWeather(dt) {
       groundDebris.splice(i, 1);
     }
   }
+  devEventSystem.applyWeatherOverride();
 }
 const VEHICLE_TIERS = [
   { name: 'Sedan', cost: 0, speed: 35, acceleration: 9, deceleration: 15, weight: 1.0, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 2, color: 0x996633, fuelCapacity: 1500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
@@ -1414,6 +1537,10 @@ const VEHICLE_TIERS = [
   { name: 'AIV', cost: 30000, speed: 25, acceleration: 7, deceleration: 35, weight: 3, resistance: 100, turn: 2, radarRange: 250, probeCapacity: 4, color: 0x555555, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
   { name: 'TIV', cost: 75000, speed: 20, acceleration: 6, deceleration: 40, weight: 5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 3, color: 0x222222, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  }
 ];
+
+const DEV_TIER_INDEX = VEHICLE_TIERS.length;
+VEHICLE_TIERS.push(DEV_VEHICLE_TIER);
+
 let unlockedTiers = [0];
 try {
   const savedTiers = JSON.parse(localStorage.getItem('unlockedTiers') || '[0]');
@@ -1440,7 +1567,7 @@ const amberLightMat = new THREE.MeshStandardMaterial({color: 0xffb52e,emissive: 
 const wheelMat = new THREE.MeshStandardMaterial({color: 0x111315,roughness: 0.9,metalness: 0.15});
 const rimMat = new THREE.MeshStandardMaterial({color: 0x7e858c,roughness: 0.3,metalness: 0.85});
 const tireSidewallMat = new THREE.MeshStandardMaterial({color: 0x08090a,roughness: 1});
-const vehicleStyleGroups = [new THREE.Group(), new THREE.Group(), new THREE.Group(), new THREE.Group()];
+const vehicleStyleGroups = [new THREE.Group(), new THREE.Group(), new THREE.Group(), new THREE.Group(), new THREE.Group()];
 vehicleStyleGroups.forEach((group) => vehicleGroup.add(group));
 const leftHeadlight = new THREE.SpotLight(0xffffff,100,150,Math.PI / 5,0.45,1.5);
 const rightHeadlight = new THREE.SpotLight(0xffffff,100,150,Math.PI / 5,0.45,1.5);
@@ -1940,6 +2067,8 @@ buildTwistexStyleCar(vehicleStyleGroups[0]);
 buildHeavyDutyChaser(vehicleStyleGroups[1]);
 buildMIV(vehicleStyleGroups[2]);
 const tivBody = buildTIV(vehicleStyleGroups[3]);
+buildDevInterceptor(vehicleStyleGroups[DEV_TIER_INDEX]);
+
 tivDeploymentArmor = createTIVDeploymentArmor(vehicleStyleGroups[3]);
 vehicleStyleGroups.forEach(g => { g.position.y = 0; });
 chaserStabilizers = createChaserStabilizers(vehicleStyleGroups[1]);
@@ -2073,7 +2202,8 @@ const SMOKE_SETTINGS = [
   { rate: 0.08, size: 0.55, life: 0.15, spread: 0.28, rise: 1.2, rearOffset: 2.55, yOffset: 0.55 },
   { rate: 0.04, size: 0.6, life: 0.3, spread: 0.4, rise: 1.5, rearOffset: 3.35, yOffset: 0.65 },
   { rate: 0.05, size: 0.5, life: 0.2, spread: 0.35, rise: 1.35, rearOffset: 3.35, yOffset: 0.65 },
-  { rate: 0.055, size: 0.9, life: 0.2, spread: 0.45, rise: 1.4, rearOffset: 3.5, yOffset: 0.7 }
+  { rate: 0.055, size: 0.9, life: 0.2, spread: 0.45, rise: 1.4, rearOffset: 3.5, yOffset: 0.7 },
+  { rate: 0.05, size: 0.5, life: 0.2, spread: 0.4, rise: 1.4, rearOffset: 3.3, yOffset: 0.65 },
 ];
 function createSmokeTexture() {
   const canvas = document.createElement('canvas');
@@ -2198,6 +2328,8 @@ applyVehicleTier(0);
 const TORNADO_DANGER_RADIUS = 40;
 const TORNADO_PROBE_RADIUS = 28;
 const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.9, 0.85];
+const damageRadiusByTier = [1, 1, 0.75, 0.5, 0.5];
+const nearbyRadiusByTier = [1.5, 1.5, 1.0, 1.0, 1.0];
 const TORNADO_CHECK_INTERVAL = 30;
 const TORNADO_EXTRA_SPAWN_CHANCE_1 = 0.40;
 const TORNADO_EXTRA_SPAWN_CHANCE_2 = 0.1;
@@ -3280,10 +3412,16 @@ const REDEEM_CODES = { 'STORMCHASER': { unlockAll: true, message: 'All vehicle t
 let redeemedCodes = [];
 try { redeemedCodes = JSON.parse(localStorage.getItem('redeemedCodes') || '[]'); } catch (err) { redeemedCodes = []; }
 function persistRedeemedCodes() { try { localStorage.setItem('redeemedCodes', JSON.stringify(redeemedCodes)); } catch (err) {} }
+
 function redeemCode(rawCode) {
   const code = (rawCode || '').trim().toUpperCase();
   const feedbackEl = document.getElementById('codeRedeemFeedback');
   const setFeedback = (text, color) => { if (!feedbackEl) return; feedbackEl.textContent = text; feedbackEl.style.color = color; };
+  const devResult = devEventSystem.tryHandleCode(rawCode);
+  if (devResult.handled) {
+    setFeedback(devResult.message, devResult.ok ? '#4dff88' : '#ff5c5c');
+    return;
+  }
   if (!code) { setFeedback('Enter a code first.', '#ffb52e'); return; }
   if (redeemedCodes.includes(code)) { setFeedback('That code has already been redeemed.', '#ffb52e'); return; }
   const reward = REDEEM_CODES[code];
@@ -3295,6 +3433,7 @@ function redeemCode(rawCode) {
   setFeedback(reward.message || 'Code redeemed!', '#4dff88');
   renderGarage();
 }
+
 function createCodeRedeemUI() {
   const wrap = document.createElement('div');
   wrap.id = 'codeRedeemBox';
@@ -3323,6 +3462,7 @@ createCodeRedeemUI();
 function renderGarage() {
   garageListEl.innerHTML = '';
   VEHICLE_TIERS.forEach((tier, i) => {
+    if (tier.devOnly && !hasDevVehicleAccess()) return;
     const unlocked = unlockedTiers.includes(i);
     const equipped = i === currentTierIndex;
     const card = document.createElement('div');
@@ -3384,6 +3524,7 @@ function resolveBypassCollision(){
     let nearRamp=false;
     for(const rampX of BYPASS.rampXs){
       if(Math.abs(p.x-rampX)<=rampGap)nearRamp=true;
+      
     }
     if(!nearRamp){
       const limit=half-1.35;
@@ -3505,8 +3646,6 @@ function updateVehicle(dt) {
     const distance = offset.length();
     if (distance < 0.001) return;
     const effectiveStrength = getEffectiveRepel(tornado);
-    const damageRadiusByTier = [1, 1, 0.75, 0.5];
-    const nearbyRadiusByTier = [1.5, 1.5, 1.0, 1.0];
     const tierDangerRadius = tornado.dangerRadius * damageRadiusByTier[currentTierIndex];
     const tierNearbyRadius = tornado.dangerRadius * nearbyRadiusByTier[currentTierIndex];
     const inDangerZone = distance <= tierDangerRadius;
@@ -3521,13 +3660,6 @@ function updateVehicle(dt) {
               const damageTable = inDangerZone? tornado.class.damageByTier: tornado.class.nearbyDamageByTier;
               damage = damageTable?.[currentTierIndex] ?? 0;
             }
-            console.log(
-    "TORNADO DAMAGE",
-    tornado.class.name,
-    "distance:", distance,
-    "damage:", damage,
-    "health:", vehicle.health
-);
             repairSystem.applyDamage(damage, {source: inDangerZone ? 'core' : 'tornado'});
         }
     }else{
@@ -3672,94 +3804,96 @@ function updateTornadoVisuals(tornado, dt) {
   }
 }
 function updateTornado(dt) {
-  tornadoPopulationTimer += dt;
-  if (tornadoPopulationTimer >= TORNADO_CHECK_INTERVAL) {
-    tornadoPopulationTimer = 0;
-    const primaryCount = tornadoes.filter(t => !t.parent).length;
-    if (primaryCount === 0) createTornado();
-    else if (primaryCount === 1 && primaryCount < TORNADO_MAX_PRIMARY && Math.random() < TORNADO_EXTRA_SPAWN_CHANCE_1) createTornado();
-    else if (primaryCount === 2 && primaryCount < TORNADO_MAX_PRIMARY && Math.random() < TORNADO_EXTRA_SPAWN_CHANCE_2) createTornado();
-  }
-  for (let i = tornadoes.length - 1; i >= 0; i--) {
-    const tornado = tornadoes[i];
-    tornado.age += dt;
-    updateTornadoLifecycle(tornado, dt);
-    updateTornadoVisuals(tornado, dt);
-    updateTornadoDebrisSystem(tornado, dt);
-    if (tornado.parent) {
-      if (!tornadoes.includes(tornado.parent) || tornado.parent.state === 'removed') { tornado.state = 'removed'; continue; }
-      tornado.orbitAngle += tornado.orbitSpeed * dt;
-      tornado.group.position.x = tornado.parent.group.position.x + Math.cos(tornado.orbitAngle) * tornado.orbitRadius;
-      tornado.group.position.z = tornado.parent.group.position.z + Math.sin(tornado.orbitAngle) * tornado.orbitRadius;
-    } else {
-      tornado.directionTimer += dt;
-      tornado.speedTimer += dt;
-      tornado.group.position.x += tornado.direction.x * tornado.speed * dt;
-      tornado.group.position.z += tornado.direction.y * tornado.speed * dt;
-      if (tornado.directionTimer >= TORNADO_DIRECTION_INTERVAL) {
-        tornado.directionTimer = 0;
-        if (Math.random() < TORNADO_DIRECTION_CHANCE) tornado.direction.rotateAround(new THREE.Vector2(), (Math.random() * 2 - 1) * MAX_DIRECTION_CHANGE);
-      }
-    }
-    if (!tornado.parent && (Math.abs(tornado.group.position.x) > TORNADO_BOUNDARY || Math.abs(tornado.group.position.z) > TORNADO_BOUNDARY)) {
-      disposeObject3D(tornado.group);
-      scene.remove(tornado.group);
-      tornadoes.splice(i, 1);
-      continue;
-    }
-    if (!tornado.minimapTrail) { tornado.minimapTrail = []; tornado.trailSampleTimer = 0; }
-    tornado.trailSampleTimer += dt;
-    if (tornado.trailSampleTimer >= TORNADO_TRAIL_SAMPLE_INTERVAL) {
-      tornado.trailSampleTimer = 0;
-      tornado.minimapTrail.push({ x: tornado.group.position.x, z: tornado.group.position.z, age: 0 });
-      if (tornado.minimapTrail.length > TORNADO_TRAIL_MAX_POINTS) tornado.minimapTrail.shift();
-    }
-    for (let ti = tornado.minimapTrail.length - 1; ti >= 0; ti--) {
-      const trailPoint = tornado.minimapTrail[ti];
-      trailPoint.age += dt;
-      if (trailPoint.age >= TORNADO_TRAIL_MAX_AGE) tornado.minimapTrail.splice(ti, 1);
-    }
-    if (tornado.speedTimer >= TORNADO_SPEED_INTERVAL) {
-      tornado.speedTimer = 0;
-      tornado.speed = THREE.MathUtils.clamp(tornado.speed + THREE.MathUtils.randFloat(-3, 3), 3, 5);
-    }
-    const leanX = Math.sin(tornado.age * 0.55) * 1.4 + Math.sin(tornado.age * 1.7 + tornado.spinDirection) * 0.5;
-    const leanZ = Math.cos(tornado.age * 0.48) * 1.4 + Math.cos(tornado.age * 1.5 + tornado.spinDirection) * 0.5;
-    if (tornado.subVortices?.length) {
-      const isMajorTornado = tornado.class.size >= 1.25;
-      const lifecycleFactor = THREE.MathUtils.lerp(0.4, 1, tornado.lifecycleStrength);
-      const bottomFrac = Math.max(0.9 * (1 - tornado.touchdownProgress), tornado.liftProgress);
-      for (let v = 0; v < tornado.subVortices.length; v++) {
-        const vortex = tornado.subVortices[v];
-        vortex.angle += dt * vortex.orbitSpeed * tornado.spinDirection;
-        const orbitPulse = 1 + Math.sin(tornado.age * 0.8 + vortex.phase) * 0.16;
-        const orbitRadius = vortex.radius * orbitPulse;
-        const centerX = Math.cos(vortex.angle) * orbitRadius + leanX;
-        const centerZ = Math.sin(vortex.angle) * orbitRadius + leanZ;
-        const strength = vortex.strength * (0.82 + 0.18 * Math.sin(tornado.age * 1.1 + vortex.phase));
-        vortex.funnel.position.x = centerX;
-        vortex.funnel.position.z = centerZ;
-        vortex.funnel.rotation.y += dt * vortex.spinSpeed * vortex.spinDirectionSelf;
-        const funnelScale = THREE.MathUtils.clamp(strength * lifecycleFactor, 0.15, 1.3);
-        vortex.funnel.scale.set(funnelScale, 1, funnelScale);
-        const u = vortex.funnel.material.uniforms;
-        u.uTime.value = tornado.age;
-        u.uBottomFrac.value = bottomFrac;
-        u.uSpinDir.value = tornado.spinDirection * vortex.spinDirectionSelf;
-        u.uDensity.value = 0.4 + tornado.lifecycleStrength * 0.6;
-        u.uOpacity.value = (isMajorTornado ? 0.65 : 0.45) * strength * lifecycleFactor;
-        vortex.dust.position.set(centerX, 0.08, centerZ);
-        vortex.dust.material.opacity = (isMajorTornado ? 0.3 : 0.18) * strength * lifecycleFactor;
-        vortex.dust.scale.setScalar((0.95 + strength * 0.65) * lifecycleFactor);
-        vortex.dust.rotation.z += dt * vortex.spinSpeed * 0.35 * tornado.spinDirection;
-      }
-    }
-    if (tornado.state === 'removed') {
-      disposeObject3D(tornado.group);
-      scene.remove(tornado.group);
-      tornadoes.splice(i, 1);
+  if (!devEventSystem.isSuppressingNormalSpawns()) {
+    tornadoPopulationTimer += dt;
+    if (tornadoPopulationTimer >= TORNADO_CHECK_INTERVAL) {
+      tornadoPopulationTimer = 0;
+      const primaryCount = tornadoes.filter(t => !t.parent).length;
+      if (primaryCount === 0) createTornado();
+      else if (primaryCount === 1 && primaryCount < TORNADO_MAX_PRIMARY && Math.random() < TORNADO_EXTRA_SPAWN_CHANCE_1) createTornado();
+      else if (primaryCount === 2 && primaryCount < TORNADO_MAX_PRIMARY && Math.random() < TORNADO_EXTRA_SPAWN_CHANCE_2) createTornado();
     }
   }
+    for (let i = tornadoes.length - 1; i >= 0; i--) {
+      const tornado = tornadoes[i];
+      tornado.age += dt;
+      updateTornadoLifecycle(tornado, dt);
+      updateTornadoVisuals(tornado, dt);
+      updateTornadoDebrisSystem(tornado, dt);
+      if (tornado.parent) {
+        if (!tornadoes.includes(tornado.parent) || tornado.parent.state === 'removed') { tornado.state = 'removed'; continue; }
+        tornado.orbitAngle += tornado.orbitSpeed * dt;
+        tornado.group.position.x = tornado.parent.group.position.x + Math.cos(tornado.orbitAngle) * tornado.orbitRadius;
+        tornado.group.position.z = tornado.parent.group.position.z + Math.sin(tornado.orbitAngle) * tornado.orbitRadius;
+      } else {
+        tornado.directionTimer += dt;
+        tornado.speedTimer += dt;
+        tornado.group.position.x += tornado.direction.x * tornado.speed * dt;
+        tornado.group.position.z += tornado.direction.y * tornado.speed * dt;
+        if (tornado.directionTimer >= TORNADO_DIRECTION_INTERVAL) {
+          tornado.directionTimer = 0;
+          if (Math.random() < TORNADO_DIRECTION_CHANCE) tornado.direction.rotateAround(new THREE.Vector2(), (Math.random() * 2 - 1) * MAX_DIRECTION_CHANGE);
+        }
+      }
+      if (!tornado.parent && (Math.abs(tornado.group.position.x) > TORNADO_BOUNDARY || Math.abs(tornado.group.position.z) > TORNADO_BOUNDARY)) {
+        disposeObject3D(tornado.group);
+        scene.remove(tornado.group);
+        tornadoes.splice(i, 1);
+        continue;
+      }
+      if (!tornado.minimapTrail) { tornado.minimapTrail = []; tornado.trailSampleTimer = 0; }
+      tornado.trailSampleTimer += dt;
+      if (tornado.trailSampleTimer >= TORNADO_TRAIL_SAMPLE_INTERVAL) {
+        tornado.trailSampleTimer = 0;
+        tornado.minimapTrail.push({ x: tornado.group.position.x, z: tornado.group.position.z, age: 0 });
+        if (tornado.minimapTrail.length > TORNADO_TRAIL_MAX_POINTS) tornado.minimapTrail.shift();
+      }
+      for (let ti = tornado.minimapTrail.length - 1; ti >= 0; ti--) {
+        const trailPoint = tornado.minimapTrail[ti];
+        trailPoint.age += dt;
+        if (trailPoint.age >= TORNADO_TRAIL_MAX_AGE) tornado.minimapTrail.splice(ti, 1);
+      }
+      if (tornado.speedTimer >= TORNADO_SPEED_INTERVAL) {
+        tornado.speedTimer = 0;
+        tornado.speed = THREE.MathUtils.clamp(tornado.speed + THREE.MathUtils.randFloat(-3, 3), 3, 5);
+      }
+      const leanX = Math.sin(tornado.age * 0.55) * 1.4 + Math.sin(tornado.age * 1.7 + tornado.spinDirection) * 0.5;
+      const leanZ = Math.cos(tornado.age * 0.48) * 1.4 + Math.cos(tornado.age * 1.5 + tornado.spinDirection) * 0.5;
+      if (tornado.subVortices?.length) {
+        const isMajorTornado = tornado.class.size >= 1.25;
+        const lifecycleFactor = THREE.MathUtils.lerp(0.4, 1, tornado.lifecycleStrength);
+        const bottomFrac = Math.max(0.9 * (1 - tornado.touchdownProgress), tornado.liftProgress);
+        for (let v = 0; v < tornado.subVortices.length; v++) {
+          const vortex = tornado.subVortices[v];
+          vortex.angle += dt * vortex.orbitSpeed * tornado.spinDirection;
+          const orbitPulse = 1 + Math.sin(tornado.age * 0.8 + vortex.phase) * 0.16;
+          const orbitRadius = vortex.radius * orbitPulse;
+          const centerX = Math.cos(vortex.angle) * orbitRadius + leanX;
+          const centerZ = Math.sin(vortex.angle) * orbitRadius + leanZ;
+          const strength = vortex.strength * (0.82 + 0.18 * Math.sin(tornado.age * 1.1 + vortex.phase));
+          vortex.funnel.position.x = centerX;
+          vortex.funnel.position.z = centerZ;
+          vortex.funnel.rotation.y += dt * vortex.spinSpeed * vortex.spinDirectionSelf;
+          const funnelScale = THREE.MathUtils.clamp(strength * lifecycleFactor, 0.15, 1.3);
+          vortex.funnel.scale.set(funnelScale, 1, funnelScale);
+          const u = vortex.funnel.material.uniforms;
+          u.uTime.value = tornado.age;
+          u.uBottomFrac.value = bottomFrac;
+          u.uSpinDir.value = tornado.spinDirection * vortex.spinDirectionSelf;
+          u.uDensity.value = 0.4 + tornado.lifecycleStrength * 0.6;
+          u.uOpacity.value = (isMajorTornado ? 0.65 : 0.45) * strength * lifecycleFactor;
+          vortex.dust.position.set(centerX, 0.08, centerZ);
+          vortex.dust.material.opacity = (isMajorTornado ? 0.3 : 0.18) * strength * lifecycleFactor;
+          vortex.dust.scale.setScalar((0.95 + strength * 0.65) * lifecycleFactor);
+          vortex.dust.rotation.z += dt * vortex.spinSpeed * 0.35 * tornado.spinDirection;
+        }
+      }
+      if (tornado.state === 'removed') {
+        disposeObject3D(tornado.group);
+        scene.remove(tornado.group);
+        tornadoes.splice(i, 1);
+      }
+    }
 }
 function updateTornadoLifecycle(tornado, dt) {
   if (tornado.parent) {
@@ -3992,14 +4126,22 @@ function updateMinimap() {
   minimapCtx.restore();
   fuelSystem.drawMinimapMarkers(minimapCtx, worldToLocal);
   repairSystem.drawMinimapMarkers(minimapCtx, worldToLocal);
+  devEventSystem.renderMinimapError(minimapCtx, width, height);
   minimapCtx.restore();
 }
 minimapCanvas.addEventListener('click', () => stormRadar.toggle());
 const cameraBasePosition = new THREE.Vector3();
 const cameraShakeOffset = new THREE.Vector3();
+let cameraDistance = 13;
+const MIN_CAMERA_DISTANCE = 6;
+const MAX_CAMERA_DISTANCE = 35;
+const ZOOM_SPEED = 0.05;
+window.addEventListener('wheel', (event) => {
+  cameraDistance += event.deltaY * ZOOM_SPEED;
+  cameraDistance = THREE.MathUtils.clamp(cameraDistance,MIN_CAMERA_DISTANCE,MAX_CAMERA_DISTANCE);
+});
 function updateCamera(dt) {
   const cameraAngle = vehicle.heading + cameraYaw;
-  const cameraDistance = 13;
   const horizontalDistance = Math.cos(cameraPitch) * cameraDistance;
   const camOffset = new THREE.Vector3(-Math.sin(cameraAngle) * horizontalDistance, 4 + Math.sin(cameraPitch) * cameraDistance, -Math.cos(cameraAngle) * horizontalDistance);
   const desired = vehicle.position.clone().add(camOffset);
@@ -4009,7 +4151,7 @@ function updateCamera(dt) {
     const offset = vehicle.position.clone().sub(tornado.group.position);
     offset.y = 0;
     const distance = offset.length();
-    const isViolentTornado = tornado.class.name === 'EF4' || tornado.class.name === 'EF5';
+    const isViolentTornado = ['EF4','EF5','EF6'].includes(tornado.class.name);
     const tierDangerRadius = tornado.dangerRadius * DANGER_RADIUS_BY_TIER[currentTierIndex];
     const shakeRadius = isViolentTornado ? (tornado.probeRadius + tierDangerRadius) / 2 : tierDangerRadius;
     if (distance < shakeRadius) {
@@ -4073,6 +4215,15 @@ function getRadarDishGroup(){
   return cachedRadarDishGroup;
 }
 
+const devEventSystem = createDevEventSystem({
+       scene, vehicle, vehicleGroup, tornadoes,
+       createTornado, disposeObject3D,
+       cloudLayer, setRain,
+       getGroundSize: () => groundSize,
+       devTierIndex: DEV_TIER_INDEX,
+       getCurrentTierIndex: () => currentTierIndex,
+     });
+
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -4102,6 +4253,9 @@ function animate() {
   updateSunsetSky(dt)
   updateTIVDeployment(dt);
   updateChaserDeployment(dt);
+  devEventSystem.update(dt);
+  stormRadar.setOverloaded(devEventSystem.getState() === 'active');
+  updateDevInterceptorRainbow(dt);
   repairSystem.update(dt);
   updateVehicle(dt);
   fuelSystem.update(dt);

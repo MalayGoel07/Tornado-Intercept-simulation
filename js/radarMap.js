@@ -148,6 +148,7 @@ export function createRadarMap(cfg) {
   let open = false;
   let fieldAcc = 999; // force first step
   let baseDirty = true, baseTimer = 0, panelTimer = 0;
+  let overloaded = false; // radar jammed / knocked out (e.g. dev EF6 event) — full map shows "OVERLOADED"
 
   const stations = [];
   const cells = [];
@@ -694,6 +695,38 @@ export function createRadarMap(cfg) {
     c.restore();
   }
 
+  /**
+   * Radar-jammed overlay for the full map — the big-canvas counterpart to
+   * DevEvent.js's renderMinimapError(). Drawn last, on top of everything
+   * else (weather, contacts, frame), so it fully takes over the display
+   * while active.
+   */
+  function renderOverloadEffect(c, S) {
+    c.save();
+    c.fillStyle = 'rgba(20,0,0,0.55)';
+    c.fillRect(0, 0, S, S);
+    for (let y = 0; y < S; y += 3) {
+      c.fillStyle = Math.random() < 0.5 ? 'rgba(255,60,60,0.14)' : 'rgba(255,255,255,0.05)';
+      c.fillRect(0, y, S, 1);
+    }
+    // occasional horizontal tear glitches for extra "signal jammed" texture
+    for (let i = 0; i < 5; i++) {
+      if (Math.random() < 0.5) continue;
+      const y = Math.random() * S;
+      const h = 2 + Math.random() * 6;
+      const shift = (Math.random() - 0.5) * S * 0.06;
+      c.drawImage(c.canvas, 0, y, S, h, shift, y, S, h);
+    }
+    c.fillStyle = '#ff3b3b';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = `900 ${Math.round(S * 0.075)}px ui-monospace,Menlo,Consolas,monospace`;
+    c.fillText('SIGNAL LOST', S / 2, S / 2 - S * 0.035);
+    c.font = `700 ${Math.round(S * 0.042)}px ui-monospace,Menlo,Consolas,monospace`;
+    c.fillStyle = '#ffb3b3';
+    c.fillText('RADAR OVERLOADED', S / 2, S / 2 + S * 0.045);
+    c.restore();
+  }
+
   function drawFull(dt) {
     const S = canvas.width, k = S / W, c = ctx;
     const X = (x) => S / 2 - x * k, Y = (z) => S / 2 - z * k;
@@ -836,6 +869,9 @@ export function createRadarMap(cfg) {
     c.strokeStyle = '#cfe6f1'; c.lineWidth = 2; c.beginPath(); c.moveTo(m + 6, S - m - 14); c.lineTo(m + 6 + bar, S - m - 14); c.stroke();
     halo(c, '100 m', m + 6 + bar / 2, S - m - 26, fs * 0.8, '#cfe6f1');
     halo(c, `${mode.toUpperCase()}  |  ${cfg.getStationName ? cfg.getStationName() : 'VEHICLE'}`, m + 8, m + fs + 12, fs * 0.85, '#7fe3ff', 'left');
+
+    // jammed / overloaded takeover — drawn last, on top of everything above
+    if (overloaded) renderOverloadEffect(c, S);
   }
   function spinSign(t) { return t.spinDirection < 0 ? -1 : 1; }
 
@@ -874,6 +910,8 @@ export function createRadarMap(cfg) {
     if (detectedCells.length) { cls = 'watch'; txt = 'STORM ACTIVITY'; }
     if (contacts.length) { cls = 'warn'; txt = 'TORNADO DETECTED'; }
     if (nearest && nearest.identified && nearest.dist < nearest.dangerR + 120) { cls = 'danger'; txt = 'DANGER \u2014 TORNADO CLOSE'; }
+    // jammed radar takes over the status readout entirely, regardless of storm state
+    if (overloaded) { cls = 'danger'; txt = 'RADAR OVERLOADED'; }
     setText(ui.status, txt);
     if (ui.status.dataset.cls !== cls) { ui.status.dataset.cls = cls; ui.status.className = 'rdr-status ' + cls; }
   }
@@ -1005,6 +1043,9 @@ export function createRadarMap(cfg) {
     setPOIs(type, list) { if (pois[type]) pois[type] = list || []; },
     addPOI(type, poi) { if (pois[type]) pois[type].push(poi); },
     clearPOIs(type) { if (type) { if (pois[type]) pois[type].length = 0; } else { pois.gas.length = 0; pois.repair.length = 0; } },
+    // Jam/unjam the full radar (drives both the canvas glitch overlay and the status panel).
+    setOverloaded(v) { overloaded = !!v; },
+    isOverloaded: () => overloaded,
     config: CFG
   };
 }
