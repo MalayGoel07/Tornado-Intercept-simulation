@@ -11,7 +11,8 @@ import { createRadarMap } from './radarMap.js';
 import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
 import { createFuelSystem } from './Fuel.js';
-import {createDevEventSystem, DEV_VEHICLE_TIER, buildDevInterceptor,hasDevVehicleAccess, getLocalUid, grantDevVehicleToUid,revokeDevVehicleFromUid, updateDevInterceptorRainbow,} from './DevEvent.js';
+import {createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,hasDevVehicleAccess,getLocalUid,grantDevVehicleToUid,revokeDevVehicleFromUid,updateDevInterceptorRainbow,setDevVehicleAccess} from './DevEvent.js';
+import {loadPlayer, queueSave } from './api.js';
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
 const scene = new THREE.Scene();
@@ -1542,13 +1543,28 @@ const DEV_TIER_INDEX = VEHICLE_TIERS.length;
 VEHICLE_TIERS.push(DEV_VEHICLE_TIER);
 
 let unlockedTiers = [0];
-try {
-  const savedTiers = JSON.parse(localStorage.getItem('unlockedTiers') || '[0]');
-  if (Array.isArray(savedTiers) && savedTiers.length) unlockedTiers = savedTiers;
-} catch (err) { unlockedTiers = [0]; }
-function persistUnlockedTiers() { try { localStorage.setItem('unlockedTiers', JSON.stringify(unlockedTiers)); } catch (err) {} }
 let currentTierIndex = 0;
-let coins = 20000;
+const userId = new URLSearchParams(window.location.search).get('uid');
+if (!userId) {
+  window.location.replace('../index.html');
+  throw new Error('Missing player uid');
+}
+loadPlayer(userId).then((save) => {
+  coins = save.money;
+  unlockedTiers =Array.isArray(save.unlockedTiers) && save.unlockedTiers.length? save.unlockedTiers: [0];
+  redeemedCodes =Array.isArray(save.redeemedCodes) ? save.redeemedCodes: [];
+  Object.assign(probeInventory,save.probeInventory || {});
+  vehicle.health = save.vehicleHealth;
+  setDevVehicleAccess(!!save.devVehicleAccess);
+  if (unlockedTiers.includes(save.currentTierIndex)) {applyVehicleTier(save.currentTierIndex);}
+  updateCoinsUI();
+
+}).catch((err) => {
+  console.warn('Could not load save:', err);
+  window.location.replace('../index.html');
+});
+
+let coins = 2000;
 const CHASER_DEPLOY_TIME = 5;
 let chaserDeploymentState = 'retracted';
 let chaserDeploymentProgress = 0;
@@ -2916,6 +2932,9 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   return tornado;
 }
 createTornado();
+function spawnDevTornado(tornadoClass){
+  return createTornado(vehicle.position, tornadoClass);
+}
 const TREE_CAP = 25;
 const VEGETATION_RESPAWN_INTERVAL = 90;
 const vegetationGroup = new THREE.Group();
@@ -3267,7 +3286,10 @@ function tryRetrieveNearestProbe(){
   const p=probeResearch.nearestRetrievable();
   if(p)retrieveProbe(p);
 }
-function updateCoinsUI() { document.getElementById('coinCount').textContent = coins; }
+function updateCoinsUI() { 
+  document.getElementById('coinCount').textContent = coins; 
+  queueSave(userId, snapshotForSave);
+}
 function totalProbeCount() { return Object.values(probeInventory).reduce((total, count) => total + count, 0); }
 function renderProbeShop(){
   const capacity=VEHICLE_TIERS[currentTierIndex].probeCapacity;
@@ -3312,10 +3334,12 @@ function toggleProbeShop() {
   shop.classList.toggle('hidden');
   if (!shop.classList.contains('hidden')) renderProbeShop();
 }
+
 document.getElementById('garageButton').addEventListener('click', toggleGarage);
 document.getElementById('probeShopButton').addEventListener('click', toggleProbeShop);
 document.getElementById('garageClose').addEventListener('click', toggleGarage);
 document.getElementById('probeShopClose').addEventListener('click', toggleProbeShop);
+
 const menuToggle = document.getElementById('menuToggle');
 const hudMenu = document.getElementById('hudMenu');
 menuToggle.addEventListener('click', () => {
@@ -3324,6 +3348,7 @@ menuToggle.addEventListener('click', () => {
   menuToggle.setAttribute('aria-label',hidden ? 'Show menu' : 'Hide menu');
   menuToggle.textContent = hidden ? '☰' : '×';
 });
+
 const fullscreenButton = document.getElementById('fullscreenButton');
 const timeSkipButton = document.getElementById('timeSkipButton');
 if (timeSkipButton) timeSkipButton.addEventListener('click', () => { dayTimeHours = (dayTimeHours + 3) % 24; });
@@ -3333,6 +3358,7 @@ fullscreenButton.addEventListener('click', async () => {
     else await document.documentElement.requestFullscreen();
   } catch (error) { console.warn('Fullscreen is unavailable:', error); }
 });
+
 document.addEventListener('fullscreenchange', () => {fullscreenButton.setAttribute('aria-label', document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen');});
 const keys = {};
 const virtualInput = { forward: 0, turn: 0 };
@@ -3426,12 +3452,13 @@ function redeemCode(rawCode) {
   if (redeemedCodes.includes(code)) { setFeedback('That code has already been redeemed.', '#ffb52e'); return; }
   const reward = REDEEM_CODES[code];
   if (!reward) { setFeedback('Invalid code.', '#ff5c5c'); return; }
-  if (reward.unlockAll) { unlockedTiers = VEHICLE_TIERS.map((_, i) => i); persistUnlockedTiers(); }
-  if (typeof reward.unlockTier === 'number' && !unlockedTiers.includes(reward.unlockTier)) { unlockedTiers.push(reward.unlockTier); persistUnlockedTiers(); }
+  if (reward.unlockAll) { unlockedTiers = VEHICLE_TIERS.map((_, i) => i); queueSave(userId, snapshotForSave); }
+  if (typeof reward.unlockTier === 'number' && !unlockedTiers.includes(reward.unlockTier)) { unlockedTiers.push(reward.unlockTier); queueSave(userId, snapshotForSave); }
   redeemedCodes.push(code);
   persistRedeemedCodes();
   setFeedback(reward.message || 'Code redeemed!', '#4dff88');
   renderGarage();
+  queueSave(userId, snapshotForSave);
 }
 
 function createCodeRedeemUI() {
@@ -3476,11 +3503,16 @@ function renderGarage() {
       <p>${unlocked ? (equipped ? 'Equipped' : 'Tap to equip') : 'Cost: ' + tier.cost + ' coins'}</p>
     `;
     card.addEventListener('click', () => {
-      if (unlocked) { applyVehicleTier(i); renderGarage(); }
-      else if (coins >= tier.cost) {
+      if (unlocked) {
+        applyVehicleTier(i);
+        queueSave(userId, snapshotForSave);
+        renderGarage();
+      } else if (coins >= tier.cost) {
         coins -= tier.cost;
         unlockedTiers.push(i);
-        persistUnlockedTiers();
+      
+        queueSave(userId, snapshotForSave);
+      
         applyVehicleTier(i);
         updateCoinsUI();
         renderGarage();
@@ -4214,15 +4246,63 @@ function getRadarDishGroup(){
     cachedRadarDishGroup=vehicleGroup.getObjectByName("radarDishGroup")||null;
   return cachedRadarDishGroup;
 }
+function snapshotForSave() {
+  return {
+    level: 1,
+    money: coins,
+    unlockedTiers,
+    currentTierIndex,
+    vehicleHealth: vehicle.health,
+    redeemedCodes,
+    probeInventory,
+  };
+}
 
-const devEventSystem = createDevEventSystem({
-       scene, vehicle, vehicleGroup, tornadoes,
-       createTornado, disposeObject3D,
-       cloudLayer, setRain,
-       getGroundSize: () => groundSize,
-       devTierIndex: DEV_TIER_INDEX,
-       getCurrentTierIndex: () => currentTierIndex,
-     });
+const devEventSystem=createDevEventSystem({
+  scene,
+  vehicle,
+  vehicleGroup,
+  tornadoes,
+  createTornado,
+   spawnDevTornado,
+  disposeObject3D,
+  cloudLayer,
+  setRain,
+  getGroundSize: () => groundSize,
+  DEV_TIER_INDEX,
+  currentTierIndex,
+  audioBasePath:'../audio/'
+});
+const devSidebarTab=document.getElementById('devSidebarTab');
+const devSidebar=document.getElementById('devSidebar');
+const devEf6Button=document.getElementById('devEf6Button');
+
+if(!hasDevVehicleAccess()){
+  devSidebarTab.style.display='none';
+  devSidebar.style.display='none';
+}
+
+devSidebarTab?.addEventListener('click',()=>{
+  devSidebar.classList.toggle('open');
+  devSidebarTab.textContent=devSidebar.classList.contains('open')?'‹':'›';
+});
+
+devEf6Button?.addEventListener('click',()=>{
+  devEventSystem.triggerEF6();
+});
+const devTornadoButtons=document.getElementById('devTornadoButtons');
+
+if(hasDevVehicleAccess()){
+  TORNADO_CLASSES.forEach(tornadoClass=>{
+    const button=document.createElement('button');
+    button.className='devTornadoButton';
+    button.textContent=`SPAWN ${tornadoClass.name}`;
+    button.addEventListener('click',()=>{
+      devEventSystem.spawnManualTornado(tornadoClass);
+    });
+    devTornadoButtons.appendChild(button);
+  });
+}
 
 function animate() {
   requestAnimationFrame(animate);

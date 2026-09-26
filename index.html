@@ -33,6 +33,21 @@
                 Chase the storm. Deploy probes. Survive the vortex.
             </p>
 
+            <!-- CALLSIGN CLAIM (shown only if this device has none yet) -->
+            <div id="callsignGroup" class="callsignGroup hidden">
+                <label for="callsignInput" class="callsignLabel">CHOOSE YOUR CALLSIGN</label>
+                <input
+                    id="callsignInput"
+                    class="callsignInput"
+                    type="text"
+                    maxlength="16"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="e.g. StormChaser99"
+                >
+                <div id="callsignError" class="callsignError"></div>
+            </div>
+
 
             <!-- HOW TO PLAY BUTTON -->
             <button id="tutorialButton">

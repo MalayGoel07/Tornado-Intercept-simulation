@@ -1,0 +1,25 @@
+from typing import Any
+from pydantic import BaseModel, Field
+
+class ProbeInventory(BaseModel):
+    dot1: int = 0
+    dot5: int = 0
+    twistX: int = 0
+    radar: int = 0
+
+class PlayerData(BaseModel):
+    level: int = 1
+    money: int = 2000
+    unlockedTiers: list[int] = Field(default_factory=lambda: [0])
+    currentTierIndex: int = 0
+    vehicleHealth: float = 100
+    redeemedCodes: list[str] = Field(default_factory=list)
+    probeInventory: ProbeInventory = Field(default_factory=ProbeInventory)
+    extra: dict[str, Any] = Field(default_factory=dict)  # room to grow later
+    devVehicleAccess: bool = False
+
+class PlayerDocument(PlayerData):
+    userId: str
+
+class DevAccessUpdate(BaseModel):
+    enabled: bool

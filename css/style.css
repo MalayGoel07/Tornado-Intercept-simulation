@@ -824,3 +824,115 @@ button { font-family: inherit; }
   .vehicleCard p, .probeCard p { font-size: 9px; }
   #garageClose, #probeShopClose { height: 30px; min-height: 30px; }
 }
+#devSidebarTab{
+  position:fixed;
+  left:0;
+  top:11.5%;
+  transform:translateY(-50%);
+  width:32px;
+  height:58px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  background:rgba(8,14,22,.92);
+  border:1px solid rgba(120,170,220,.35);
+  border-left:none;
+  border-radius:0 8px 8px 0;
+  color:#9fc7ef;
+  font-size:28px;
+  cursor:pointer;
+  z-index:10000;
+  transition:left .25s ease,background .2s ease;
+}
+
+#devSidebarTab:hover{
+  background:rgba(20,35,52,.98);
+}
+
+#devSidebar{
+  position:fixed;
+  left:-520px;
+  top:36%;
+  transform:translateY(-50%);
+  width:520px;
+  padding:18px;
+  box-sizing:border-box;
+  background:rgba(7,13,21,.96);
+  border:1px solid rgba(120,170,220,.3);
+  border-left:none;
+  border-radius:0 12px 12px 0;
+  z-index:9999;
+  transition:left .25s ease;
+  box-shadow:0 10px 35px rgba(0,0,0,.4);
+}
+
+#devSidebar.open{
+  left:0;
+}
+
+.devSidebarTitle{
+  color:#8fb7df;
+  font-size:11px;
+  letter-spacing:3px;
+  margin-bottom:14px;
+}
+
+#devColumns{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:18px;
+}
+
+.devColumn{
+  min-width:0;
+}
+
+.devColumnTitle{
+  color:#6f9bc5;
+  font-size:9px;
+  letter-spacing:2px;
+  margin-bottom:9px;
+  padding-bottom:7px;
+  border-bottom:1px solid rgba(120,170,220,.18);
+}
+
+#devEf6Button{
+  width:100%;
+  padding:11px 10px;
+  border:1px solid rgba(130,180,230,.35);
+  border-radius:6px;
+  background:rgba(25,40,58,.9);
+  color:#d7e8f8;
+  font-size:11px;
+  letter-spacing:1.5px;
+  cursor:pointer;
+}
+
+#devEf6Button:hover{
+  background:rgba(40,65,90,.95);
+}
+
+#devTornadoButtons{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  margin-top:10px;
+  max-height:300px;
+  overflow-y:auto;
+}
+
+.devTornadoButton{
+  width:100%;
+  padding:9px 10px;
+  border:1px solid rgba(130,180,230,.3);
+  border-radius:6px;
+  background:rgba(25,40,58,.9);
+  color:#d7e8f8;
+  font-size:10px;
+  letter-spacing:1px;
+  cursor:pointer;
+}
+
+.devTornadoButton:hover{
+  background:rgba(40,65,90,.95);
+}
