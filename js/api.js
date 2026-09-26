@@ -38,7 +38,13 @@ export async function setDevVehicleAccess(userId, enabled) {
   const res = await fetch(`${API_BASE_URL}/api/player/${encodeURIComponent(userId)}/dev-access`, { method: 'PATCH',headers: {'Content-Type': 'application/json'},body: JSON.stringify({ enabled })});
   return parseResponse(res);
 }
-
+export async function grantDevFriendToPlayer(userId) {
+  const res = await fetch(`${API_BASE_URL}/api/player/${encodeURIComponent(userId)}/dev-friend`, {
+    method:'PATCH',
+    headers:{'Content-Type':'application/json'}
+  });
+  return parseResponse(res);
+}
 let saveTimer = null;
 
 export function queueSave(userId, getSnapshotFn, delayMs = 3000) {

@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { buildTIV } from './vehicles/TIV2.js';
 import { setDevVehicleAccess as updateDevVehicleAccess } from './api.js';
 
-const DEV_UID_ALLOWLIST = ['MG-DEV-07'];
+export const DEV_UID_ALLOWLIST = ['MG-DEV-07'];
 let currentUid = new URLSearchParams(window.location.search).get('uid') || '';
 let currentDevVehicleAccess = false;
 
@@ -193,7 +193,7 @@ export function updateDevInterceptorRainbow(dt) {
     if (entry.hasEmissiveGlow) entry.material.emissive.copy(_devColorScratch);
   }
 }
-function addDevTag(group) {
+export function addDevTag(group) {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 160;
@@ -235,7 +235,6 @@ export function buildDevInterceptor(group) {
   addHeavyStaticArmor(bodyGroup);
   group.scale.set(1.5, 1.5, 1.5);
   collectAndCloneMaterials(group);
-  addDevTag(group);
   return group;
 }
 
@@ -256,7 +255,7 @@ const EVENT_LIFECYCLE = { formDuration: 6, touchdownDuration: 4, matureDuration:
 
 export function createDevEventSystem(deps) {
   const {scene,vehicle,vehicleGroup,tornadoes,createTornado,spawnDevTornado,disposeObject3D,cloudLayer,setRain,getGroundSize,devTierIndex,getCurrentTierIndex,audioBasePath='../audio/',triggerCode=DEFAULT_TRIGGER_CODE} = deps;  
-  const EF6_CLASS = buildEF6Class(devTierIndex ?? 4);
+  const EF6_CLASS=buildEF6Class(devTierIndex??4);
   let state = 'idle';
   let countdownRemaining = 0;
   let ef6 = null;

@@ -92,7 +92,7 @@ export function createFuelSystem({
   // ---- HUD: fuel bar + warning toast --------------------------------------
   const style = document.createElement('style');
   style.textContent = `
-    #fuelHUD { position: fixed; right: 20px; bottom: 220px; z-index: 9998; font-family: inherit; color: #fff; user-select: none; }
+    #fuelHUD { position: fixed; right: 20px; bottom: 220px; z-index: 0; font-family: inherit; color: #fff; user-select: none; }
     #fuelHUD .fuelLabel { font-size: 11px; font-weight: 800; letter-spacing: 1px; opacity: 0.85; margin-bottom: 3px; }
     #fuelHUD .fuelBarOuter { width: 180px; height: 16px; border-radius: 8px; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.25); overflow: hidden; position: relative; }
     #fuelHUD .fuelBarFill { height: 100%; width: 100%; background: linear-gradient(90deg,#3ddc5a,#2fa845); transition: width 0.2s ease, background 0.3s ease; }

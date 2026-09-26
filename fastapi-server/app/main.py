@@ -28,7 +28,7 @@ ALLOWED_ORIGINS = os.environ.get("ALLOWED_ORIGINS", "*").split(",")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_methods=["GET", "POST", "PUT", "DELETE"],  # POST added for /claim
+    allow_methods=["GET", "POST", "PUT","PATCH", "DELETE"],  # POST added for /claim
     allow_headers=["*"],
 )
 

@@ -1,3 +1,4 @@
+import os
 import re
 
 from fastapi import APIRouter, HTTPException
@@ -49,3 +50,45 @@ def set_dev_vehicle_access(user_id: str, data: DevAccessUpdate):
     if result.matched_count == 0:
         raise HTTPException(status_code=404,detail="Player not found")
     return players_collection.find_one({"userId": user_id},{"_id": 0})
+
+@router.patch("/{user_id}/dev-friend")
+def grant_dev_friend(user_id: str, dev_user_id: str):
+    allowed_dev_users={x.strip() for x in os.environ.get("DEV_USER_IDS","").split(",") if x.strip()}
+
+    if dev_user_id not in allowed_dev_users:
+        raise HTTPException(status_code=403,detail="DEV access denied")
+
+    doc=players_collection.find_one({"userId":user_id},{"_id":0})
+    if doc is None:
+        raise HTTPException(status_code=404,detail="Player not found")
+
+    extra=doc.get("extra") or {}
+    achievements=extra.get("achievements") or {}
+    achievement_data=achievements.get("achievements") or {}
+
+    if achievement_data.get("devs-friends",{}).get("unlocked"):
+        return {"granted":False,"alreadyUnlocked":True,"player":doc}
+
+    achievement_data["devs-friends"]={
+        "unlocked":True,
+        "unlockedAt":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+        "unlockedSession":"DEV-GRANT",
+        "secret":True,
+        "reward":{
+            "reputation":0,
+            "vehicle":"rainbow-neon-led-tornado-interceptor",
+            "nameplate":"DEV'S FRIENDS"
+        },
+        "event":{"type":"dev-grant"}
+    }
+
+    achievements["achievements"]=achievement_data
+    extra["achievements"]=achievements
+
+    players_collection.update_one(
+        {"userId":user_id},
+        {"$set":{"extra":extra,"devVehicleAccess":True}}
+    )
+
+    updated=players_collection.find_one({"userId":user_id},{"_id":0})
+    return {"granted":True,"alreadyUnlocked":False,"player":updated}

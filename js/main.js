@@ -11,8 +11,10 @@ import { createRadarMap } from './radarMap.js';
 import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
 import { createFuelSystem } from './Fuel.js';
-import {createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,hasDevVehicleAccess,getLocalUid,grantDevVehicleToUid,revokeDevVehicleFromUid,updateDevInterceptorRainbow,setDevVehicleAccess} from './DevEvent.js';
-import {loadPlayer, queueSave } from './api.js';
+import {createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,addDevTag,hasDevVehicleAccess,getLocalUid,grantDevVehicleToUid,revokeDevVehicleFromUid,updateDevInterceptorRainbow,setDevVehicleAccess,DEV_UID_ALLOWLIST} from './DevEvent.js';
+import {loadPlayer, queueSave,grantDevFriendToPlayer } from './api.js';
+import {createReputationSystem} from './reputation.js';
+import {createAchievementSystem} from './achievment.js';
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
 const scene = new THREE.Scene();
@@ -1306,6 +1308,7 @@ const rainGroup = new THREE.Group();
 const rainCount = 200;
 const rainPositions = new Float32Array(rainCount * 3);
 const rainSpeeds = new Float32Array(rainCount);
+let devVehicleAccess=false;
 for (let i = 0; i < rainCount; i++) {
   rainPositions[i * 3] = THREE.MathUtils.randFloatSpread(70);
   rainPositions[i * 3 + 1] = THREE.MathUtils.randFloat(2, 52);
@@ -1549,13 +1552,27 @@ if (!userId) {
   window.location.replace('../index.html');
   throw new Error('Missing player uid');
 }
+const reputationSystem=createReputationSystem({userId});
+const achievementSystem=createAchievementSystem({
+  userId,
+  reputation:reputationSystem,
+  onSecretVehicleUnlock:(vehicleId)=>{
+    if(vehicleId!=='rainbow-neon-led-tornado-interceptor')return;
+    if(!unlockedTiers.includes(DEV_TIER_INDEX))unlockedTiers.push(DEV_TIER_INDEX);
+    setDevVehicleAccess(true);
+    queueSave(userId,snapshotForSave);
+  }
+});
 loadPlayer(userId).then((save) => {
   coins = save.money;
   unlockedTiers =Array.isArray(save.unlockedTiers) && save.unlockedTiers.length? save.unlockedTiers: [0];
   redeemedCodes =Array.isArray(save.redeemedCodes) ? save.redeemedCodes: [];
   Object.assign(probeInventory,save.probeInventory || {});
   vehicle.health = save.vehicleHealth;
-  setDevVehicleAccess(!!save.devVehicleAccess);
+  devVehicleAccess=!!save.devVehicleAccess;
+  if(devVehicleAccess&&!unlockedTiers.includes(DEV_TIER_INDEX))unlockedTiers.push(DEV_TIER_INDEX);
+  reputationSystem.load(save.extra?.reputation);
+  achievementSystem.load(save.extra?.achievements);
   if (unlockedTiers.includes(save.currentTierIndex)) {applyVehicleTier(save.currentTierIndex);}
   updateCoinsUI();
 
@@ -2296,6 +2313,22 @@ function updateVehicleSmoke(dt) {
 function applyVehicleTier(index) {
   currentTierIndex = index;
   const tier = VEHICLE_TIERS[index];
+    if(index===DEV_TIER_INDEX){
+    vehicleStyleGroups.forEach((group,i)=>{group.visible=i===DEV_TIER_INDEX;});
+    document.getElementById('vehicleName').textContent=tier.name;
+    const topVehicleBadgeEl=document.getElementById('topVehicleBadge');
+    if(topVehicleBadgeEl)topVehicleBadgeEl.textContent=tier.name;
+    updateTIVDeploymentButton();
+    updateChaserDeploymentButton();
+    chaserDeploymentState='retracted';
+    chaserDeploymentProgress=0;
+    chaserPassiveTimer=0;
+    if(chaserStabilizers)chaserStabilizers.visible=false;
+    tivDeploymentState='retracted';
+    tivDeploymentProgress=0;
+    if(tivDeploymentArmor)tivDeploymentArmor.visible=false;
+    return;
+  }
   bodyMat.color.setHex(tier.color);
   vehicleStyleGroups.forEach((group, i) => {group.visible = i === index;});
   if (index === 0) {
@@ -2337,6 +2370,10 @@ function applyVehicleTier(index) {
     tivDeploymentState = 'retracted';
     tivDeploymentProgress = 0;
     if (tivDeploymentArmor) tivDeploymentArmor.visible = false;
+  }
+  if(hasDevVehicleAccess()){
+    const existingDevTag=vehicleGroup.getObjectByName('devTag');
+    if(!existingDevTag)addDevTag(vehicleGroup);
   }
 }
 scene.add(vehicleGroup);
@@ -2785,7 +2822,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     reportVoice.volume=0.4;
     setTimeout(()=>{reportVoice.play().catch(()=>{});},9000);
   }
-  setRain(Math.random()<0.3);
+  setRain(Math.random()<0.1);
   const group=new THREE.Group();
   const orbitAngle=Math.random()*Math.PI*2;
   const orbitRadius=parent?parent.dangerRadius*THREE.MathUtils.randFloat(0.55,0.85):0;
@@ -2917,7 +2954,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     age:0, state: 'forming', stateTimer: 0,
     formDuration, touchdownDuration, matureDuration, weakenDuration, liftDuration, dissipateDuration,
     touchdownProgress: 0, liftProgress: 0, lifecycleStrength: 0,
-    directionTimer:0, speedTimer:0, damageTimer:0, coreHoldTime:0,
+    directionTimer:0, speedTimer:0, damageTimer:0, coreHoldTime:0,intercepted:false,
     speed:THREE.MathUtils.randFloat(1,2),
     dangerRadius:TORNADO_DANGER_RADIUS*tornadoClass.size,
     probeRadius:TORNADO_PROBE_RADIUS*tornadoClass.size,
@@ -3087,7 +3124,12 @@ const probeResearch = createProbeResearch({
   probeMarkers,
   addCoins: (amount) => { coins += amount; updateCoinsUI(); },
   getVehiclePosition: () => vehicle.position,
-  retrieveProbe: (p) => retrieveProbe(p)
+  retrieveProbe: (p) => retrieveProbe(p),
+  onProbeCore: (t,p) => {
+    achievementSystem.record('probe-core',{className:t.class?.name});
+    reputationSystem.record('tornado-core',{className:t.class?.name});
+    queueSave(userId,snapshotForSave);
+  }
 });
 const pmat=(color,metalness,roughness,extra={})=>new THREE.MeshStandardMaterial({color,metalness,roughness,...extra});
 const pmesh=(parent,geo,mat,x=0,y=0,z=0,rx=0,ry=0,rz=0)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.rotation.set(rx,ry,rz);parent.add(m);return m;};
@@ -3272,6 +3314,8 @@ function tryDropProbe(){
   };
   probeMarkers.push(probeEntry);
   probeResearch.attach(probeEntry);
+  reputationSystem.record('probe-deploy',{probeType:activeProbeType});
+  queueSave(userId,snapshotForSave);
 }
 function retrieveProbe(p){
   const idx=probeMarkers.indexOf(p);
@@ -3375,6 +3419,7 @@ const joystick = document.getElementById('joystick');
 const joystickKnob = document.getElementById('joystickKnob');
 let joystickPointerId = null;
 const joystickRadius = 45;
+
 function updateJoystick(clientX, clientY) {
   const bounds = joystick.getBoundingClientRect();
   const offsetX = clientX - (bounds.left + bounds.width / 2);
@@ -3682,6 +3727,11 @@ function updateVehicle(dt) {
     const tierNearbyRadius = tornado.dangerRadius * nearbyRadiusByTier[currentTierIndex];
     const inDangerZone = distance <= tierDangerRadius;
     const inNearbyZone = distance > tierDangerRadius && distance <= tierNearbyRadius;
+    if(inDangerZone&&!tornado.intercepted){
+      tornado.intercepted=true;
+      reputationSystem.record('interception',{className:tornado.class.name});
+      achievementSystem.record('interception',{className:tornado.class.name});
+    }
     if(inDangerZone || inNearbyZone){
       tornado.damageTimer += dt;
       while(tornado.damageTimer >= TORNADO_DAMAGE_INTERVAL){
@@ -3921,6 +3971,18 @@ function updateTornado(dt) {
         }
       }
       if (tornado.state === 'removed') {
+        if(tornado.intercepted&&!tornado.parent&&tornado.class?.name==='EF4'&&vehicle.health>0){
+          reputationSystem.record('dangerous-survival',{className:'EF4'});
+          achievementSystem.record('encounter-complete',{className:'EF4',destroyed:false,healthPercent:(vehicle.health/vehicle.maxHealth)*100});
+          queueSave(userId,snapshotForSave);
+        }
+        if(tornado.intercepted&&!tornado.parent&&vehicle.health>0){
+          const healthPercent=(vehicle.health/vehicle.maxHealth)*100;
+          if(healthPercent<10){
+            achievementSystem.record('encounter-complete',{className:tornado.class?.name,destroyed:false,healthPercent});
+            queueSave(userId,snapshotForSave);
+          }
+        }
         disposeObject3D(tornado.group);
         scene.remove(tornado.group);
         tornadoes.splice(i, 1);
@@ -4246,15 +4308,19 @@ function getRadarDishGroup(){
     cachedRadarDishGroup=vehicleGroup.getObjectByName("radarDishGroup")||null;
   return cachedRadarDishGroup;
 }
-function snapshotForSave() {
-  return {
-    level: 1,
-    money: coins,
+function snapshotForSave(){
+  return{
+    level:1,
+    money:coins,
     unlockedTiers,
     currentTierIndex,
-    vehicleHealth: vehicle.health,
+    vehicleHealth:vehicle.health,
     redeemedCodes,
     probeInventory,
+    extra:{
+      reputation:reputationSystem.snapshot(),
+      achievements:achievementSystem.snapshot()
+    }
   };
 }
 
@@ -4303,6 +4369,95 @@ if(hasDevVehicleAccess()){
     devTornadoButtons.appendChild(button);
   });
 }
+achievementSystem.mountUI();
+reputationSystem.render();
+
+function mountDevGiftPanel(){
+  if(document.getElementById('devGiftPanel'))return;
+  const sidebar=document.getElementById('devSidebar');
+  if(!sidebar)return;
+
+  const panel=document.createElement('div');
+  panel.id='devGiftPanel';
+  panel.innerHTML=`
+    <div class="devColumnTitle" style="margin-top:16px;">DEV'S FRIENDS</div>
+    <input id="devGiftUserId" type="text" placeholder="Enter Player User ID" autocomplete="off">
+    <button id="devGiftButton">🎁 GIVE DIV!</button>
+    <div id="devGiftStatus"></div>
+  `;
+
+  const input=panel.querySelector('#devGiftUserId');
+  const button=panel.querySelector('#devGiftButton');
+  const status=panel.querySelector('#devGiftStatus');
+
+  Object.assign(panel.style,{
+    marginTop:'14px',
+    paddingTop:'14px',
+    borderTop:'1px solid rgba(255,105,255,.2)'
+  });
+
+  Object.assign(input.style,{
+    width:'100%',
+    boxSizing:'border-box',
+    padding:'9px',
+    marginBottom:'7px',
+    borderRadius:'6px',
+    border:'1px solid rgba(255,105,255,.2)',
+    background:'rgba(255,255,255,.05)',
+    color:'#fff',
+    outline:'none'
+  });
+
+  Object.assign(button.style,{
+    width:'100%',
+    padding:'9px',
+    borderRadius:'6px',
+    border:'1px solid rgba(255,105,255,.3)',
+    cursor:'pointer',
+    fontWeight:'900',
+    background:'linear-gradient(90deg,#ff4fd8,#8c6cff)',
+    color:'#fff'
+  });
+
+  Object.assign(status.style,{
+    fontSize:'10px',
+    marginTop:'7px',
+    opacity:'.75',
+    lineHeight:'1.4'
+  });
+
+  button.onclick=async()=>{
+    const targetUserId=input.value.trim();
+
+    if(!targetUserId){
+      status.textContent='Enter a Player User ID.';
+      return;
+    }
+
+    status.textContent='Granting DEV access...';
+    button.disabled=true;
+
+    try{
+      const result=await grantDevFriendToPlayer(targetUserId,userId);
+
+      if(result.alreadyUnlocked){
+        status.textContent='⚠️ DEV’S FRIENDS already unlocked.';
+      }else{
+        status.textContent='🌈 DEV’S FRIENDS granted successfully!';
+        input.value='';
+      }
+    }catch(error){
+      console.error(error);
+      status.textContent=error.status===404?'❌ Player not found.':'❌ Failed to grant DEV access.';
+    }finally{
+      button.disabled=false;
+    }
+  };
+
+  sidebar.appendChild(panel);
+}
+
+if (DEV_UID_ALLOWLIST.includes(userId)) mountDevGiftPanel();
 
 function animate() {
   requestAnimationFrame(animate);

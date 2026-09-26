@@ -113,7 +113,7 @@ export function createProbeResearch(cfg){
       type:probeType,remote:!!spec.remote,done:false,reason:null,destroyed:false,
       tAlive:0,tInside:0,tUseful:0,tNearCore:0,samples:0,usefulSamples:0,idle:0,hadData:false,
       tornadoRef:null,tornadoName:null,tornadoEF:0,tornadoReward:0,maxTornadoRef:null,maxTornadoName:null,maxTornadoEF:0,maxTornadoReward:0,
-      active:false,nearestDist:Infinity,
+      active:false,nearestDist:Infinity,coreReached:false,
       cur:{wind:0,dir:0,dirText:'--',dist:Infinity,depthPct:0,cat:-1,intensity:0,pressure:1013,temp:24,rotation:0,debris:0},
       max:{wind:0,intensity:0,depthPct:0,debris:0,rotation:0},
       minPressure:1013,minTemp:24,
@@ -217,6 +217,12 @@ export function createProbeResearch(cfg){
       const d=depthOf(t,dist);
       c.depthPct=d.pct;
       c.cat=d.cat;
+      if(d.cat===4&&!r.coreReached){
+        r.coreReached=true;
+        if(t.class?.name==='EF5'){
+          cfg.onProbeCore?.(t,p);
+        }
+      }
       const depthN=d.pct/100;
       c.wind=Math.min(info.vmax*1.02,info.vmax*life*windRel(t,dist)*turb);
       c.intensity=measuredEF(c.wind);

@@ -278,7 +278,7 @@ function generateShopPositions({groundSize,roadLayout,structures=[],count}){
     for(let i=0;i<zSamples.length;i++){
       const z=zSamples[i];
       const side=(roadIndex+i)%2===0?1:-1;
-      const shopX=roadX+side*(roadHalfWidth+shopHalfDepth+roadClearance);
+      const shopX=roadX+side*(roadHalfWidth+shopHalfWidth+roadClearance);
       const drivewayDirection=new THREE.Vector3(-side,0,0);
       const rotation=Math.atan2(drivewayDirection.x,drivewayDirection.z);
       candidates.push({
@@ -288,8 +288,8 @@ function generateShopPositions({groundSize,roadLayout,structures=[],count}){
         drivewayDirection,
         roadType:'vertical',
         roadCoordinate:roadX,
-        halfX:shopHalfDepth,
-        halfZ:shopHalfWidth
+        halfX:shopHalfWidth,
+        halfZ:shopHalfDepth
       });
     }
   }

@@ -56,12 +56,10 @@ button { font-family: inherit; }
   top: max(10px, env(safe-area-inset-top));
   left: max(10px, env(safe-area-inset-left));
   right: max(10px, env(safe-area-inset-right));
-
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-
   z-index: 30;
   pointer-events: none;
 }
@@ -71,6 +69,17 @@ button { font-family: inherit; }
   align-items: center;
   gap: 6px;
   pointer-events: auto;
+}
+
+#topBarRight {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+#topBarRightIcons{
+  display:flex;
+  align-items:center;
+  gap:6px;
 }
 
 #topBarCenter { flex-wrap: wrap; justify-content: center; }
@@ -852,7 +861,7 @@ button { font-family: inherit; }
 #devSidebar{
   position:fixed;
   left:-520px;
-  top:36%;
+  top:39%;
   transform:translateY(-50%);
   width:520px;
   padding:18px;
@@ -867,7 +876,7 @@ button { font-family: inherit; }
 }
 
 #devSidebar.open{
-  left:0;
+  left:40px;
 }
 
 .devSidebarTitle{
@@ -935,4 +944,78 @@ button { font-family: inherit; }
 
 .devTornadoButton:hover{
   background:rgba(40,65,90,.95);
+}
+#devGiftPanel{
+  width:100%;
+  box-sizing:border-box;
+}
+
+#devGiftPanel input::placeholder{
+  color:rgba(255,255,255,.4);
+}
+
+#devGiftButton:hover{
+  filter:brightness(1.12);
+}
+
+#devGiftButton:disabled{
+  opacity:.55;
+  cursor:not-allowed;
+}
+#topBar{
+  pointer-events:none;
+  z-index:10;
+}
+
+#topBarLeft,
+#topBarCenter,
+#topBarRight,
+#topBarRightIcons{
+  pointer-events:auto;
+}
+
+#actionBar{
+  pointer-events:none;
+  z-index:10;
+}
+
+#actionBar .actionIcon{
+  pointer-events:auto;
+}
+
+#bottomLeft,
+#bottomRight,
+#hudMenu{
+  pointer-events:none;
+}
+
+#bottomLeft > *,
+#bottomRight > *,
+#hudMenu > *{
+  pointer-events:auto;
+}
+
+#stormReputationBox{
+  pointer-events:auto;
+  position:relative;
+}
+
+button,
+input,
+select,
+textarea{
+  pointer-events:auto;
+}
+#devSidebarTab{
+  pointer-events:auto !important;
+  z-index:20000 !important;
+}
+
+#devSidebar{
+  pointer-events:auto !important;
+  z-index:19999 !important;
+}
+
+#devSidebarTab *{
+  pointer-events:none;
 }
