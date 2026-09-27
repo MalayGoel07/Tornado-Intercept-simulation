@@ -1,9 +1,9 @@
-// network.js — Phase 1 multiplayer: player position/rotation/vehicle-state sync only.
-// No tornado/probe/economy data crosses the wire yet (Phase 2/3).
+// network.js - Phase 1 (player sync) + Phase 2 (shared tornadoes).
+// Still no probe/economy data on the wire yet (Phase 3).
 //
-// This module is deliberately kept free of three.js — main.js owns rendering
-// remote players from the `remotePlayers` map this exposes. See the
-// integration notes for where to hook createNetworkSystem(...) into main.js.
+// Kept free of three.js on purpose - main.js owns rendering both remote
+// players (remotePlayers.js) and server tornadoes (directly, via its own
+// createTornado()). This module only tracks numbers.
 
 import { io } from 'socket.io-client';
 
@@ -13,7 +13,8 @@ const SEND_INTERVAL = 1 / SEND_HZ;
 const INTERP_SMOOTHING = 10; // higher = snappier, lower = smoother but laggier
 
 export function createNetworkSystem({ userId, vehicle, getVehicleTier, getVehicleHealth, getDeploymentState }) {
-  const remotePlayers = new Map(); // userId -> { display:{x,y,z,heading}, target:{...}, vehicleTier, vehicleHealth, deploymentState }
+  const remotePlayers = new Map();  // userId -> { display, target, vehicleTier, vehicleHealth, deploymentState }
+  const remoteTornadoes = new Map(); // serverId -> latest snapshot fields (main.js does its own position smoothing)
   let socket = null;
   let sendAccumulator = 0;
   let connected = false;
@@ -32,7 +33,7 @@ export function createNetworkSystem({ userId, vehicle, getVehicleTier, getVehicl
       const seenUserIds = new Set();
       for (const sid in snapshot) {
         const p = snapshot[sid];
-        if (p.userId === userId) continue; // that's our own echoed state — ignore
+        if (p.userId === userId) continue; // that's our own echoed state - ignore
         seenUserIds.add(p.userId);
         let entry = remotePlayers.get(p.userId);
         if (!entry) {
@@ -60,6 +61,17 @@ export function createNetworkSystem({ userId, vehicle, getVehicleTier, getVehicl
 
     socket.on('player-left', ({ userId: leftId }) => {
       remotePlayers.delete(leftId);
+    });
+
+    socket.on('tornadoes', (snapshot) => {
+      const seenIds = new Set();
+      for (const id in snapshot) {
+        seenIds.add(id);
+        remoteTornadoes.set(id, snapshot[id]);
+      }
+      for (const knownId of remoteTornadoes.keys()) {
+        if (!seenIds.has(knownId)) remoteTornadoes.delete(knownId);
+      }
     });
   }
 
@@ -99,5 +111,5 @@ export function createNetworkSystem({ userId, vehicle, getVehicleTier, getVehicl
     if (socket) socket.disconnect();
   }
 
-  return { connect, disconnect, update, remotePlayers, isConnected };
+  return { connect, disconnect, update, remotePlayers, remoteTornadoes, isConnected };
 }

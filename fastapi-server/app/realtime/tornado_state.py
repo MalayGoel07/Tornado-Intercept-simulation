@@ -1,0 +1,225 @@
+import math
+import random
+import uuid
+from dataclasses import dataclass
+from typing import Dict, Optional
+
+# Mirrors groundSize/2, TORNADO_PERIMETER_MARGIN, and the check/spawn/direction
+# constants in main.js. Keep these in sync manually if you tune the client.
+WORLD_HALF_SIZE = 600
+PERIMETER_MARGIN = 45
+CHECK_INTERVAL = 30
+MAX_PRIMARY = 3
+EXTRA_SPAWN_CHANCE_1 = 0.40
+EXTRA_SPAWN_CHANCE_2 = 0.10
+DIRECTION_INTERVAL = 20
+DIRECTION_CHANCE = 0.5
+MAX_DIRECTION_CHANGE = math.radians(30)
+SPEED_INTERVAL = 30
+
+# Only the fields Phase 2 needs — reward/damage tables stay client-only,
+# they aren't part of shared world state.
+TORNADO_CLASSES = [
+    {"name": "EF1", "chance": 15, "size": 0.5},
+    {"name": "EF2", "chance": 25, "size": 1.0},
+    {"name": "EF3", "chance": 35, "size": 1.75},
+    {"name": "EF4", "chance": 20, "size": 3.0},
+    {"name": "EF5", "chance": 5, "size": 5.0},
+]
+
+
+def choose_tornado_class() -> dict:
+    roll = random.random() * 100
+    total = 0.0
+    for tc in TORNADO_CLASSES:
+        total += tc["chance"]
+        if roll < total:
+            return tc
+    return TORNADO_CLASSES[0]
+
+
+def smoothstep(t: float) -> float:
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def spawn_point_and_direction():
+    perimeter = WORLD_HALF_SIZE - PERIMETER_MARGIN
+    sides = ["north", "south", "east", "west"]
+    spawn_side = random.choice(sides)
+    target_side = random.choice([s for s in sides if s != spawn_side])
+
+    def edge_point(side, along):
+        if side == "north":
+            return along, -perimeter
+        if side == "south":
+            return along, perimeter
+        if side == "east":
+            return perimeter, along
+        return -perimeter, along
+
+    sx, sz = edge_point(spawn_side, random.uniform(-perimeter, perimeter))
+    tx, tz = edge_point(target_side, random.uniform(-perimeter, perimeter))
+    dx, dz = tx - sx, tz - sz
+    length = math.hypot(dx, dz) or 1.0
+    return sx, sz, dx / length, dz / length
+
+
+@dataclass
+class TornadoState:
+    id: str
+    class_name: str
+    size: float
+    x: float
+    z: float
+    dir_x: float
+    dir_z: float
+    speed: float
+    spin_direction: int
+    form_duration: float
+    touchdown_duration: float
+    mature_duration: float
+    weaken_duration: float
+    lift_duration: float
+    dissipate_duration: float
+    age: float = 0.0
+    state: str = "forming"
+    state_timer: float = 0.0
+    touchdown_progress: float = 0.0
+    lift_progress: float = 0.0
+    direction_timer: float = 0.0
+    speed_timer: float = 0.0
+
+    def to_public_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "className": self.class_name,
+            "size": self.size,
+            "x": self.x,
+            "z": self.z,
+            "dirX": self.dir_x,
+            "dirZ": self.dir_z,
+            "speed": self.speed,
+            "spinDirection": self.spin_direction,
+            "age": self.age,
+            "state": self.state,
+            "touchdownProgress": self.touchdown_progress,
+            "liftProgress": self.lift_progress,
+        }
+
+
+def make_tornado(forced_class: Optional[dict] = None) -> TornadoState:
+    tc = forced_class or choose_tornado_class()
+    x, z, dx, dz = spawn_point_and_direction()
+    size = tc["size"]
+    form_scale = 0.6 if size < 1 else 1.0
+    return TornadoState(
+        id=str(uuid.uuid4()),
+        class_name=tc["name"],
+        size=size,
+        x=x, z=z,
+        dir_x=dx, dir_z=dz,
+        speed=random.uniform(1, 2),
+        spin_direction=random.choice([-1, 1]),
+        form_duration=random.uniform(4, 7) * form_scale,
+        touchdown_duration=random.uniform(2, 4),
+        mature_duration=random.uniform(180, 300),
+        weaken_duration=random.uniform(3, 6),
+        lift_duration=random.uniform(4, 7),
+        dissipate_duration=random.uniform(2, 4),
+    )
+
+
+class TornadoRoom:
+    """Owns the single shared storm world's tornado population — spawn
+    timing, movement drift, and lifecycle progression. One instance for the
+    whole server, same pattern as GameRoom in game_state.py."""
+
+    def __init__(self) -> None:
+        self.tornadoes: Dict[str, TornadoState] = {}
+        self.population_timer = 0.0
+
+    def _step_lifecycle(self, t: TornadoState, dt: float) -> bool:
+        """Returns True if the tornado should be removed this tick."""
+        t.state_timer += dt
+        if t.state == "forming":
+            p = smoothstep(t.state_timer / t.form_duration)
+            t.touchdown_progress = p * 0.55
+            if t.state_timer >= t.form_duration:
+                t.state, t.state_timer = "touchdown", 0.0
+        elif t.state == "touchdown":
+            p = smoothstep(t.state_timer / t.touchdown_duration)
+            t.touchdown_progress = 0.55 + p * 0.45
+            if t.state_timer >= t.touchdown_duration:
+                t.state, t.state_timer, t.touchdown_progress = "mature", 0.0, 1.0
+        elif t.state == "mature":
+            t.touchdown_progress = 1.0
+            if t.state_timer >= t.mature_duration:
+                t.state, t.state_timer = "weakening", 0.0
+        elif t.state == "weakening":
+            p = smoothstep(t.state_timer / t.weaken_duration)
+            t.touchdown_progress = 1 - 0.25 * p
+            if t.state_timer >= t.weaken_duration:
+                t.state, t.state_timer = "lifting", 0.0
+        elif t.state == "lifting":
+            p = smoothstep(t.state_timer / t.lift_duration)
+            t.lift_progress = p * 0.7
+            if t.state_timer >= t.lift_duration:
+                t.state, t.state_timer = "dissipating", 0.0
+        elif t.state == "dissipating":
+            p = smoothstep(t.state_timer / t.dissipate_duration)
+            t.lift_progress = 0.7 + p * 0.3
+            if t.state_timer >= t.dissipate_duration:
+                return True
+        return False
+
+    def tick(self, dt: float) -> None:
+        self.population_timer += dt
+        if self.population_timer >= CHECK_INTERVAL:
+            self.population_timer = 0.0
+            count = len(self.tornadoes)
+            if count == 0:
+                self._spawn()
+            elif count == 1 and count < MAX_PRIMARY and random.random() < EXTRA_SPAWN_CHANCE_1:
+                self._spawn()
+            elif count == 2 and count < MAX_PRIMARY and random.random() < EXTRA_SPAWN_CHANCE_2:
+                self._spawn()
+
+        for tid in list(self.tornadoes.keys()):
+            t = self.tornadoes[tid]
+            t.age += dt
+
+            if self._step_lifecycle(t, dt):
+                del self.tornadoes[tid]
+                continue
+
+            t.direction_timer += dt
+            t.speed_timer += dt
+            t.x += t.dir_x * t.speed * dt
+            t.z += t.dir_z * t.speed * dt
+
+            if t.direction_timer >= DIRECTION_INTERVAL:
+                t.direction_timer = 0.0
+                if random.random() < DIRECTION_CHANCE:
+                    angle = random.uniform(-MAX_DIRECTION_CHANGE, MAX_DIRECTION_CHANGE)
+                    cos_a, sin_a = math.cos(angle), math.sin(angle)
+                    dx, dz = t.dir_x, t.dir_z
+                    t.dir_x = dx * cos_a - dz * sin_a
+                    t.dir_z = dx * sin_a + dz * cos_a
+
+            if t.speed_timer >= SPEED_INTERVAL:
+                t.speed_timer = 0.0
+                t.speed = max(3.0, min(5.0, t.speed + random.uniform(-3, 3)))
+
+            if abs(t.x) > WORLD_HALF_SIZE or abs(t.z) > WORLD_HALF_SIZE:
+                del self.tornadoes[tid]
+
+    def _spawn(self) -> None:
+        t = make_tornado()
+        self.tornadoes[t.id] = t
+
+    def snapshot(self) -> dict:
+        return {tid: t.to_public_dict() for tid, t in self.tornadoes.items()}
+
+
+tornado_room = TornadoRoom()

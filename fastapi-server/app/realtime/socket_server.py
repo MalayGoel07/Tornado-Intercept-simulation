@@ -3,16 +3,18 @@ import asyncio
 import socketio
 
 from .game_state import room
+from .tornado_state import tornado_room
 
-# async_mode="asgi" lets this run in-process alongside your existing FastAPI
-# app — see main.py for how the two get combined into one ASGI app.
 sio = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins="*")
 
-BROADCAST_HZ = 15
-BROADCAST_INTERVAL = 1 / BROADCAST_HZ
+PLAYER_BROADCAST_HZ = 15
+PLAYER_BROADCAST_INTERVAL = 1 / PLAYER_BROADCAST_HZ
+
+TORNADO_TICK_HZ = 10
+TORNADO_TICK_INTERVAL = 1 / TORNADO_TICK_HZ
 
 
-def _extract_user_id(auth, environ) -> str | None:
+def _extract_user_id(auth, environ):
     if isinstance(auth, dict) and auth.get("userId"):
         return str(auth["userId"])
     query = environ.get("QUERY_STRING", "")
@@ -26,10 +28,13 @@ def _extract_user_id(auth, environ) -> str | None:
 async def connect(sid, environ, auth):
     user_id = _extract_user_id(auth, environ)
     if not user_id:
-        return False  # reject the connection — no anonymous ghosts
+        return False  # reject the connection - no anonymous ghosts
 
     room.add_player(sid, user_id)
     await sio.emit("player-joined", {"userId": user_id}, skip_sid=sid)
+    # send the new connection everything currently in the world immediately,
+    # rather than making them wait up to one tick for the next broadcast
+    await sio.emit("tornadoes", tornado_room.snapshot(), to=sid)
     return True
 
 
@@ -45,10 +50,19 @@ async def state(sid, payload):
     room.apply_update(sid, payload or {})
 
 
-async def broadcast_loop():
-    """Runs for the lifetime of the server. Started from main.py's lifespan
-    so it starts/stops with the app instead of leaking a stray task."""
+async def player_broadcast_loop():
     while True:
-        await asyncio.sleep(BROADCAST_INTERVAL)
+        await asyncio.sleep(PLAYER_BROADCAST_INTERVAL)
         if room.players:
             await sio.emit("players", room.snapshot())
+
+
+async def tornado_loop():
+    while True:
+        await asyncio.sleep(TORNADO_TICK_INTERVAL)
+        tornado_room.tick(TORNADO_TICK_INTERVAL)
+        await sio.emit("tornadoes", tornado_room.snapshot())
+
+
+# Kept for backwards compatibility with the name used in main.py's Phase 1 lifespan.
+broadcast_loop = player_broadcast_loop

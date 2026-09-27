@@ -2208,6 +2208,42 @@ const networkSystem = createNetworkSystem({
   getDeploymentState: () => (currentTierIndex === 1 ? chaserDeploymentState : currentTierIndex === 3 ? tivDeploymentState : 'retracted'),
 });
 const remotePlayerRenderer = createRemotePlayerRenderer(scene);
+const tornadoByServerId = new Map();
+function syncServerTornadoes(dt) {
+  if (!networkSystem.isConnected()) return;
+  const seen = new Set();
+  for (const [id, data] of networkSystem.remoteTornadoes) {
+    seen.add(id);
+    let tornado = tornadoByServerId.get(id);
+    if (!tornado) {
+      const tc = TORNADO_CLASSES.find(c => c.name === data.className) || TORNADO_CLASSES[0];
+      tornado = createTornado(vehicle.position, tc, null, {
+        id, x: data.x, z: data.z, dirX: data.dirX, dirZ: data.dirZ,
+        spinDirection: data.spinDirection, speed: data.speed,
+      });
+      tornadoByServerId.set(id, tornado);
+    }
+    tornado.spinDirection = data.spinDirection;
+    tornado.direction.set(data.dirX, data.dirZ);
+    tornado.speed = data.speed;
+    tornado.state = data.state;
+    tornado.touchdownProgress = data.touchdownProgress;
+    tornado.liftProgress = data.liftProgress;
+    tornado.lifecycleStrength = THREE.MathUtils.clamp(data.touchdownProgress * (1 - data.liftProgress), 0, 1);
+    const smoothing = 1 - Math.exp(-6 * dt);
+    tornado.group.position.x += (data.x - tornado.group.position.x) * smoothing;
+    tornado.group.position.z += (data.z - tornado.group.position.z) * smoothing;
+  }
+  for (const [id, tornado] of tornadoByServerId) {
+    if (!seen.has(id)) {
+      disposeObject3D(tornado.group);
+      scene.remove(tornado.group);
+      const idx = tornadoes.indexOf(tornado);
+      if (idx >= 0) tornadoes.splice(idx, 1);
+      tornadoByServerId.delete(id);
+    }
+  }
+}
 networkSystem.connect();
 const repairSystem = createRepairSystem({
   scene, vehicle, vehicleGroup, groundSize,
@@ -2823,7 +2859,7 @@ function getTornadoWind(tornado, position, out) {
   result.set(radialX * radialMag + tangX * tangentialMag + turb * radialX, updraft, radialZ * radialMag + tangZ * tangentialMag + turb * radialZ);
   return result;
 }
-function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=null){
+function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=null,overrides=null){
   const tornadoClass=forcedClass||chooseTornadoClass();
   if(!parent&&audioUnlocked){
     const mobileAlert=new Audio('../audio/tornadoMobile.mp3');
@@ -2976,10 +3012,21 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     orbitSpeed:THREE.MathUtils.randFloat(0.5,1.2),
     spinDirection
   };
-  tornadoes.push(tornado);
-  return tornado;
+    if (overrides) {
+      tornado.serverId = overrides.id;
+      tornado.serverManaged = true;
+      tornado.direction = new THREE.Vector2(overrides.dirX, overrides.dirZ);
+      tornado.spinDirection = overrides.spinDirection;
+      tornado.speed = overrides.speed;
+      group.position.set(overrides.x, 0, overrides.z);
+    }
+    tornadoes.push(tornado);
+    return tornado;
+
 }
-createTornado();
+setTimeout(() => {
+  if (!networkSystem.isConnected() && tornadoes.length === 0) createTornado();
+}, 2000);
 function spawnDevTornado(tornadoClass){
   return createTornado(vehicle.position, tornadoClass);
 }
@@ -3897,7 +3944,7 @@ function updateTornadoVisuals(tornado, dt) {
   }
 }
 function updateTornado(dt) {
-  if (!devEventSystem.isSuppressingNormalSpawns()) {
+  if (!devEventSystem.isSuppressingNormalSpawns() && !networkSystem.isConnected()) {
     tornadoPopulationTimer += dt;
     if (tornadoPopulationTimer >= TORNADO_CHECK_INTERVAL) {
       tornadoPopulationTimer = 0;
@@ -3910,7 +3957,7 @@ function updateTornado(dt) {
     for (let i = tornadoes.length - 1; i >= 0; i--) {
       const tornado = tornadoes[i];
       tornado.age += dt;
-      updateTornadoLifecycle(tornado, dt);
+       if (!tornado.serverManaged) updateTornadoLifecycle(tornado, dt);
       updateTornadoVisuals(tornado, dt);
       updateTornadoDebrisSystem(tornado, dt);
       if (tornado.parent) {
@@ -3918,7 +3965,7 @@ function updateTornado(dt) {
         tornado.orbitAngle += tornado.orbitSpeed * dt;
         tornado.group.position.x = tornado.parent.group.position.x + Math.cos(tornado.orbitAngle) * tornado.orbitRadius;
         tornado.group.position.z = tornado.parent.group.position.z + Math.sin(tornado.orbitAngle) * tornado.orbitRadius;
-      } else {
+      } else if (!tornado.serverManaged) {
         tornado.directionTimer += dt;
         tornado.speedTimer += dt;
         tornado.group.position.x += tornado.direction.x * tornado.speed * dt;
@@ -3928,7 +3975,7 @@ function updateTornado(dt) {
           if (Math.random() < TORNADO_DIRECTION_CHANCE) tornado.direction.rotateAround(new THREE.Vector2(), (Math.random() * 2 - 1) * MAX_DIRECTION_CHANGE);
         }
       }
-      if (!tornado.parent && (Math.abs(tornado.group.position.x) > TORNADO_BOUNDARY || Math.abs(tornado.group.position.z) > TORNADO_BOUNDARY)) {
+      if (!tornado.parent && !tornado.serverManaged && (Math.abs(tornado.group.position.x) > TORNADO_BOUNDARY || Math.abs(tornado.group.position.z) > TORNADO_BOUNDARY)) {
         disposeObject3D(tornado.group);
         scene.remove(tornado.group);
         tornadoes.splice(i, 1);
@@ -4467,7 +4514,6 @@ function mountDevGiftPanel(){
 
   sidebar.appendChild(panel);
 }
-
 if (DEV_UID_ALLOWLIST.includes(userId)) mountDevGiftPanel();
 
 function animate() {
@@ -4519,6 +4565,7 @@ function animate() {
   updateWeather(dt);
   updateProbes(dt);
   networkSystem.update(dt);
+  syncServerTornadoes(dt);
   remotePlayerRenderer.update(networkSystem.remotePlayers);
   uiUpdateAccumulator += dt;
   if (uiUpdateAccumulator >= UI_UPDATE_INTERVAL) {

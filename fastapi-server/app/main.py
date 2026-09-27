@@ -1,49 +1,43 @@
 import asyncio
 import os
-import sys
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv()  # reads a local .env file when running locally; on Render you'll
+# set these as real environment variables in the dashboard instead.
 
 import socketio
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .database import ensure_indexes
-from .realtime.socket_server import broadcast_loop, sio
 from .routes.player import router as player_router
+from .realtime.socket_server import sio, player_broadcast_loop, tornado_loop
 
-# Fix for Windows asyncio loop selection when running Socket.IO with Uvicorn
-if sys.platform == "win32":
-    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-
-_broadcast_task: asyncio.Task | None = None
+_background_tasks: list[asyncio.Task] = []
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _broadcast_task
-
-    # Offload synchronous/blocking DB index setup to a separate thread pool
-    # so it does not block the asyncio event loop during startup.
-    await asyncio.to_thread(ensure_indexes)
-
-    _broadcast_task = asyncio.create_task(broadcast_loop())
+    ensure_indexes()  # sync call, runs once at startup - fine to await-free here
+    _background_tasks.append(asyncio.create_task(player_broadcast_loop()))
+    _background_tasks.append(asyncio.create_task(tornado_loop()))
     yield
-    if _broadcast_task:
-        _broadcast_task.cancel()
+    for task in _background_tasks:
+        task.cancel()
 
 
 app = FastAPI(title="Tornado Game API", lifespan=lifespan)
 
+# Lock this down to your actual game's origin(s) once deployed - using "*"
+# is fine for local testing but lets any website call your API.
 ALLOWED_ORIGINS = os.environ.get("ALLOWED_ORIGINS", "*").split(",")
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],  # POST added for /claim
     allow_headers=["*"],
 )
 
@@ -55,4 +49,7 @@ def health():
     return {"status": "ok"}
 
 
+# The Socket.IO server wraps the FastAPI app rather than living beside it -
+# this is the ASGI app you point uvicorn/gunicorn/your Procfile at instead
+# of `app` directly. Your REST routes above are untouched under this wrapper.
 socket_app = socketio.ASGIApp(sio, other_asgi_app=app, socketio_path="socket.io")
