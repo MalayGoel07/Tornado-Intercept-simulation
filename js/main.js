@@ -1343,7 +1343,7 @@ function createSeededRandom(seed) {
 const _originalMathRandom = Math.random;
 let WORLD_SEED = Date.now();
 try {
-  const seedRes = await fetch('http://127.0.0.1:8000/api/world/seed');
+  const seedRes = await fetch('https://vortex-horizon.onrender.com/api/world/seed');
   const seedData = await seedRes.json();
   if (typeof seedData.seed === 'number') WORLD_SEED = seedData.seed;
 } catch (err) {
