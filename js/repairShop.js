@@ -228,120 +228,498 @@ function buildRepairShopMesh(id) {
   return { group, wrenchSprite, ring, signLight, halfWidth: WIDTH / 2, halfDepth: DEPTH / 2 + 6 };
 }
 
-function generateShopPositions({groundSize,roadLayout,structures=[],count}){
-  const spacing=roadLayout?.spacing||75;
-  const roadCount=roadLayout?.count||3;
-  const roadHalfLength=(roadLayout?.length||700)/2;
-  const roadHalfWidth=roadLayout?.halfWidth||5;
-  const shopHalfWidth=REPAIR_SHOP_DEFAULTS.footprintHalfWidth;
-  const shopHalfDepth=REPAIR_SHOP_DEFAULTS.footprintHalfDepth;
-  const buildingClearance=5;
-  const roadClearance=3;
-  const mapBound=groundSize/2-35;
-  const lineCoords=Array.from({length:roadCount},(_,i)=>(i-(roadCount-1)/2)*spacing);
-  const candidates=[];
+function generateShopPositions({
+  groundSize,
+  roadLayout,
+  structures = [],
+  count,
+}) {
+  /*
+   * IMPORTANT:
+   * The shop is rotated depending on which side of the road it sits on.
+   * Therefore we calculate the WORLD-SPACE footprint after rotation instead
+   * of assuming footprintHalfWidth/footprintHalfDepth are always X/Z.
+   */
 
-  function overlapsBuilding(x,z,halfX,halfZ){
-    for(const structure of structures){
-      if(!structure||structure.type!=='building'||structure.destroyed||!structure.object)continue;
-      const building=structure.object;
-      const buildingHalfX=Number(building.userData?.collisionHalfWidth)||0;
-      const buildingHalfZ=Number(building.userData?.collisionHalfDepth)||0;
-      if(buildingHalfX<=0||buildingHalfZ<=0)continue;
-      if(Math.abs(x-building.position.x)<=buildingHalfX+halfX+buildingClearance&&Math.abs(z-building.position.z)<=buildingHalfZ+halfZ+buildingClearance)return true;
+  const spacing = roadLayout?.spacing || 75;
+  const roadCount = roadLayout?.count || 3;
+  const roadHalfLength = (roadLayout?.length || 700) / 2;
+  const roadHalfWidth = roadLayout?.halfWidth || 5;
+
+  const SHOP_SCALE = 1.3;
+
+  // Local shop footprint from the actual building + visual apron.
+  const localHalfWidth =
+    Math.max(REPAIR_SHOP_DEFAULTS.footprintHalfWidth, 7.2) * SHOP_SCALE;
+
+  const localHalfDepth =
+    Math.max(REPAIR_SHOP_DEFAULTS.footprintHalfDepth, 8.0) * SHOP_SCALE;
+
+  /*
+   * This is the minimum empty space between the actual shop footprint
+   * and the edge of the road.
+   *
+   * Increase this if you want shops farther away from roads.
+   */
+  const ROAD_BUFFER = 5;
+
+  const BUILDING_CLEARANCE = 7;
+  const SHOP_CLEARANCE = 22;
+
+  const mapBound = groundSize / 2 - 35;
+
+  const lineCoords = Array.from(
+    { length: roadCount },
+    (_, i) => (i - (roadCount - 1) / 2) * spacing
+  );
+
+  const candidates = [];
+
+  function getWorldHalfExtents(halfX, halfZ, rotation) {
+    const c = Math.abs(Math.cos(rotation));
+    const s = Math.abs(Math.sin(rotation));
+
+    return {
+      x: halfX * c + halfZ * s,
+      z: halfX * s + halfZ * c,
+    };
+  }
+
+  function overlapsBuilding(x, z, halfX, halfZ) {
+    for (const structure of structures) {
+      if (
+        !structure ||
+        structure.type !== 'building' ||
+        structure.destroyed ||
+        !structure.object
+      ) {
+        continue;
+      }
+
+      const building = structure.object;
+
+      const buildingHalfX =
+        Number(building.userData?.collisionHalfWidth) || 0;
+
+      const buildingHalfZ =
+        Number(building.userData?.collisionHalfDepth) || 0;
+
+      if (buildingHalfX <= 0 || buildingHalfZ <= 0) {
+        continue;
+      }
+
+      const dx = Math.abs(x - building.position.x);
+      const dz = Math.abs(z - building.position.z);
+
+      if (
+        dx <= buildingHalfX + halfX + BUILDING_CLEARANCE &&
+        dz <= buildingHalfZ + halfZ + BUILDING_CLEARANCE
+      ) {
+        return true;
+      }
     }
+
     return false;
   }
 
-  function overlapsRoad(x,z,halfX,halfZ){
-    for(const roadX of lineCoords){
-      if(Math.abs(x-roadX)<roadHalfWidth+halfX+roadClearance)return true;
+  /*
+   * Check the actual WORLD-SPACE shop rectangle against every road.
+   *
+   * This is the important fix.
+   *
+   * Previously the code compared the unrotated footprint against the road.
+   * After group.rotation.y was applied, the real footprint could extend
+   * into the road.
+   */
+  function overlapsRoad(x, z, halfX, halfZ) {
+    for (const roadX of lineCoords) {
+      if (
+        Math.abs(x - roadX) <=
+        roadHalfWidth + halfX + ROAD_BUFFER
+      ) {
+        return true;
+      }
     }
-    for(const roadZ of lineCoords){
-      if(Math.abs(z-roadZ)<roadHalfWidth+halfZ+roadClearance)return true;
+
+    for (const roadZ of lineCoords) {
+      if (
+        Math.abs(z - roadZ) <=
+        roadHalfWidth + halfZ + ROAD_BUFFER
+      ) {
+        return true;
+      }
     }
+
     return false;
   }
 
-  function insideMap(x,z,halfX,halfZ){
-    return Math.abs(x)+halfX<=mapBound&&Math.abs(z)+halfZ<=mapBound;
+  function insideMap(x, z, halfX, halfZ) {
+    return (
+      Math.abs(x) + halfX <= mapBound &&
+      Math.abs(z) + halfZ <= mapBound
+    );
   }
 
-  function tooCloseToShop(x,z,chosen){
-    return chosen.some(p=>Math.hypot(p.x-x,p.z-z)<spacing*0.75);
+  function tooCloseToShop(x, z, chosen) {
+    return chosen.some(
+      (p) =>
+        Math.hypot(p.x - x, p.z - z) <
+        Math.max(spacing * 0.65, SHOP_CLEARANCE)
+    );
   }
 
-  for(let roadIndex=0;roadIndex<lineCoords.length;roadIndex++){
-    const roadX=lineCoords[roadIndex];
-    const zSamples=[-roadHalfLength*0.68,-roadHalfLength*0.28,roadHalfLength*0.12,roadHalfLength*0.52];
+  /*
+   * Check that the candidate doesn't accidentally sit in the center
+   * area of the map where roads from both directions can overlap.
+   */
+  function sitsOnAnyRoad(x, z, halfX, halfZ) {
+    for (const roadX of lineCoords) {
+      if (
+        Math.abs(x - roadX) <=
+        roadHalfWidth + halfX + ROAD_BUFFER
+      ) {
+        return true;
+      }
+    }
 
-    for(let i=0;i<zSamples.length;i++){
-      const z=zSamples[i];
-      const side=(roadIndex+i)%2===0?1:-1;
-      const shopX=roadX+side*(roadHalfWidth+shopHalfWidth+roadClearance);
-      const drivewayDirection=new THREE.Vector3(-side,0,0);
-      const rotation=Math.atan2(drivewayDirection.x,drivewayDirection.z);
+    for (const roadZ of lineCoords) {
+      if (
+        Math.abs(z - roadZ) <=
+        roadHalfWidth + halfZ + ROAD_BUFFER
+      ) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /*
+   * VERTICAL ROADS
+   *
+   * The shop is rotated 90 degrees so its front/driveway faces the road.
+   *
+   * Because of that rotation:
+   *
+   *   world X half extent = local DEPTH
+   *   world Z half extent = local WIDTH
+   */
+  for (let roadIndex = 0; roadIndex < lineCoords.length; roadIndex++) {
+    const roadX = lineCoords[roadIndex];
+
+    const zSamples = [
+      -roadHalfLength * 0.68,
+      -roadHalfLength * 0.28,
+      roadHalfLength * 0.12,
+      roadHalfLength * 0.52,
+    ];
+
+    for (let i = 0; i < zSamples.length; i++) {
+      const z = zSamples[i];
+
+      const side = (roadIndex + i) % 2 === 0 ? 1 : -1;
+
+      const rotation = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+
+      const worldHalf = getWorldHalfExtents(
+        localHalfWidth,
+        localHalfDepth,
+        rotation
+      );
+
+      /*
+       * Push the CENTER of the shop far enough away that the
+       * entire rotated footprint + safety buffer is outside the road.
+       */
+      const shopX =
+        roadX +
+        side *
+          (roadHalfWidth +
+            worldHalf.x +
+            ROAD_BUFFER);
+
+      const drivewayDirection = new THREE.Vector3(
+        -side,
+        0,
+        0
+      );
+
       candidates.push({
-        x:shopX,
+        x: shopX,
         z,
         rotation,
         drivewayDirection,
-        roadType:'vertical',
-        roadCoordinate:roadX,
-        halfX:shopHalfWidth,
-        halfZ:shopHalfDepth
+        roadType: 'vertical',
+        roadCoordinate: roadX,
+
+        halfX: worldHalf.x,
+        halfZ: worldHalf.z,
+
+        // Keep the original local values for future use.
+        localHalfWidth,
+        localHalfDepth,
       });
     }
   }
 
-  for(let roadIndex=0;roadIndex<lineCoords.length;roadIndex++){
-    const roadZ=lineCoords[roadIndex];
-    const xSamples=[-roadHalfLength*0.48,roadHalfLength*0.42];
+  /*
+   * HORIZONTAL ROADS
+   *
+   * No 90-degree rotation is necessary because the shop's front
+   * already faces +Z.
+   */
+  for (let roadIndex = 0; roadIndex < lineCoords.length; roadIndex++) {
+    const roadZ = lineCoords[roadIndex];
 
-    for(let i=0;i<xSamples.length;i++){
-      const x=xSamples[i];
-      const side=(roadIndex+i)%2===0?1:-1;
-      const shopZ=roadZ+side*(roadHalfWidth+shopHalfDepth+roadClearance);
-      const drivewayDirection=new THREE.Vector3(0,0,-side);
-      const rotation=Math.atan2(drivewayDirection.x,drivewayDirection.z);
+    const xSamples = [
+      -roadHalfLength * 0.48,
+      roadHalfLength * 0.42,
+    ];
+
+    for (let i = 0; i < xSamples.length; i++) {
+      const x = xSamples[i];
+
+      const side = (roadIndex + i) % 2 === 0 ? 1 : -1;
+
+      const rotation = side > 0 ? 0 : Math.PI;
+
+      const worldHalf = getWorldHalfExtents(
+        localHalfWidth,
+        localHalfDepth,
+        rotation
+      );
+
+      const shopZ =
+        roadZ +
+        side *
+          (roadHalfWidth +
+            worldHalf.z +
+            ROAD_BUFFER);
+
+      const drivewayDirection = new THREE.Vector3(
+        0,
+        0,
+        -side
+      );
+
       candidates.push({
         x,
-        z:shopZ,
+        z: shopZ,
         rotation,
         drivewayDirection,
-        roadType:'horizontal',
-        roadCoordinate:roadZ,
-        halfX:shopHalfWidth,
-        halfZ:shopHalfDepth
+        roadType: 'horizontal',
+        roadCoordinate: roadZ,
+
+        halfX: worldHalf.x,
+        halfZ: worldHalf.z,
+
+        localHalfWidth,
+        localHalfDepth,
       });
     }
   }
 
-  for(let i=candidates.length-1;i>0;i--){
-    const j=Math.floor(Math.random()*(i+1));
-    [candidates[i],candidates[j]]=[candidates[j],candidates[i]];
+  /*
+   * Randomize candidate order so shops don't always appear
+   * at exactly the same locations.
+   */
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+
+    [candidates[i], candidates[j]] = [
+      candidates[j],
+      candidates[i],
+    ];
   }
 
-  function validCandidate(candidate,chosen){
-    const {x,z,halfX,halfZ}=candidate;
-    if(!insideMap(x,z,halfX,halfZ))return false;
-    if(Math.hypot(x,z)<spacing*0.5)return false;
-    if(overlapsRoad(x,z,halfX,halfZ))return false;
-    if(overlapsBuilding(x,z,halfX,halfZ))return false;
-    if(tooCloseToShop(x,z,chosen))return false;
+  function validCandidate(candidate, chosen) {
+    const {
+      x,
+      z,
+      halfX,
+      halfZ,
+    } = candidate;
+
+    // Must remain completely inside the map.
+    if (!insideMap(x, z, halfX, halfZ)) {
+      return false;
+    }
+
+    /*
+     * Don't place service buildings in the immediate center area.
+     * This avoids ugly intersections where multiple roads meet.
+     */
+    if (
+      Math.abs(x) < roadHalfWidth + halfX + ROAD_BUFFER &&
+      Math.abs(z) < roadHalfWidth + halfZ + ROAD_BUFFER
+    ) {
+      return false;
+    }
+
+    // Absolute road exclusion.
+    if (sitsOnAnyRoad(x, z, halfX, halfZ)) {
+      return false;
+    }
+
+    // Extra road check retained for clarity/future changes.
+    if (overlapsRoad(x, z, halfX, halfZ)) {
+      return false;
+    }
+
+    // Buildings / structures.
+    if (overlapsBuilding(x, z, halfX, halfZ)) {
+      return false;
+    }
+
+    // Other repair shops.
+    if (tooCloseToShop(x, z, chosen)) {
+      return false;
+    }
+
     return true;
   }
 
-  const chosen=[];
+  const chosen = [];
 
-  for(const candidate of candidates){
-    if(validCandidate(candidate,chosen)){
+  /*
+   * First pass: only use carefully generated roadside positions.
+   */
+  for (const candidate of candidates) {
+    if (validCandidate(candidate, chosen)) {
       chosen.push(candidate);
-      if(chosen.length>=count)break;
+
+      if (chosen.length >= count) {
+        break;
+      }
     }
   }
 
-  return chosen.slice(0,count);
+  /*
+   * If the normal candidates weren't enough, don't force a bad
+   * roadside position. Generate additional safe candidates between
+   * roads and validate them using the same strict footprint rules.
+   */
+  if (chosen.length < count) {
+    const fallbackCandidates = [];
+
+    const step = 35;
+
+    for (
+      let x = -mapBound + step;
+      x <= mapBound - step;
+      x += step
+    ) {
+      for (
+        let z = -mapBound + step;
+        z <= mapBound - step;
+        z += step
+      ) {
+        const nearestVerticalRoad = lineCoords.reduce(
+          (best, roadX) =>
+            Math.abs(x - roadX) < Math.abs(x - best)
+              ? roadX
+              : best,
+          lineCoords[0] ?? 0
+        );
+
+        const nearestHorizontalRoad = lineCoords.reduce(
+          (best, roadZ) =>
+            Math.abs(z - roadZ) < Math.abs(z - best)
+              ? roadZ
+              : best,
+          lineCoords[0] ?? 0
+        );
+
+        const verticalDistance = Math.abs(
+          x - nearestVerticalRoad
+        );
+
+        const horizontalDistance = Math.abs(
+          z - nearestHorizontalRoad
+        );
+
+        /*
+         * Only consider points that are genuinely roadside,
+         * not road-center points.
+         */
+        if (
+          verticalDistance < 25 &&
+          horizontalDistance < 25
+        ) {
+          continue;
+        }
+
+        const rotation =
+          verticalDistance < horizontalDistance
+            ? x > nearestVerticalRoad
+              ? -Math.PI / 2
+              : Math.PI / 2
+            : z > nearestHorizontalRoad
+              ? 0
+              : Math.PI;
+
+        const worldHalf = getWorldHalfExtents(
+          localHalfWidth,
+          localHalfDepth,
+          rotation
+        );
+
+        fallbackCandidates.push({
+          x,
+          z,
+          rotation,
+          drivewayDirection:
+            verticalDistance < horizontalDistance
+              ? new THREE.Vector3(
+                  x > nearestVerticalRoad ? -1 : 1,
+                  0,
+                  0
+                )
+              : new THREE.Vector3(
+                  0,
+                  0,
+                  z > nearestHorizontalRoad ? -1 : 1
+                ),
+          roadType:
+            verticalDistance < horizontalDistance
+              ? 'vertical'
+              : 'horizontal',
+          roadCoordinate:
+            verticalDistance < horizontalDistance
+              ? nearestVerticalRoad
+              : nearestHorizontalRoad,
+          halfX: worldHalf.x,
+          halfZ: worldHalf.z,
+          localHalfWidth,
+          localHalfDepth,
+        });
+      }
+    }
+
+    for (let i = fallbackCandidates.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+
+      [
+        fallbackCandidates[i],
+        fallbackCandidates[j],
+      ] = [
+        fallbackCandidates[j],
+        fallbackCandidates[i],
+      ];
+    }
+
+    for (const candidate of fallbackCandidates) {
+      if (chosen.length >= count) {
+        break;
+      }
+
+      if (validCandidate(candidate, chosen)) {
+        chosen.push(candidate);
+      }
+    }
+  }
+
+  return chosen.slice(0, count);
 }
 
 let stylesInjected = false;
@@ -474,6 +852,7 @@ export function createRepairSystem(options) {
 
     group.position.set(pos.x, 0, pos.z);
     group.scale.set(1.3, 1.3, 1.3);
+    group.updateMatrixWorld(true);
     group.rotation.y = pos.rotation;
 
     const driveway = createRepairShopDriveway({

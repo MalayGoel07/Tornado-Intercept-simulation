@@ -1,54 +1,144 @@
 import asyncio
-
 import socketio
 
+from ..database import players_collection
+from ..routes.player import get_session_user
 from .game_state import room
 from .tornado_state import tornado_room
+from .probe_state import probe_room
 
 sio = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins="*")
 
+MAX_PLAYERS = 6
 PLAYER_BROADCAST_HZ = 15
 PLAYER_BROADCAST_INTERVAL = 1 / PLAYER_BROADCAST_HZ
-
 TORNADO_TICK_HZ = 10
 TORNADO_TICK_INTERVAL = 1 / TORNADO_TICK_HZ
 
-
-def _extract_user_id(auth, environ):
-    if isinstance(auth, dict) and auth.get("userId"):
-        return str(auth["userId"])
-    query = environ.get("QUERY_STRING", "")
-    for part in query.split("&"):
-        if part.startswith("uid="):
-            return part.split("=", 1)[1]
-    return None
-
+async def _credit_player_coins(user_id: str, amount: int) -> None:
+    if amount <= 0:
+        return
+    loop = asyncio.get_event_loop()
+    await loop.run_in_executor(None, lambda: players_collection.update_one({"userId": user_id}, {"$inc": {"money": amount}}))
 
 @sio.event
 async def connect(sid, environ, auth):
-    user_id = _extract_user_id(auth, environ)
-    if not user_id:
-        return False  # reject the connection - no anonymous ghosts
-
+    if not isinstance(auth, dict):
+        return False
+    token = auth.get("token")
+    if not token:
+        return False
+    try:
+        user_id = get_session_user(str(token))
+    except Exception:
+        return False
+    if len(room.players) >= MAX_PLAYERS:
+        raise socketio.exceptions.ConnectionRefusedError(f"Server full (max {MAX_PLAYERS} players)")
     room.add_player(sid, user_id)
+    tornado_room.set_active_players(len(room.players))
     await sio.emit("player-joined", {"userId": user_id}, skip_sid=sid)
-    # send the new connection everything currently in the world immediately,
-    # rather than making them wait up to one tick for the next broadcast
     await sio.emit("tornadoes", tornado_room.snapshot(), to=sid)
+    await sio.emit("probes", probe_room.snapshot(), to=sid)
+    await sio.emit("dev_event", tornado_room.dev_event_snapshot(), to=sid)
     return True
-
 
 @sio.event
 async def disconnect(sid):
     player = room.remove_player(sid)
+    tornado_room.set_active_players(len(room.players))
     if player:
         await sio.emit("player-left", {"userId": player.user_id})
-
+        removed_probe_ids = probe_room.remove_all_for_owner(player.user_id)
+        if removed_probe_ids:
+            await sio.emit("probes", probe_room.snapshot())
 
 @sio.event
 async def state(sid, payload):
-    room.apply_update(sid, payload or {})
+    data = payload or {}
+    if "vehicleTier" in data:
+        try:
+            data["vehicleTier"] = int(data["vehicleTier"])
+        except (ValueError, TypeError):
+            data["vehicleTier"] = 0
+    room.apply_update(sid, data)
 
+@sio.event
+async def dev_event_trigger(sid, payload):
+    player = room.players.get(sid)
+    if not player:
+        return
+    data = payload or {}
+    code = str(data.get("code", "")).strip().upper()
+    if code != "DEVSTORM-EF6-9X4Q":
+        await sio.emit("dev_event_result", {"ok": False, "message": "Invalid DEV event code."}, to=sid)
+        return
+    if tornado_room.dev_event_state != "idle":
+        await sio.emit("dev_event_result", {"ok": False, "message": "Dev event already in progress."}, to=sid)
+        return
+    started = tornado_room.start_dev_event(player.x, player.z)
+    if not started:
+        return
+    await sio.emit("dev_event", tornado_room.dev_event_snapshot())
+    await sio.emit("dev_event_result", {"ok": True, "message": "EF6 event armed."}, to=sid)
+
+@sio.event
+async def dev_tornado_spawn(sid, payload):
+    player = room.players.get(sid)
+    if not player or not payload:
+        return
+    tornado_class = str(payload.get("tornadoClass", "")).strip().upper()
+    allowed = {"EF1", "EF2", "EF3", "EF4", "EF5"}
+    if tornado_class not in allowed:
+        await sio.emit("dev_tornado_spawn_result", {"ok": False, "message": "Invalid DEV tornado class."}, to=sid)
+        return
+    started = tornado_room.spawn_manual_dev_tornado(tornado_class, *tornado_room.random_spawn_position())
+    if not started:
+        await sio.emit("dev_tornado_spawn_result", {"ok": False, "message": "Unable to spawn DEV tornado."}, to=sid)
+        return
+    await sio.emit("tornadoes", tornado_room.snapshot())
+    await sio.emit("dev_tornado_spawn_result", {"ok": True, "className": tornado_class}, to=sid)
+
+@sio.event
+async def probe_deploy(sid, payload):
+    player = room.players.get(sid)
+    if not player or not payload:
+        return
+    probe_id = str(payload.get("id", ""))
+    if not probe_id:
+        return
+    probe_type = str(payload.get("probeType", "dot1"))
+    x = float(payload.get("x", 0))
+    z = float(payload.get("z", 0))
+    probe_room.add(probe_id, player.user_id, probe_type, x, z)
+    await sio.emit("probes", probe_room.snapshot())
+
+@sio.event
+async def probe_remove(sid, payload):
+    if not payload:
+        return
+    probe_id = str(payload.get("id", ""))
+    if not probe_id:
+        return
+    probe_room.remove(probe_id)
+    await sio.emit("probes", probe_room.snapshot())
+
+@sio.event
+async def probe_finish(sid, payload):
+    player = room.players.get(sid)
+    if not player or not payload:
+        return
+    probe_id = str(payload.get("id", ""))
+    claimed_reward = float(payload.get("claimedReward", 0) or 0)
+    info = probe_room.probes.get(probe_id)
+    awarded = 0
+    if info and info.owner == player.user_id:
+        reward_cap = probe_room.compute_reward_cap(info)
+        awarded = int(max(0, min(claimed_reward, reward_cap)))
+        if awarded > 0:
+            await _credit_player_coins(player.user_id, awarded)
+    probe_room.remove(probe_id)
+    await sio.emit("probes", probe_room.snapshot())
+    await sio.emit("probe_credited", {"id": probe_id, "awarded": awarded}, to=sid)
 
 async def player_broadcast_loop():
     while True:
@@ -56,13 +146,12 @@ async def player_broadcast_loop():
         if room.players:
             await sio.emit("players", room.snapshot())
 
-
 async def tornado_loop():
     while True:
         await asyncio.sleep(TORNADO_TICK_INTERVAL)
         tornado_room.tick(TORNADO_TICK_INTERVAL)
+        probe_room.update_exposure(TORNADO_TICK_INTERVAL, tornado_room.tornadoes)
         await sio.emit("tornadoes", tornado_room.snapshot())
+        await sio.emit("dev_event", tornado_room.dev_event_snapshot())
 
-
-# Kept for backwards compatibility with the name used in main.py's Phase 1 lifespan.
 broadcast_loop = player_broadcast_loop

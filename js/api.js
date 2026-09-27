@@ -2,56 +2,158 @@ const API_BASE_URL = 'http://127.0.0.1:8000';
 
 async function parseResponse(res) {
   const body = await res.json().catch(() => ({}));
+
   if (!res.ok) {
-    const err = new Error(body.detail || `Request failed: ${res.status}`);
+    const err = new Error(
+      body.detail || `Request failed: ${res.status}`
+    );
+
     err.status = res.status;
     throw err;
   }
+
   return body;
 }
 
-export async function claimUsername(username) {
-  const res = await fetch(`${API_BASE_URL}/api/player/claim/${encodeURIComponent(username)}`, {method: 'POST'});
+function authHeaders(token, includeJson = false) {
+  const headers = {};
+
+  if (includeJson) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  return headers;
+}
+
+export async function claimUsername(username, password) {
+  const res = await fetch(
+    `${API_BASE_URL}/api/player/claim`,
+    {
+      method: 'POST',
+      headers: authHeaders(null, true),
+      body: JSON.stringify({
+        username,
+        password
+      })
+    }
+  );
+
   return parseResponse(res);
 }
 
-export async function loadPlayer(userId) {
-  const res = await fetch(`${API_BASE_URL}/api/player/${encodeURIComponent(userId)}`);
+export async function loginPlayer(username, password) {
+  const res = await fetch(
+    `${API_BASE_URL}/api/player/login`,
+    {
+      method: 'POST',
+      headers: authHeaders(null, true),
+      body: JSON.stringify({
+        username,
+        password
+      })
+    }
+  );
+
   return parseResponse(res);
 }
 
-export async function getOrCreatePlayer(username) {
+export async function loadPlayer(userId, token) {
+  const res = await fetch(
+    `${API_BASE_URL}/api/player/${encodeURIComponent(userId)}`,
+    {
+      headers: authHeaders(token)
+    }
+  );
+
+  return parseResponse(res);
+}
+
+export async function getOrCreatePlayer(username, password) {
   try {
-    return await loadPlayer(username);
+    const token = sessionStorage.getItem('authToken');
+
+    return await loadPlayer(
+      username,
+      token
+    );
   } catch (err) {
-    if (err.status !== 404) throw err;
-    return claimUsername(username);
+    if (err.status !== 404) {
+      throw err;
+    }
+
+    return claimUsername(
+      username,
+      password
+    );
   }
 }
 
 export async function savePlayer(userId, data) {
-  const res = await fetch(`${API_BASE_URL}/api/player/${encodeURIComponent(userId)}`, {method: 'PUT',headers: {'Content-Type': 'application/json'},body: JSON.stringify(data)});
+  const token = sessionStorage.getItem('authToken');
+
+  const res = await fetch(
+    `${API_BASE_URL}/api/player/${encodeURIComponent(userId)}`,
+    {
+      method: 'PUT',
+      headers: authHeaders(token, true),
+      body: JSON.stringify(data)
+    }
+  );
+
   return parseResponse(res);
 }
 
 export async function setDevVehicleAccess(userId, enabled) {
-  const res = await fetch(`${API_BASE_URL}/api/player/${encodeURIComponent(userId)}/dev-access`, { method: 'PATCH',headers: {'Content-Type': 'application/json'},body: JSON.stringify({ enabled })});
+  const token = sessionStorage.getItem('authToken');
+
+  const res = await fetch(
+    `${API_BASE_URL}/api/player/${encodeURIComponent(userId)}/dev-access`,
+    {
+      method: 'PATCH',
+      headers: authHeaders(token, true),
+      body: JSON.stringify({ enabled })
+    }
+  );
+
   return parseResponse(res);
 }
+
 export async function grantDevFriendToPlayer(userId) {
-  const res = await fetch(`${API_BASE_URL}/api/player/${encodeURIComponent(userId)}/dev-friend`, {
-    method:'PATCH',
-    headers:{'Content-Type':'application/json'}
-  });
+  const token = sessionStorage.getItem('authToken');
+
+  const res = await fetch(
+    `${API_BASE_URL}/api/player/${encodeURIComponent(userId)}/dev-friend`,
+    {
+      method: 'PATCH',
+      headers: authHeaders(token, true)
+    }
+  );
+
   return parseResponse(res);
 }
+
 let saveTimer = null;
 
-export function queueSave(userId, getSnapshotFn, delayMs = 3000) {
+export function queueSave(
+  userId,
+  getSnapshotFn,
+  delayMs = 3000
+) {
   clearTimeout(saveTimer);
+
   saveTimer = setTimeout(() => {
-    savePlayer(userId, getSnapshotFn()).catch((err) => {
-      console.warn('Save failed:', err);
+    savePlayer(
+      userId,
+      getSnapshotFn()
+    ).catch((err) => {
+      console.warn(
+        'Save failed:',
+        err
+      );
     });
   }, delayMs);
 }

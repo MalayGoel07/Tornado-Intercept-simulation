@@ -561,6 +561,7 @@ button { font-family: inherit; }
   text-align: center;
   cursor: pointer;
   transition: transform 0.15s ease, border-color 0.15s ease;
+  z-index: 99999;
 }
 
 .vehicleCard:hover { transform: translateY(-4px); border-color: #7fd0ff; }

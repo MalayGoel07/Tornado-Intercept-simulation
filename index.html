@@ -16,7 +16,6 @@
         <!-- THREE.JS SCENE -->
         <div id="startCanvas"></div>
 
-
         <!-- GAME TITLE / UI -->
         <div class="content">
 
@@ -33,21 +32,39 @@
                 Chase the storm. Deploy probes. Survive the vortex.
             </p>
 
-            <!-- CALLSIGN CLAIM (shown only if this device has none yet) -->
+            <!-- LOGIN / ACCOUNT -->
             <div id="callsignGroup" class="callsignGroup hidden">
-                <label for="callsignInput" class="callsignLabel">CHOOSE YOUR CALLSIGN</label>
-                <input
-                    id="callsignInput"
-                    class="callsignInput"
-                    type="text"
-                    maxlength="16"
-                    autocomplete="off"
-                    spellcheck="false"
-                    placeholder="e.g. StormChaser99"
-                >
-                <div id="callsignError" class="callsignError"></div>
-            </div>
 
+    <label for="callsignInput" class="callsignLabel">
+        CALLSIGN
+    </label>
+
+    <input
+        id="callsignInput"
+        class="callsignInput"
+        type="text"
+        maxlength="16"
+        autocomplete="username"
+        spellcheck="false"
+        placeholder="e.g. StormChaser99"
+    >
+
+    <label for="passwordInput" class="callsignLabel passwordLabel">
+        PASSWORD
+    </label>
+
+    <input
+        id="passwordInput"
+        class="callsignInput"
+        type="password"
+        minlength="6"
+        autocomplete="current-password"
+        placeholder="Enter password"
+    >
+
+    <div id="callsignError" class="callsignError"></div>
+
+</div>
 
             <!-- HOW TO PLAY BUTTON -->
             <button id="tutorialButton">
@@ -55,22 +72,19 @@
                 HOW TO PLAY?
             </button>
 
-
             <!-- START GAME BUTTON -->
             <button id="startGameButton">
                 <span>▶</span>
-                START CHASING
+                LOGIN & START
             </button>
 
-
             <div class="hint">
-                CLICK TO START
+                ENTER YOUR CALLSIGN AND PASSWORD
             </div>
 
         </div>
 
     </div>
-
 
     <!-- THREE.JS START PAGE -->
     <script type="module" src="../js/start.js"></script>

@@ -1620,3 +1620,6 @@ bottom:max(8px,env(safe-area-inset-bottom));
     letter-spacing: 0.5px;
     color: #ff9b9b;
 }
+.passwordLabel {
+    margin-top: 14px;
+}

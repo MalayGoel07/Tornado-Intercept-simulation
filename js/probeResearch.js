@@ -351,6 +351,7 @@ export function createProbeResearch(cfg){
       paidByTornado.set(budgetRef,(paidByTornado.get(budgetRef)||0)+reward);
       addCoins(reward);
     }
+    cfg.reportProbeReward?.(p,reward,p.networkId);
 
     const result={
       probeType:(PROBE_SPECS[r.type]||{}).label||r.type,

@@ -11,12 +11,13 @@ import { createRadarMap } from './radarMap.js';
 import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
 import { createFuelSystem } from './Fuel.js';
-import {createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,addDevTag,hasDevVehicleAccess,getLocalUid,grantDevVehicleToUid,revokeDevVehicleFromUid,updateDevInterceptorRainbow,setDevVehicleAccess,DEV_UID_ALLOWLIST} from './DevEvent.js';
+import {getDevColorTime,createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,addDevTag,hasDevVehicleAccess,getLocalUid,grantDevVehicleToUid,revokeDevVehicleFromUid,updateDevInterceptorRainbow,setDevVehicleAccess,DEV_UID_ALLOWLIST} from './DevEvent.js';
 import {loadPlayer, queueSave,grantDevFriendToPlayer } from './api.js';
 import {createReputationSystem} from './reputation.js';
 import {createAchievementSystem} from './achievment.js';
 import { createNetworkSystem } from './network.js';
 import { createRemotePlayerRenderer } from './remotePlayers.js';
+import { createRemoteProbeRenderer } from './remoteProbes.js';
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
 const scene = new THREE.Scene();
@@ -1077,7 +1078,28 @@ function addRandomHouse() {
   addBuilding(placement.position, width, depth, THREE.MathUtils.randFloat(12, 18), THREE.MathUtils.randInt(0, buildingMaterials.length - 1), placement.rotation, placement.drivewayLength);
   return true;
 }
+function createSeededRandom(seed) {
+  let s = seed >>> 0;
+  return function () {
+    s |= 0; s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const _originalMathRandom = Math.random;
+let WORLD_SEED = Date.now();
+try {
+  const seedRes = await fetch('http://127.0.0.1:8000/api/world/seed');
+  const seedData = await seedRes.json();
+  if (typeof seedData.seed === 'number') WORLD_SEED = seedData.seed;
+} catch (err) {
+  console.warn('Could not fetch shared world seed (offline?) - using a local one:', err);
+}
+Math.random = createSeededRandom(WORLD_SEED);
 while (structures.filter((structure) => structure.type === 'building').length < HOUSE_CAP && addRandomHouse()) {}
+Math.random = _originalMathRandom;
+
 function createLargeDebris(position, strength) {
   let sizeMultiplier = 0.8;
   let minCount = 4;
@@ -1535,7 +1557,9 @@ function updateWeather(dt) {
       groundDebris.splice(i, 1);
     }
   }
+  if (devEventSystem.isActive()) {
   devEventSystem.applyWeatherOverride();
+}
 }
 const VEHICLE_TIERS = [
   { name: 'Sedan', cost: 0, speed: 35, acceleration: 9, deceleration: 15, weight: 1.0, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 2, color: 0x996633, fuelCapacity: 1500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
@@ -1549,6 +1573,22 @@ VEHICLE_TIERS.push(DEV_VEHICLE_TIER);
 
 let unlockedTiers = [0];
 let currentTierIndex = 0;
+
+// Keep garage unlock state consistent even when older saves/API responses
+// contain string tier IDs such as ["0", "2"].
+function normalizeUnlockedTiers(value) {
+  if (!Array.isArray(value)) return [0];
+  const normalized = [...new Set(
+    value
+      .map(Number)
+      .filter((index) => Number.isInteger(index) && index >= 0 && index < VEHICLE_TIERS.length)
+  )];
+  if (!normalized.includes(0)) normalized.unshift(0);
+  return normalized;
+}
+function isTierUnlocked(index) {
+  return normalizeUnlockedTiers(unlockedTiers).includes(Number(index));
+}
 const userId = new URLSearchParams(window.location.search).get('uid');
 if (!userId) {
   window.location.replace('../index.html');
@@ -1565,22 +1605,63 @@ const achievementSystem=createAchievementSystem({
     queueSave(userId,snapshotForSave);
   }
 });
-loadPlayer(userId).then((save) => {
-  coins = save.money;
-  unlockedTiers =Array.isArray(save.unlockedTiers) && save.unlockedTiers.length? save.unlockedTiers: [0];
-  redeemedCodes =Array.isArray(save.redeemedCodes) ? save.redeemedCodes: [];
-  Object.assign(probeInventory,save.probeInventory || {});
-  vehicle.health = save.vehicleHealth;
-  devVehicleAccess=!!save.devVehicleAccess;
-  if(devVehicleAccess&&!unlockedTiers.includes(DEV_TIER_INDEX))unlockedTiers.push(DEV_TIER_INDEX);
-  reputationSystem.load(save.extra?.reputation);
-  achievementSystem.load(save.extra?.achievements);
-  if (unlockedTiers.includes(save.currentTierIndex)) {applyVehicleTier(save.currentTierIndex);}
-  updateCoinsUI();
+loadPlayer(userId, sessionStorage.getItem('authToken')).then((save) => {
+
+    coins = save.money;
+
+    unlockedTiers = normalizeUnlockedTiers(save.unlockedTiers);
+
+    redeemedCodes = Array.isArray(save.redeemedCodes)
+        ? save.redeemedCodes
+        : [];
+
+    Object.assign(
+        probeInventory,
+        save.probeInventory || {}
+    );
+
+    vehicle.health = save.vehicleHealth;
+
+    devVehicleAccess = !!save.devVehicleAccess;
+
+    if (
+        devVehicleAccess &&
+        !unlockedTiers.includes(DEV_TIER_INDEX)
+    ) {
+        unlockedTiers.push(DEV_TIER_INDEX);
+    }
+
+    reputationSystem.load(
+        save.extra?.reputation
+    );
+
+    achievementSystem.load(
+        save.extra?.achievements
+    );
+
+    if (
+        unlockedTiers.includes(
+            save.currentTierIndex
+        )
+    ) {
+        applyVehicleTier(
+            save.currentTierIndex
+        );
+    }
+
+    updateCoinsUI();
 
 }).catch((err) => {
-  console.warn('Could not load save:', err);
-  window.location.replace('../index.html');
+
+    console.warn(
+        'Could not load save:',
+        err
+    );
+
+    window.location.replace(
+        '../index.html'
+    );
+
 });
 
 let coins = 2000;
@@ -1646,7 +1727,9 @@ function addWheel(group,x,y,z,radius,width){
     m.userData.suspensionOffset=0;
     group.add(m);
     if(group===vehicleStyleGroups[3])tivWheels.push(m);
-    suspensionWheels.push(m);
+    // Remote vehicle builders reuse these detailed wheel builders, but their
+    // wheels must not enter the LOCAL suspension list.
+    if(!group.userData.remoteVehicle)suspensionWheels.push(m);
   }
 }
 function updateRoadTireSuspension(dt){
@@ -2201,28 +2284,55 @@ vehicleGroup.rotation.y = Math.PI;
 const vehicleSpawnPoint = vehicleGroup.position.clone();
 const vehicle = { position: vehicleGroup.position, heading: 0, velocity: 0, externalVelocity: new THREE.Vector3(), maxHealth: 100, health: 100, lastCoreLaunchTornado: null };
 const networkSystem = createNetworkSystem({
-  userId,
-  vehicle,
-  getVehicleTier: () => currentTierIndex,
-  getVehicleHealth: () => vehicle.health,
-  getDeploymentState: () => (currentTierIndex === 1 ? chaserDeploymentState : currentTierIndex === 3 ? tivDeploymentState : 'retracted'),
+    userId,
+    authToken: sessionStorage.getItem('authToken'),
+    vehicle,
+    getVehicleTier: () => currentTierIndex,
+    getVehicleHealth: () => vehicle.health,
+    getDeploymentState: () =>
+        currentTierIndex === 1
+            ? chaserDeploymentState
+            : currentTierIndex === 3
+                ? tivDeploymentState
+                : 'retracted',
+    getDevColorTime,
+    onProbeCorrection: (dt) => { coins += dt; updateCoinsUI(); },
+
 });
-const remotePlayerRenderer = createRemotePlayerRenderer(scene);
+const remotePlayerRenderer = createRemotePlayerRenderer(scene, {
+  0: buildTwistexStyleCar,
+  1: buildHeavyDutyChaser,
+  2: buildMIV,
+  3: buildTIV,
+  4: buildDevInterceptor
+});
+const remoteProbeRenderer = createRemoteProbeRenderer(scene);
 const tornadoByServerId = new Map();
 function syncServerTornadoes(dt) {
   if (!networkSystem.isConnected()) return;
+  for (let i = tornadoes.length - 1; i >= 0; i--) {
+  const tornado = tornadoes[i];
+
+  if (!tornado.serverManaged) {
+    disposeObject3D(tornado.group);
+    scene.remove(tornado.group);
+    tornadoes.splice(i, 1);
+  }
+}
   const seen = new Set();
   for (const [id, data] of networkSystem.remoteTornadoes) {
     seen.add(id);
     let tornado = tornadoByServerId.get(id);
     if (!tornado) {
-      const tc = TORNADO_CLASSES.find(c => c.name === data.className) || TORNADO_CLASSES[0];
-      tornado = createTornado(vehicle.position, tc, null, {
+    const tc = data.isDevEvent? devEventSystem.EF6_CLASS: (TORNADO_CLASSES.find(c => c.name === data.className) || TORNADO_CLASSES[0]);        
+    tornado = createTornado(vehicle.position, tc, null, {
         id, x: data.x, z: data.z, dirX: data.dirX, dirZ: data.dirZ,
         spinDirection: data.spinDirection, speed: data.speed,
+        isDevEvent: !!data.isDevEvent,
       });
       tornadoByServerId.set(id, tornado);
     }
+    tornado.isDevEvent = !!data.isDevEvent;
     tornado.spinDirection = data.spinDirection;
     tornado.direction.set(data.dirX, data.dirZ);
     tornado.speed = data.speed;
@@ -2861,7 +2971,7 @@ function getTornadoWind(tornado, position, out) {
 }
 function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=null,overrides=null){
   const tornadoClass=forcedClass||chooseTornadoClass();
-  if(!parent&&audioUnlocked){
+  if(!parent && audioUnlocked && !overrides?.isDevEvent){
     const mobileAlert=new Audio('../audio/tornadoMobile.mp3');
     mobileAlert.volume=0.04;
     mobileAlert.play().catch(()=>{});
@@ -3027,9 +3137,6 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
 setTimeout(() => {
   if (!networkSystem.isConnected() && tornadoes.length === 0) createTornado();
 }, 2000);
-function spawnDevTornado(tornadoClass){
-  return createTornado(vehicle.position, tornadoClass);
-}
 const TREE_CAP = 25;
 const VEGETATION_RESPAWN_INTERVAL = 90;
 const vegetationGroup = new THREE.Group();
@@ -3153,7 +3260,10 @@ function updateVegetation(dt){
   vegetationRespawnTimer=0;
   while(trees.length<TREE_CAP&&addTree()){}
 }
+Math.random = createSeededRandom(WORLD_SEED + 1);
 while(trees.length<TREE_CAP&&addTree()){}
+Math.random = _originalMathRandom;
+
 let probeCooldown = 0;
 const PROBE_COOLDOWN_TIME = 10.0;
 const PROBE_LIFETIME = 60;
@@ -3187,6 +3297,9 @@ const probeResearch = createProbeResearch({
     achievementSystem.record('probe-core',{className:t.class?.name});
     reputationSystem.record('tornado-core',{className:t.class?.name});
     queueSave(userId,snapshotForSave);
+  },
+  reportProbeReward: (p, reward) => {
+    if (p.networkId) networkSystem.finishProbe(p.networkId, reward);
   }
 });
 const pmat=(color,metalness,roughness,extra={})=>new THREE.MeshStandardMaterial({color,metalness,roughness,...extra});
@@ -3370,6 +3483,8 @@ function tryDropProbe(){
     lifetime:probeResearch.specs[activeProbeType]?probeResearch.specs[activeProbeType].life:PROBE_LIFETIME,
     payoutTimer:0,
   };
+  probeEntry.networkId = `${userId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  networkSystem.deployProbe(probeEntry.networkId, activeProbeType, marker.position.x, marker.position.z);
   probeMarkers.push(probeEntry);
   probeResearch.attach(probeEntry);
   reputationSystem.record('probe-deploy',{probeType:activeProbeType});
@@ -3381,6 +3496,7 @@ function retrieveProbe(p){
   probeResearch.finish(p,'retrieved');
   scene.remove(p.mesh);
   probeMarkers.splice(idx,1);
+  networkSystem.removeProbe(p.networkId);
   if(totalProbeCount()<VEHICLE_TIERS[currentTierIndex].probeCapacity)probeInventory[p.probeType]+=1;
   return true;
 }
@@ -3546,9 +3662,21 @@ function redeemCode(rawCode) {
   const code = (rawCode || '').trim().toUpperCase();
   const feedbackEl = document.getElementById('codeRedeemFeedback');
   const setFeedback = (text, color) => { if (!feedbackEl) return; feedbackEl.textContent = text; feedbackEl.style.color = color; };
-  const devResult = devEventSystem.tryHandleCode(rawCode);
-  if (devResult.handled) {
-    setFeedback(devResult.message, devResult.ok ? '#4dff88' : '#ff5c5c');
+  if (code === 'DEVSTORM-EF6-9X4Q') {
+    const sent = networkSystem.triggerDevEvent(code);
+
+    if (sent) {
+      setFeedback(
+        'EF6 event request sent to server.',
+        '#4dff88'
+      );
+    } else {
+      setFeedback(
+        'Not connected to multiplayer server.',
+        '#ff5c5c'
+      );
+    }
+
     return;
   }
   if (!code) { setFeedback('Enter a code first.', '#ffb52e'); return; }
@@ -3591,12 +3719,18 @@ function createCodeRedeemUI() {
 createCodeRedeemUI();
 function renderGarage() {
   garageListEl.innerHTML = '';
+  unlockedTiers = normalizeUnlockedTiers(unlockedTiers);
+
   VEHICLE_TIERS.forEach((tier, i) => {
     if (tier.devOnly && !hasDevVehicleAccess()) return;
-    const unlocked = unlockedTiers.includes(i);
-    const equipped = i === currentTierIndex;
+
+    const unlocked = isTierUnlocked(i);
+    const equipped = Number(i) === Number(currentTierIndex);
     const card = document.createElement('div');
     card.className = 'vehicleCard' + (unlocked ? '' : ' locked') + (equipped ? ' equipped' : '');
+    card.style.pointerEvents = 'auto';
+    card.style.position = 'relative';
+
     card.innerHTML = `
       <h3>${tier.name}</h3>
       <p>Speed: ${tier.speed}</p>
@@ -3605,22 +3739,33 @@ function renderGarage() {
       <p>Probe capacity: ${tier.probeCapacity}</p>
       <p>${unlocked ? (equipped ? 'Equipped' : 'Tap to equip') : 'Cost: ' + tier.cost + ' coins'}</p>
     `;
-    card.addEventListener('click', () => {
-      if (unlocked) {
-        applyVehicleTier(i);
-        queueSave(userId, snapshotForSave);
+
+    card.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+
+      // Re-check against the live unlock state instead of the value captured
+      // when this card was rendered.
+      if (isTierUnlocked(i)) {
+        if (Number(currentTierIndex) !== i) {
+          applyVehicleTier(i);
+          queueSave(userId, snapshotForSave);
+        }
         renderGarage();
-      } else if (coins >= tier.cost) {
+        return;
+      }
+
+      if (coins >= tier.cost) {
         coins -= tier.cost;
-        unlockedTiers.push(i);
-      
-        queueSave(userId, snapshotForSave);
-      
+        if (!isTierUnlocked(i)) unlockedTiers.push(i);
+        unlockedTiers = normalizeUnlockedTiers(unlockedTiers);
         applyVehicleTier(i);
         updateCoinsUI();
+        queueSave(userId, snapshotForSave);
         renderGarage();
       }
     });
+
     garageListEl.appendChild(card);
   });
 }
@@ -3993,7 +4138,7 @@ function updateTornado(dt) {
         trailPoint.age += dt;
         if (trailPoint.age >= TORNADO_TRAIL_MAX_AGE) tornado.minimapTrail.splice(ti, 1);
       }
-      if (tornado.speedTimer >= TORNADO_SPEED_INTERVAL) {
+      if (!tornado.serverManaged && tornado.speedTimer >= TORNADO_SPEED_INTERVAL) {
         tornado.speedTimer = 0;
         tornado.speed = THREE.MathUtils.clamp(tornado.speed + THREE.MathUtils.randFloat(-3, 3), 3, 5);
       }
@@ -4103,8 +4248,7 @@ function updateProbes(dt){
   for(let i=probeMarkers.length-1;i>=0;i--){
     const p=probeMarkers[i];
     p.lifetime-=dt;
-    if(p.lifetime<=0){probeResearch.finish(p,'expired');scene.remove(p.mesh);probeMarkers.splice(i,1);continue;}
-    probeResearch.sample(p,dt);
+  if(p.lifetime<=0){probeResearch.finish(p,'expired');scene.remove(p.mesh);probeMarkers.splice(i,1);networkSystem.removeProbe(p.networkId);continue;}    probeResearch.sample(p,dt);
     if(p.probeType==='radar'){
       if(p.mesh.userData.radarGroup)p.mesh.userData.radarGroup.rotation.y+=dt*1.8;
       if(p.mesh.userData.statusLight){p.blink=(p.blink||0)+dt*4;p.mesh.userData.statusLight.material.emissiveIntensity=1.5+Math.sin(p.blink)*1.2;}
@@ -4113,15 +4257,14 @@ function updateProbes(dt){
     }
     const tornado=probeResearch.activeTornado(p);
     if(!tornado){
-      if(probeResearch.shouldEnd(p)){probeResearch.finish(p,'complete');scene.remove(p.mesh);probeMarkers.splice(i,1);}
+      if(probeResearch.shouldEnd(p)){probeResearch.finish(p,'complete');scene.remove(p.mesh);probeMarkers.splice(i,1);networkSystem.removeProbe(p.networkId);}
       continue;
     }
     const closestDistance=p.research.cur.dist;
     const depth=THREE.MathUtils.clamp(1-closestDistance/tornado.dangerRadius,0,1);
     const baseDamage=PROBE_DAMAGE_BY_CLASS[tornado.class.name]||5;
     p.hp-=(baseDamage+depth*baseDamage*2)*dt;
-    if(p.hp<=0){probeResearch.finish(p,'destroyed');scene.remove(p.mesh);probeMarkers.splice(i,1);continue;}
-    if(p.mesh.userData.sensorRing)p.mesh.userData.sensorRing.rotation.z+=dt*1.5;
+    if(p.hp<=0){probeResearch.finish(p,'destroyed');scene.remove(p.mesh);probeMarkers.splice(i,1);networkSystem.removeProbe(p.networkId);continue;}    if(p.mesh.userData.sensorRing)p.mesh.userData.sensorRing.rotation.z+=dt*1.5;
     if(p.mesh.userData.antennaTip){p.blink=(p.blink||0)+dt*5;p.mesh.userData.antennaTip.material.emissiveIntensity=1.5+Math.sin(p.blink)*0.8;}
     if(p.mesh.userData.fan)p.mesh.userData.fan.rotation.y+=dt*8;
     if(p.mesh.userData.scanner)p.mesh.userData.scanner.rotation.y+=dt*3;
@@ -4382,21 +4525,14 @@ function snapshotForSave(){
   };
 }
 
-const devEventSystem=createDevEventSystem({
+const devEventSystem = createDevEventSystem({
   scene,
-  vehicle,
-  vehicleGroup,
-  tornadoes,
-  createTornado,
-   spawnDevTornado,
-  disposeObject3D,
   cloudLayer,
   setRain,
-  getGroundSize: () => groundSize,
-  DEV_TIER_INDEX,
-  currentTierIndex,
-  audioBasePath:'../audio/'
+  getRemoteDevEvent: () =>networkSystem.getRemoteDevEvent(),
+  audioBasePath: '../audio/',
 });
+
 const devSidebarTab=document.getElementById('devSidebarTab');
 const devSidebar=document.getElementById('devSidebar');
 const devEf6Button=document.getElementById('devEf6Button');
@@ -4411,22 +4547,44 @@ devSidebarTab?.addEventListener('click',()=>{
   devSidebarTab.textContent=devSidebar.classList.contains('open')?'‹':'›';
 });
 
-devEf6Button?.addEventListener('click',()=>{
-  devEventSystem.triggerEF6();
-});
-const devTornadoButtons=document.getElementById('devTornadoButtons');
+devEf6Button?.addEventListener('click', () => {
+  const sent = networkSystem.triggerDevEvent(
+    'DEVSTORM-EF6-9X4Q'
+  );
 
-if(hasDevVehicleAccess()){
-  TORNADO_CLASSES.forEach(tornadoClass=>{
-    const button=document.createElement('button');
-    button.className='devTornadoButton';
-    button.textContent=`SPAWN ${tornadoClass.name}`;
-    button.addEventListener('click',()=>{
-      devEventSystem.spawnManualTornado(tornadoClass);
+  if (!sent) {
+    console.warn(
+      'DEV EF6 event: multiplayer server not connected.'
+    );
+  }
+});
+const devTornadoButtons = document.getElementById('devTornadoButtons');
+
+if (hasDevVehicleAccess() && devTornadoButtons) {
+  TORNADO_CLASSES
+    .filter(tornadoClass => tornadoClass.name !== 'EF6')
+    .forEach(tornadoClass => {
+      const button = document.createElement('button');
+
+      button.className = 'devTornadoButton';
+      button.textContent = `SPAWN ${tornadoClass.name}`;
+
+      button.addEventListener('click', () => {
+  const sent = networkSystem.triggerDevTornado(
+    tornadoClass.name
+  );
+
+  if (!sent) {
+    console.warn(
+      'DEV tornado: multiplayer server not connected.'
+    );
+  }
+});
+
+      devTornadoButtons.appendChild(button);
     });
-    devTornadoButtons.appendChild(button);
-  });
 }
+
 achievementSystem.mountUI();
 reputationSystem.render();
 
@@ -4545,6 +4703,7 @@ function animate() {
   updateSunsetSky(dt)
   updateTIVDeployment(dt);
   updateChaserDeployment(dt);
+  networkSystem.update(dt);
   devEventSystem.update(dt);
   stormRadar.setOverloaded(devEventSystem.getState() === 'active');
   updateDevInterceptorRainbow(dt);
@@ -4564,9 +4723,9 @@ function animate() {
   updateDayNightCycle(dt);
   updateWeather(dt);
   updateProbes(dt);
-  networkSystem.update(dt);
   syncServerTornadoes(dt);
   remotePlayerRenderer.update(networkSystem.remotePlayers);
+  remoteProbeRenderer.update(networkSystem.remoteProbes);
   uiUpdateAccumulator += dt;
   if (uiUpdateAccumulator >= UI_UPDATE_INTERVAL) {
     uiUpdateAccumulator = 0;

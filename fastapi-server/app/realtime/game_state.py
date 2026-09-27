@@ -22,7 +22,6 @@ VEHICLE_MAX_SPEEDS = {
     4: 80,   # dev vehicle — generous, not meant to be tight
 }
 
-
 @dataclass
 class PlayerState:
     user_id: str
@@ -35,11 +34,11 @@ class PlayerState:
     vehicle_tier: int = 0
     vehicle_health: float = 100.0
     deployment_state: str = "retracted"
+    dev_color_time: float = 0.0
     last_update: float = field(default_factory=time.time)
 
     def to_public_dict(self) -> dict:
         return {
-            "userId": self.user_id,
             "x": self.x,
             "y": self.y,
             "z": self.z,
@@ -48,6 +47,7 @@ class PlayerState:
             "vehicleTier": self.vehicle_tier,
             "vehicleHealth": self.vehicle_health,
             "deploymentState": self.deployment_state,
+            "devColorTime": self.dev_color_time,
         }
 
 
@@ -102,11 +102,18 @@ class GameRoom:
         player.vehicle_tier = tier
         player.vehicle_health = float(payload.get("vehicleHealth", player.vehicle_health))
         player.deployment_state = str(payload.get("deploymentState", player.deployment_state))
+        player.dev_color_time = float(payload.get("devColorTime", player.dev_color_time))
         player.last_update = now
         return True
 
     def snapshot(self) -> dict:
-        return {sid: p.to_public_dict() for sid, p in self.players.items()}
+        return {
+    p.user_id: {
+        **p.to_public_dict(),
+        "userId": p.user_id,
+    }
+    for p in self.players.values()
+}
 
 
 room = GameRoom()
