@@ -17,7 +17,7 @@ export const DEV_VEHICLE_TIER = {
   name: 'DIV',
   devOnly: true,
   cost: 0,
-  speed: 50,
+  speed: 100,
   acceleration: 50,
   deceleration: 200,
   weight: 10,

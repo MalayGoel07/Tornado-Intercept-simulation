@@ -196,7 +196,7 @@ const SCREEN_SHAKE_CORE_BOOST = 5;
 const SCREEN_SHAKE_BY_CLASS = {EF1: 0.5,EF2: 0.75,EF3: 1,EF4: 1.25,EF5: 1.5, EF6:3};
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 3));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -362,7 +362,7 @@ const sunMesh=new THREE.Mesh(
   })
 );sunMesh.visible = true;
 scene.add(sunMesh);
-const groundSize = 1200;
+const groundSize = 2200;
 const groundTexture = createSurfaceTexture('#31472a', ['#1e301d', '#49623b', '#6e7540'], 36, 36);
 const groundMaterial = new THREE.MeshStandardMaterial({ color: 0x6f8562, map: groundTexture, roughness: 0.92, metalness: 0.02 });
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(groundSize, groundSize),groundMaterial);
@@ -550,7 +550,7 @@ function addRoad(position, size) {
   road.position.copy(position);
   const surface = new THREE.Mesh(new THREE.BoxGeometry(size.x, 0.08, size.z),roadMaterial);
   surface.position.y = 0.04;
-  surface.receiveShadow = true;
+  surface.receiveShadow = false;
   road.add(surface);
   const isHorizontal = size.x > size.z;
   const roadLength = isHorizontal ? size.x : size.z;
@@ -565,7 +565,7 @@ function addRoad(position, size) {
     road.add(curb);
     const sidewalk = new THREE.Mesh(new THREE.BoxGeometry(isHorizontal ? roadLength : ROAD_SIDEWALK_WIDTH,0.075,isHorizontal ? ROAD_SIDEWALK_WIDTH : roadLength),sidewalkMaterial);
     sidewalk.position.set(isHorizontal ? 0 : side * (roadWidth / 2 + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH / 2),ROAD_CURB_HEIGHT + 0.035,isHorizontal ? side * (roadWidth / 2 + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH / 2) : 0);
-    sidewalk.receiveShadow = true;
+    sidewalk.receiveShadow = false;
     road.add(sidewalk);
     const seamCount = Math.max(2, Math.round(roadLength / 10));
     const seamGeo = isHorizontal ? roadSeamHGeo : roadSeamVGeo;
@@ -619,9 +619,8 @@ function generateRoads(count, spacing, roadLength) {
   }
 }
 generateRoads(ROAD_LAYOUT.count, ROAD_LAYOUT.spacing, ROAD_LAYOUT.length);
-
-// --- replaces everything from `const bypassGroup=...` through
-//     `function getDrivingSurfaceY(...)` ---
+addRoad(new THREE.Vector3(0, 0, groundSize * 0.42), new THREE.Vector3(900, 1, ROAD_LAYOUT.halfWidth * 2));
+addRoad(new THREE.Vector3(groundSize * 0.42, 0, 0), new THREE.Vector3(ROAD_LAYOUT.halfWidth * 2, 1, 900));
 
 const bypassGroup=new THREE.Group();
 scene.add(bypassGroup);
@@ -639,8 +638,8 @@ function addBypassBox(size,position,material,rotationZ=0){
   const mesh=new THREE.Mesh(new THREE.BoxGeometry(size.x,size.y,size.z),material);
   mesh.position.set(position.x,position.y,position.z);
   mesh.rotation.x=rotationZ;
-  mesh.castShadow=true;
-  mesh.receiveShadow=true;
+  mesh.castShadow=false;
+  mesh.receiveShadow=false;
   bypassGroup.add(mesh);
   return mesh;
 }
@@ -655,7 +654,7 @@ function addBypassBarrierSegment(x,surfaceY,z,length,rotationY=0){
   bypassGroup.add(group);
   const base=new THREE.Mesh(new THREE.BoxGeometry(length,0.5,0.62),bypassBarrierMat);
   base.position.y=0.25;
-  base.castShadow=true;base.receiveShadow=true;
+  base.castShadow=false;base.receiveShadow=false;
   group.add(base);
   const mid=new THREE.Mesh(new THREE.BoxGeometry(length,0.36,0.4),bypassBarrierMat);
   mid.position.y=0.5+0.18;
@@ -681,16 +680,16 @@ function addBypassPier(x,z,surfaceY){
   for(const side of [-1,1]){
     const col=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.68,colHeight,12),bypassSupportMat);
     col.position.set(side*colOffset,colHeight/2,0);
-    col.castShadow=true;col.receiveShadow=true;
+    col.castShadow=false;col.receiveShadow=false;
     group.add(col);
     const footing=new THREE.Mesh(new THREE.BoxGeometry(1.7,0.5,2.3),bypassSupportMat);
     footing.position.set(side*colOffset,0.25,0);
-    footing.receiveShadow=true;
+    footing.receiveShadow=false;
     group.add(footing);
   }
   const cap=new THREE.Mesh(new THREE.BoxGeometry(BYPASS.width*0.74,capThickness,2.0),bypassPierCapMat);
   cap.position.y=capBottomY+capThickness/2;
-  cap.castShadow=true;cap.receiveShadow=true;
+  cap.castShadow=false;cap.receiveShadow=false;
   group.add(cap);
   return group;
 }
@@ -769,7 +768,7 @@ function addBypassRamp(rampX){
     bypassGroup.add(group);
     const base=new THREE.Mesh(new THREE.BoxGeometry(0.62,0.5,railLength),bypassBarrierMat);
     base.position.y=0.25;
-    base.castShadow=true;base.receiveShadow=true;
+    base.castShadow=false;base.receiveShadow=false;
     group.add(base);
     const mid=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.36,railLength),bypassBarrierMat);
     mid.position.y=0.5+0.18;
@@ -791,7 +790,7 @@ function addBypassRamp(rampX){
       const h=Math.max(0.15,Math.min(yAtMid,3.2));
       const seg=new THREE.Mesh(new THREE.BoxGeometry(0.45,h,wingLength/wingSteps+0.05),bypassAbutmentMat);
       seg.position.set(rampX+s*(sideOffset+0.35),h/2,zMid);
-      seg.receiveShadow=true;
+      seg.receiveShadow=false;
       bypassGroup.add(seg);
     }
   }
@@ -921,6 +920,257 @@ function addIntersectionCrosswalks() {
   stopLineBatcher.flush();
 }
 addIntersectionCrosswalks();
+const dirtTrackTexture = createSurfaceTexture('#5c4a34', ['#4a3a28', '#6e5940', '#3f3122'], 8, 40);
+const dirtTrackMaterial = new THREE.MeshStandardMaterial({ color: 0x8a7259, map: dirtTrackTexture, roughness: 1 });
+const OFFROAD_ZONES = [];
+function addDirtTrack(points, width = 7) {
+  const group = new THREE.Group();
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i], b = points[i + 1];
+    const dx = b.x - a.x, dz = b.y - a.y;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.01) continue;
+    const geo = new THREE.PlaneGeometry(width, len, 6, 16);
+    const pos = geo.attributes.position;
+    for (let v = 0; v < pos.count; v++) pos.setZ(v, THREE.MathUtils.randFloat(-0.06, 0.06));
+    geo.computeVertexNormals();
+    const seg = new THREE.Mesh(geo, dirtTrackMaterial);
+    seg.rotation.x = -Math.PI / 2;
+    seg.rotation.z = Math.PI / 2 - Math.atan2(dz, dx);
+    seg.position.set((a.x + b.x) / 2, 0.05, (a.y + b.y) / 2);
+    group.add(seg);
+    OFFROAD_ZONES.push({ a, b, halfWidth: width / 2 });
+  }
+  scene.add(group);
+  return group;
+}
+function isPointOnDirtTrack(x, z, margin = 0) {
+  for (const zone of OFFROAD_ZONES) {
+    const { a, b, halfWidth } = zone;
+    const abx = b.x - a.x, abz = b.y - a.y;
+    const t = THREE.MathUtils.clamp(((x - a.x) * abx + (z - a.y) * abz) / (abx * abx + abz * abz || 1), 0, 1);
+    if (Math.hypot(x - (a.x + abx * t), z - (a.y + abz * t)) <= halfWidth + margin) return true;
+  }
+  return false;
+}
+const LAB_POSITION = new THREE.Vector3(-groundSize * 0.42, 0, -groundSize * 0.42);
+const VILLAGE_CENTER = new THREE.Vector3(groundSize * 0.36, 0, groundSize * 0.4);
+function buildRusticHouse(position, rotation) {
+  addBuilding(position, THREE.MathUtils.randFloat(9, 15), THREE.MathUtils.randFloat(8, 13), THREE.MathUtils.randFloat(5, 7), THREE.MathUtils.randInt(0, buildingMaterials.length - 1), rotation, THREE.MathUtils.randFloat(3, 7));
+}
+function addVillage(center, houseCount = 12) {
+  const spots = [];
+  const placed = [];
+  for (let i = 0; i < houseCount; i++) {
+    let position = null, rotation = 0;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const angle = (i / houseCount) * Math.PI * 2 + THREE.MathUtils.randFloat(-0.35, 0.35);
+      const radius = THREE.MathUtils.randFloat(40, 140);
+      const candidate = new THREE.Vector3(center.x + Math.cos(angle) * radius, 0, center.z + Math.sin(angle) * radius);
+      const tooClose = placed.some(p => candidate.distanceTo(p) < 22);
+      if (!tooClose) { position = candidate; rotation = Math.random() * Math.PI * 2; break; }
+    }
+    if (!position) continue;
+    buildRusticHouse(position, rotation);
+    placed.push(position);
+    spots.push(new THREE.Vector2(position.x, position.z));
+  }
+  const nearestRoadZ = Math.round(center.z / ROAD_LAYOUT.spacing) * ROAD_LAYOUT.spacing;
+  const roadEdgeX = THREE.MathUtils.clamp(center.x, -ROAD_LAYOUT.length / 2, ROAD_LAYOUT.length / 2);
+  addDirtTrack([new THREE.Vector2(roadEdgeX, nearestRoadZ), new THREE.Vector2(center.x, center.z)], 8);
+  addDirtTrack([new THREE.Vector2(center.x, center.z), ...spots, spots[0]], 5);
+}
+function computeCityEdgePoint(target) {
+  const halfLength = ROAD_LAYOUT.length / 2;
+  const scale = halfLength / Math.max(Math.abs(target.x), Math.abs(target.z), 0.001);
+  return new THREE.Vector2(target.x * scale, target.z * scale);
+}
+const labCityEdge = computeCityEdgePoint(LAB_POSITION);
+function addStraightRoad(from, to, width = 9) {
+  const dx = to.x - from.x, dz = to.y - from.y;
+  const len = Math.hypot(dx, dz);
+  const angle = Math.atan2(dz, dx);
+  const group = new THREE.Group();
+  group.position.set((from.x + to.x) / 2, 0, (from.y + to.y) / 2);
+  group.rotation.y = -angle;
+  const surface = new THREE.Mesh(new THREE.PlaneGeometry(len, width), roadMaterial);
+  surface.rotation.x = -Math.PI / 2;
+  surface.position.y = 0.05;
+  group.add(surface);
+  const stripeCount = Math.max(2, Math.round(len / 6));
+  for (let i = 0; i < stripeCount; i++) {
+    const t = (i + 0.5) / stripeCount - 0.5;
+    const stripe = new THREE.Mesh(new THREE.PlaneGeometry(3, 0.16), roadLineMaterial);
+    stripe.rotation.x = -Math.PI / 2;
+    stripe.position.set(t * len, 0.09, 0);
+    group.add(stripe);
+  }
+  scene.add(group);
+  return group;
+}
+addStraightRoad(labCityEdge, new THREE.Vector2(LAB_POSITION.x, LAB_POSITION.z));
+const labMetalTexture = createSurfaceTexture('#c7cbce', ['#aeb2b5', '#dfe2e4', '#9a9ea1'], 3, 26);
+const labMetalMat = new THREE.MeshStandardMaterial({ color: 0xd2d5d7, map: labMetalTexture, roughness: 0.75, metalness: 0.15 });
+const labPanelTexture = createSurfaceTexture('#123a5e', ['#0c2c48', '#1c4b73', '#0a2440'], 2, 18);
+const labPanelMat = new THREE.MeshStandardMaterial({ color: 0x1c4d78, map: labPanelTexture, roughness: 0.4, metalness: 0.3 });
+const labTrimMat = new THREE.MeshStandardMaterial({ color: 0x3a4148, roughness: 0.6, metalness: 0.4 });
+const labDarkMat = new THREE.MeshStandardMaterial({ color: 0x14171a, roughness: 0.7, metalness: 0.3 });
+const labConcreteMat = new THREE.MeshStandardMaterial({ color: 0x9a978d, roughness: 0.9 });
+const labDishMat = new THREE.MeshStandardMaterial({ color: 0xd8dadb, roughness: 0.45, metalness: 0.35, side: THREE.DoubleSide });
+const labFenceMat = new THREE.MeshStandardMaterial({ color: 0x2c2f31, metalness: 0.6, roughness: 0.5 });
+const labUtilityMat = new THREE.MeshStandardMaterial({ color: 0x4a4d50, roughness: 0.6, metalness: 0.35 });
+const labPipeMat = new THREE.MeshStandardMaterial({ color: 0xe6e8e9, roughness: 0.35, metalness: 0.25 });
+
+function addLaboratory(position) {
+  const width = 46, depth = 22, lowHeight = 8, backHeight = 13;
+  const group = new THREE.Group();
+  group.position.copy(position);
+
+  const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(width, lowHeight, depth), labMetalMat);
+  lowerBody.position.set(0, lowHeight / 2, 0);
+  group.add(lowerBody);
+
+  const upperBody = new THREE.Mesh(new THREE.BoxGeometry(width * 0.62, backHeight, depth * 0.82), labPanelMat);
+  upperBody.position.set(-width * 0.06, backHeight / 2, -depth * 0.05);
+  group.add(upperBody);
+
+  const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(width + 0.3, 0.35, depth + 0.3), labTrimMat);
+  roofTrim.position.set(0, lowHeight + 0.18, 0);
+  group.add(roofTrim);
+
+  const putAt = (x, y, z, rx = 0, ry = 0, rz = 0) => {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz));
+    return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1));
+  };
+
+  const batcher = createBatcher(group);
+  for (let i = 0; i < 2; i++) {
+    const doorX = -width * 0.32 + i * width * 0.4;
+    batcher.add(new THREE.BoxGeometry(6.5, 5.2, 0.15), labDarkMat, putAt(doorX, 2.6, depth / 2 + 0.08));
+    for (let r = 0; r < 5; r++) batcher.add(new THREE.BoxGeometry(6.3, 0.06, 0.05), labTrimMat, putAt(doorX, 0.6 + r * 1.05, depth / 2 + 0.16));
+  }
+  batcher.add(new THREE.BoxGeometry(1.4, 3, 0.15), labDarkMat, putAt(width * 0.05, 1.5, depth / 2 + 0.08));
+  batcher.add(new THREE.CylinderGeometry(0.18, 0.18, 0.1, 10), labTrimMat, putAt(width * 0.05 + 0.7, 2.4, depth / 2 + 0.2, Math.PI / 2));
+  batcher.add(new THREE.BoxGeometry(2.4, 2.6, 0.1), labTrimMat, putAt(width * 0.24, 6.6, depth / 2 + 0.08));
+  for (let i = 0; i < 2; i++) {
+    const vx = -width * 0.35 + i * width * 0.15;
+    batcher.add(new THREE.CylinderGeometry(0.55, 0.6, 1.3, 12), labPipeMat, putAt(vx, lowHeight + 0.85, -depth * 0.15));
+    batcher.add(new THREE.CylinderGeometry(0.42, 0.42, 0.3, 12), labDarkMat, putAt(vx, lowHeight + 1.55, -depth * 0.15));
+  }
+  for (const [px, pz] of [[width * 0.12, depth / 2], [width * 0.16, depth / 2]]) {
+    batcher.add(new THREE.CylinderGeometry(0.15, 0.15, 4.5, 8), labPipeMat, putAt(px, lowHeight - 1.5, pz + 0.4));
+    batcher.add(new THREE.CylinderGeometry(0.15, 0.15, 2.0, 8), labPipeMat, putAt(px, lowHeight + 0.3, pz + 0.4, Math.PI / 2));
+  }
+  for (let i = 0; i < 4; i++) batcher.add(new THREE.BoxGeometry(1.0, 2.0, 0.4), labConcreteMat, putAt(width * 0.1 + i * 2.2, 1.0, depth / 2 + 3.0));
+  for (let i = 0; i < 2; i++) batcher.add(new THREE.BoxGeometry(1.4, 1.8, 1.0), labUtilityMat, putAt(width * 0.32 + i * 1.8, 0.9, depth / 2 + 4.4));
+  batcher.flush();
+
+  const towerBaseR = 2.4, towerTopR = 1.1, towerHeight = 24;
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(towerTopR, towerBaseR, towerHeight, 16), labConcreteMat);
+  tower.position.set(width * 0.42, towerHeight / 2, 0);
+  group.add(tower);
+  const towerNeck = new THREE.Mesh(new THREE.CylinderGeometry(towerTopR * 0.75, towerTopR, 3, 16), labConcreteMat);
+  towerNeck.position.set(width * 0.42, towerHeight + 1.5, 0);
+  group.add(towerNeck);
+  const platform = new THREE.Mesh(new THREE.CylinderGeometry(towerTopR * 1.8, towerTopR * 1.8, 0.4, 16), labTrimMat);
+  platform.position.set(width * 0.42, towerHeight + 3.2, 0);
+  group.add(platform);
+
+  const railBatcher = createBatcher(group);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    railBatcher.add(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 6), labTrimMat, putAt(width * 0.42 + Math.cos(a) * towerTopR * 1.8, towerHeight + 3.95, Math.sin(a) * towerTopR * 1.8));
+  }
+  railBatcher.flush();
+
+  const dishGroup = new THREE.Group();
+  dishGroup.position.set(width * 0.42, towerHeight + 5.5, 0);
+  dishGroup.rotation.x = -0.75;
+  group.add(dishGroup);
+  const DISH_R = 9, DISH_DEPTH = 2.6;
+  const shellPoints = [];
+  for (let i = 0; i <= 16; i++) shellPoints.push(new THREE.Vector2((DISH_R * i) / 16, DISH_DEPTH * (i / 16) ** 2));
+  dishGroup.add(new THREE.Mesh(new THREE.LatheGeometry(shellPoints, 40), labDishMat));
+  const dishRim = new THREE.Mesh(new THREE.TorusGeometry(DISH_R, 0.18, 8, 48), labTrimMat);
+  dishRim.rotation.x = Math.PI / 2;
+  dishRim.position.y = DISH_DEPTH;
+  dishGroup.add(dishRim);
+  const dishBatcher = createBatcher(dishGroup);
+  for (let i = 0; i < 12; i++) dishBatcher.add(new THREE.BoxGeometry(0.15, 0.1, DISH_R * 0.96), labTrimMat, putAt(0, DISH_DEPTH * 0.5, 0, 0, (i / 12) * Math.PI * 2, 0));
+  const focus = (DISH_R * DISH_R) / (4 * DISH_DEPTH);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const start = new THREE.Vector3(Math.cos(a) * DISH_R, DISH_DEPTH, Math.sin(a) * DISH_R);
+    const dir = new THREE.Vector3(0, focus, 0).sub(start);
+    const len = dir.length();
+    const mid = start.clone().add(dir.clone().multiplyScalar(0.5));
+    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    dishBatcher.add(new THREE.CylinderGeometry(0.1, 0.1, len, 6), labTrimMat, new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(1, 1, 1)));
+  }
+  dishBatcher.flush();
+  const feedHorn = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.4, 10), labDarkMat);
+  feedHorn.position.set(0, focus, 0);
+  feedHorn.rotation.x = Math.PI;
+  dishGroup.add(feedHorn);
+
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const top = new THREE.Vector3(width * 0.42, towerHeight * 0.55, 0);
+    const bottom = new THREE.Vector3(width * 0.42 + Math.cos(a) * towerHeight * 0.55, 0, Math.sin(a) * towerHeight * 0.55);
+    const dir = bottom.clone().sub(top);
+    const len = dir.length();
+    const mid = top.clone().add(dir.clone().multiplyScalar(0.5));
+    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, len, 4), labTrimMat);
+    wire.position.copy(mid);
+    wire.quaternion.copy(quat);
+    group.add(wire);
+  }
+
+  const fenceRadius = Math.max(width, depth * 2) * 0.95;
+  const fenceBatcher = createBatcher(group);
+  for (let i = 0; i < 44; i++) {
+    const a = (i / 44) * Math.PI * 2;
+    fenceBatcher.add(new THREE.CylinderGeometry(0.07, 0.07, 2.3, 6), labFenceMat, putAt(Math.cos(a) * fenceRadius, 1.15, Math.sin(a) * fenceRadius));
+  }
+  fenceBatcher.flush();
+
+  group.traverse(o => { o.castShadow = false; o.receiveShadow = false; });
+  scene.add(group);
+  structures.push({ object: group, type: 'laboratory', destroyed: false });
+  return group;
+}
+addLaboratory(LAB_POSITION);
+function addPerimeterRoad(radius, width = 10) {
+  const corners = [
+    new THREE.Vector2(-radius, -radius), new THREE.Vector2(radius, -radius),
+    new THREE.Vector2(radius, radius), new THREE.Vector2(-radius, radius),
+    new THREE.Vector2(-radius, -radius)
+  ];
+  for (let i = 0; i < corners.length - 1; i++) addStraightRoad(corners[i], corners[i + 1], width);
+  return corners;
+}
+const PERIMETER_RADIUS = groundSize * 0.46;
+addPerimeterRoad(PERIMETER_RADIUS, 10);
+const BRANCH_OFFSETS = [-0.6, -0.2, 0.25, 0.65];
+function addPerimeterBranches(radius, depth = 240, width = 7) {
+  const sides = [
+    { fixed: -radius, varies: 'x', dir: new THREE.Vector2(0, 1) },
+    { fixed: radius,  varies: 'x', dir: new THREE.Vector2(0, -1) },
+    { fixed: -radius, varies: 'z', dir: new THREE.Vector2(1, 0) },
+    { fixed: radius,  varies: 'z', dir: new THREE.Vector2(-1, 0) }
+  ];
+  for (const side of sides) {
+    for (const frac of BRANCH_OFFSETS) {
+      const varyingCoord = frac * radius * 0.85;
+      const start = side.varies === 'x' ? new THREE.Vector2(varyingCoord, side.fixed) : new THREE.Vector2(side.fixed, varyingCoord);
+      const end = start.clone().add(side.dir.clone().multiplyScalar(depth));
+      addStraightRoad(start, end, width);
+    }
+  }
+}
+addPerimeterBranches(PERIMETER_RADIUS, 240, 7);
+
 function isPointOnRoad(x, z, safetyMargin = 0) {
   const halfLength = ROAD_LAYOUT.length / 2 + safetyMargin;
   const halfWidth = ROAD_LAYOUT.halfWidth + ROAD_SIDEWALK_WIDTH + safetyMargin;
@@ -930,6 +1180,7 @@ function isPointOnRoad(x, z, safetyMargin = 0) {
     if (Math.abs(x - offset) <= halfWidth && Math.abs(z) <= halfLength) return true;
   }
   if(isInBypassFootprint(x,z))return true;
+  if(isPointOnDirtTrack(x, z, safetyMargin))return true;
   return false;
 }
 function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivewayLength=0){
@@ -1064,9 +1315,11 @@ function randomHousePlacement(width, depth) {
     const position = isHorizontal ? new THREE.Vector3(alongRoad, 0, roadOffset + side * centerOffset) : new THREE.Vector3(roadOffset + side * centerOffset, 0, alongRoad);
     const rotation = isHorizontal ? (side > 0 ? Math.PI : 0) : (side > 0 ? -Math.PI / 2 : Math.PI / 2);
     const nearSpawn = position.length() < 28;
+    const nearVillage = position.distanceTo(VILLAGE_CENTER) < 90;
+    const nearLab = position.distanceTo(LAB_POSITION) < 70;
     const candidateRadius = Math.max(width, depth) / 2;
     const nearHouse = structures.some((structure) => (structure.type === 'building' && !structure.destroyed && structure.object.position.distanceTo(position) < candidateRadius + Math.max(structure.object.userData.collisionHalfWidth || 8, structure.object.userData.collisionHalfDepth || 8) + 10));
-    if (!nearSpawn && !nearHouse) return { position, rotation, drivewayLength };
+    if (!nearSpawn && !nearVillage && !nearLab && !nearHouse) return { position, rotation, drivewayLength };
   }
   return null;
 }
@@ -1098,6 +1351,7 @@ try {
 }
 Math.random = createSeededRandom(WORLD_SEED);
 while (structures.filter((structure) => structure.type === 'building').length < HOUSE_CAP && addRandomHouse()) {}
+addVillage(VILLAGE_CENTER);
 Math.random = _originalMathRandom;
 
 function createLargeDebris(position, strength) {
@@ -1251,7 +1505,7 @@ function updateStreetLamps(dt){
 }
 function updateStructures(dt) {
   for (const structure of structures) {
-    if (structure.type === 'road') continue;
+    if (structure.type === 'road' || structure.type === 'laboratory') continue;
     if (structure.destroyed) continue;
     if (structure.destroying) {
       structure.collapseTimer -= dt;
@@ -2932,7 +3186,7 @@ function createTornadoSubVortices(tornadoClass, parentGroup) {
     const funnelMaterial = buildFunnelMaterial({colorTop: 0x3b3e43,colorBottom: 0x575d63,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});    
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
     funnel.position.y = 40;
-    funnel.castShadow = true;
+    funnel.castShadow = false;
     funnel.receiveShadow = false;
     parentGroup.add(funnel);
     const dustMaterial = new THREE.MeshBasicMaterial({ color: 0x5d5a55, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
@@ -2992,7 +3246,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
   const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0x3b3e43,colorBottom: 0x575d63,turbulence: 0.42,twist: 3.2,seed,opacity: 1});  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(25, 8, 82, 56, 48, true), outerFunnelMaterial);
   funnel.position.y = 41;
-  funnel.castShadow = true;
+  funnel.castShadow = false;
   funnel.receiveShadow = false;
   group.add(funnel);
   const dustMaterial = buildDustMaterial(seed + 71);
@@ -3137,7 +3391,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
 setTimeout(() => {
   if (!networkSystem.isConnected() && tornadoes.length === 0) createTornado();
 }, 2000);
-const TREE_CAP = 25;
+const TREE_CAP = 100;
 const VEGETATION_RESPAWN_INTERVAL = 90;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
@@ -3156,6 +3410,8 @@ let vegetationRespawnTimer = 0;
 function isVegetationPositionClear(position) {
   if (position.distanceTo(vehicle.position) < 8) return false;
   if (isPointOnRoad(position.x, position.z, 5)) return false;
+  if (position.distanceTo(VILLAGE_CENTER) < 90) return false;
+  if (position.distanceTo(LAB_POSITION) < 70) return false;
   if (structures.some((structure) => (structure.type === 'building' && !structure.destroyed && structure.object.position.distanceTo(position) < Math.max(10, (structure.object.userData.collisionHalfWidth || 5) + (structure.object.userData.collisionHalfDepth || 5))))) return false;
   return !tornadoes.some((tornado) => position.distanceTo(tornado.group.position) <= tornado.dangerRadius);
 }
@@ -4338,8 +4594,28 @@ const stormRadar = createRadarMap({
   getStationName: () => VEHICLE_TIERS[currentTierIndex].name.toUpperCase()
 });
 stormRadar.setPOIs('repair', repairSystem.getShopPositions());
+stormRadar.setPOIs('village', [VILLAGE_CENTER]);
+stormRadar.setPOIs('lab', [LAB_POSITION]);
 stormRadar.setPOIs('gas', fuelSystem.getStationPositions());
+function drawLandmarkMarkers(ctx, worldToLocal) {
+  const villagePos = worldToLocal(VILLAGE_CENTER.x, VILLAGE_CENTER.z);
+  ctx.beginPath();
+  ctx.arc(villagePos.x, villagePos.y, 4, 0, Math.PI * 2);
+  ctx.fillStyle = '#c9a24d';
+  ctx.fill();
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 1;
+  ctx.stroke();
 
+  const labPos = worldToLocal(LAB_POSITION.x, LAB_POSITION.z);
+  ctx.beginPath();
+  ctx.moveTo(labPos.x, labPos.y - 5);
+  ctx.lineTo(labPos.x + 5, labPos.y + 4);
+  ctx.lineTo(labPos.x - 5, labPos.y + 4);
+  ctx.closePath();
+  ctx.fillStyle = '#ff5c5c';
+  ctx.fill();
+}
 function updateMinimap() {
   const width = minimapCanvas.width;
   const height = minimapCanvas.height;
@@ -4421,6 +4697,7 @@ function updateMinimap() {
   minimapCtx.restore();
   fuelSystem.drawMinimapMarkers(minimapCtx, worldToLocal);
   repairSystem.drawMinimapMarkers(minimapCtx, worldToLocal);
+  drawLandmarkMarkers(minimapCtx, worldToLocal);
   devEventSystem.renderMinimapError(minimapCtx, width, height);
   minimapCtx.restore();
 }

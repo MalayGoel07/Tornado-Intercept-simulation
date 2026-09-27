@@ -158,7 +158,7 @@ export function createRadarMap(cfg) {
   let seedCounter = 1;
   const contacts = [];
   const hookBlobs = [];
-  const pois = { gas: [], repair: [] };
+  const pois = { gas: [], repair: [], village: [], lab: [] };
   let detectedCells = [];
   let activityNearby = false;
 
@@ -694,6 +694,23 @@ export function createRadarMap(cfg) {
     c.beginPath(); c.moveTo(-r * 0.5, r * 0.5); c.lineTo(r * 0.4, -r * 0.4); c.stroke();
     c.restore();
   }
+  function drawVillageIcon(c, x, y, r) {
+  c.save(); c.translate(x, y);
+  c.fillStyle = '#c9a24d'; c.strokeStyle = '#1a1200'; c.lineWidth = 1;
+  c.beginPath(); c.rect(-r * 0.7, -r * 0.2, r * 1.4, r * 1.1); c.fill(); c.stroke();
+  c.beginPath(); c.moveTo(-r * 0.9, -r * 0.2); c.lineTo(0, -r * 1.1); c.lineTo(r * 0.9, -r * 0.2); c.closePath();
+  c.fillStyle = '#7a4a2e'; c.fill(); c.stroke();
+  c.restore();
+}
+function drawLabIcon(c, x, y, r) {
+  c.save(); c.translate(x, y); c.rotate(Math.PI / 4);
+  c.fillStyle = '#ffcc00'; c.strokeStyle = '#1a1200'; c.lineWidth = 1;
+  c.beginPath(); c.rect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7); c.fill(); c.stroke();
+  c.restore();
+  c.fillStyle = '#1a1200'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `700 ${Math.round(r * 1.1)}px sans-serif`;
+  c.fillText('!', x, y + r * 0.05);
+}
 
   /**
    * Radar-jammed overlay for the full map — the big-canvas counterpart to
@@ -834,7 +851,8 @@ export function createRadarMap(cfg) {
     const ir = clamp(S / 110, 5, 9);
     for (const g of pois.gas) drawFuelIcon(c, X(g.x), Y(g.z), ir);
     for (const r of pois.repair) drawRepairIcon(c, X(r.x), Y(r.z), ir);
-
+    for (const vpoi of pois.village) drawVillageIcon(c, X(vpoi.x), Y(vpoi.z), ir);
+    for (const lpoi of pois.lab) drawLabIcon(c, X(lpoi.x), Y(lpoi.z), ir);
     // probes
     for (const p of probeMarkers) {
       if (!p.mesh) continue;
@@ -1002,6 +1020,9 @@ export function createRadarMap(cfg) {
     }
     for (const g of pois.gas) { const p = miniPoint(g.x, g.z, o); if (p.dist <= minimapRange) drawFuelIcon(mctx, p.x, p.y, 4); }
     for (const r of pois.repair) { const p = miniPoint(r.x, r.z, o); if (p.dist <= minimapRange) drawRepairIcon(mctx, p.x, p.y, 4); }
+    for (const vpoi of pois.village) { const p = miniPoint(vpoi.x, vpoi.z, o); if (p.dist <= minimapRange) drawVillageIcon(mctx, p.x, p.y, 4); }
+    for (const lpoi of pois.lab) { const p = miniPoint(lpoi.x, lpoi.z, o); if (p.dist <= minimapRange) drawLabIcon(mctx, p.x, p.y, 4); }
+
     if (v) halo(mctx, `RADAR ${Math.round(v.range)}m`, o.centerX, o.centerY + o.mapRadius - 10, 8, 'rgba(120,255,190,0.9)');
     setMiniLegend(activityNearby);
   }
