@@ -15,6 +15,8 @@ import {createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,addDevTag,hasD
 import {loadPlayer, queueSave,grantDevFriendToPlayer } from './api.js';
 import {createReputationSystem} from './reputation.js';
 import {createAchievementSystem} from './achievment.js';
+import { createNetworkSystem } from './network.js';
+import { createRemotePlayerRenderer } from './remotePlayers.js';
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
 const scene = new THREE.Scene();
@@ -2198,6 +2200,15 @@ vehicleGroup.position.set(0, 0, 20);
 vehicleGroup.rotation.y = Math.PI;
 const vehicleSpawnPoint = vehicleGroup.position.clone();
 const vehicle = { position: vehicleGroup.position, heading: 0, velocity: 0, externalVelocity: new THREE.Vector3(), maxHealth: 100, health: 100, lastCoreLaunchTornado: null };
+const networkSystem = createNetworkSystem({
+  userId,
+  vehicle,
+  getVehicleTier: () => currentTierIndex,
+  getVehicleHealth: () => vehicle.health,
+  getDeploymentState: () => (currentTierIndex === 1 ? chaserDeploymentState : currentTierIndex === 3 ? tivDeploymentState : 'retracted'),
+});
+const remotePlayerRenderer = createRemotePlayerRenderer(scene);
+networkSystem.connect();
 const repairSystem = createRepairSystem({
   scene, vehicle, vehicleGroup, groundSize,
   roadLayout: ROAD_LAYOUT,
@@ -4507,6 +4518,8 @@ function animate() {
   updateDayNightCycle(dt);
   updateWeather(dt);
   updateProbes(dt);
+  networkSystem.update(dt);
+  remotePlayerRenderer.update(networkSystem.remotePlayers);
   uiUpdateAccumulator += dt;
   if (uiUpdateAccumulator >= UI_UPDATE_INTERVAL) {
     uiUpdateAccumulator = 0;

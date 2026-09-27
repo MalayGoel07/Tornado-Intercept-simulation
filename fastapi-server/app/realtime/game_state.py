@@ -1,0 +1,112 @@
+import time
+from dataclasses import dataclass, field
+from typing import Dict, Optional
+
+# Matches groundSize/2 in main.js with a margin — anything claiming to be
+# outside this is definitely not a legitimate position update.
+WORLD_HALF_SIZE = 700
+
+# How much faster than a vehicle's rated top speed we'll tolerate before we
+# discard a position update. Generous on purpose: this is not meant to catch
+# a clever cheater, just to stop a corrupted/replayed packet from teleporting
+# a player around the world for everyone else.
+MAX_SPEED_TOLERANCE = 1.6
+
+# Mirrors VEHICLE_TIERS[i].speed in main.js. Keep these two in sync manually
+# for now — if you add a vehicle tier, add it here too.
+VEHICLE_MAX_SPEEDS = {
+    0: 35,   # Sedan
+    1: 15,   # Dow-6
+    2: 25,   # AIV
+    3: 20,   # TIV
+    4: 80,   # dev vehicle — generous, not meant to be tight
+}
+
+
+@dataclass
+class PlayerState:
+    user_id: str
+    sid: str
+    x: float = 0.0
+    y: float = 0.0
+    z: float = 20.0
+    heading: float = 0.0
+    velocity: float = 0.0
+    vehicle_tier: int = 0
+    vehicle_health: float = 100.0
+    deployment_state: str = "retracted"
+    last_update: float = field(default_factory=time.time)
+
+    def to_public_dict(self) -> dict:
+        return {
+            "userId": self.user_id,
+            "x": self.x,
+            "y": self.y,
+            "z": self.z,
+            "heading": self.heading,
+            "velocity": self.velocity,
+            "vehicleTier": self.vehicle_tier,
+            "vehicleHealth": self.vehicle_health,
+            "deploymentState": self.deployment_state,
+        }
+
+
+class GameRoom:
+    """One shared storm world. A single instance serves everyone for now.
+
+    If you ever need separate concurrent worlds/lobbies, key a dict of these
+    by room id instead of using the single module-level `room` below — the
+    class itself doesn't assume there's only one.
+    """
+
+    def __init__(self) -> None:
+        self.players: Dict[str, PlayerState] = {}  # keyed by socket sid
+
+    def add_player(self, sid: str, user_id: str) -> PlayerState:
+        player = PlayerState(user_id=user_id, sid=sid)
+        self.players[sid] = player
+        return player
+
+    def remove_player(self, sid: str) -> Optional[PlayerState]:
+        return self.players.pop(sid, None)
+
+    def apply_update(self, sid: str, payload: dict) -> bool:
+        player = self.players.get(sid)
+        if not player:
+            return False
+
+        now = time.time()
+        dt = max(1e-3, now - player.last_update)
+
+        x = float(payload.get("x", player.x))
+        y = float(payload.get("y", player.y))
+        z = float(payload.get("z", player.z))
+
+        tier = int(payload.get("vehicleTier", player.vehicle_tier))
+        max_speed = VEHICLE_MAX_SPEEDS.get(tier, 40) * MAX_SPEED_TOLERANCE
+        dist = ((x - player.x) ** 2 + (z - player.z) ** 2) ** 0.5
+        implied_speed = dist / dt
+
+        if implied_speed > max_speed:
+            # Reject only the position — keep heading/health/deployment from
+            # this packet so a rejected move doesn't also freeze the vehicle's
+            # visible orientation for other clients.
+            x, z = player.x, player.z
+
+        x = max(-WORLD_HALF_SIZE, min(WORLD_HALF_SIZE, x))
+        z = max(-WORLD_HALF_SIZE, min(WORLD_HALF_SIZE, z))
+
+        player.x, player.y, player.z = x, y, z
+        player.heading = float(payload.get("heading", player.heading))
+        player.velocity = float(payload.get("velocity", player.velocity))
+        player.vehicle_tier = tier
+        player.vehicle_health = float(payload.get("vehicleHealth", player.vehicle_health))
+        player.deployment_state = str(payload.get("deploymentState", player.deployment_state))
+        player.last_update = now
+        return True
+
+    def snapshot(self) -> dict:
+        return {sid: p.to_public_dict() for sid, p in self.players.items()}
+
+
+room = GameRoom()
