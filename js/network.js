@@ -1,6 +1,6 @@
 import { io } from 'socket.io-client';
 
-const SOCKET_URL = 'http://127.0.0.1:8000';
+const SOCKET_URL = 'https://vortex-horizon.onrender.com';
 const SEND_HZ = 15;
 const SEND_INTERVAL = 1 / SEND_HZ;
 const INTERP_SMOOTHING = 10;
