@@ -388,6 +388,7 @@ const BYPASS_RAMP_US = { N: [], S: [], E: [], W: [] };
 let BYPASS_SPECIAL_RAMP = null;
 const RING_ROAD_WIDTH = 4;
 const RING_ROAD_SEGMENTS = [];
+const RING_SPURS = [];
 const ROAD_SIDEWALK_WIDTH = 1.7;
 const ROAD_CURB_HEIGHT = 0.16;
 const ROAD_CURB_WIDTH = 0.2;
@@ -845,44 +846,14 @@ function buildRingRoad(r) {
   for (let i = 0; i < 12; i++) {
     const side = Math.floor(rnd() * 4), t = (rnd() * 1.8 - 0.9) * r, L = 40 + rnd() * 110, outward = rnd() < 0.5 ? 1 : -1;
     const pts = side === 0 ? [t, -r, 0, -outward] : side === 1 ? [r, t, outward, 0] : side === 2 ? [t, r, 0, outward] : [-r, t, -outward, 0];
-    addRingRoadSegment(pts[0], pts[1], pts[0] + pts[2] * L, pts[1] + pts[3] * L, RING_ROAD_WIDTH * 0.85);
+    const ex = pts[0] + pts[2] * L, ez = pts[1] + pts[3] * L;
+    addRingRoadSegment(pts[0], pts[1], ex, ez, RING_ROAD_WIDTH * 0.85);
+    RING_SPURS.push({ a: new THREE.Vector2(pts[0], pts[1]), b: new THREE.Vector2(ex, ez), width: RING_ROAD_WIDTH * 0.85 });
   }
 }
 buildRingRoad(RING_ROAD_RADIUS);
 
-// ---- Bypass → city curved connectors ----
 const BYPASS_CITY_CONNECTORS = [];
-function addCurvedRoad(points,width){
-  for(let i=0;i<points.length-1;i++){
-    const a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.y-a.y,len=Math.hypot(dx,dz);
-    if(len<0.01)continue;
-    const road=new THREE.Mesh(new THREE.BoxGeometry(len+0.8,0.7,width),bypassRoadMat);
-    road.position.set((a.x+b.x)/2,BYPASS.deckY,(a.y+b.y)/2);
-    road.rotation.y=-Math.atan2(dz,dx);
-    bypassGroup.add(road);
-  }
-}
-function addBypassToCityConnectors(){
-  const connectors=[
-    {side:'N',rampU:BYPASS_RAMP_US.N[0],end:new THREE.Vector2(0,-RING_ROAD_RADIUS)},
-    {side:'S',rampU:BYPASS_RAMP_US.S[0],end:new THREE.Vector2(0,RING_ROAD_RADIUS)},
-    {side:'E',rampU:BYPASS_RAMP_US.E[0],end:new THREE.Vector2(RING_ROAD_RADIUS,0)},
-    {side:'W',rampU:BYPASS_RAMP_US.W[0],end:new THREE.Vector2(-RING_ROAD_RADIUS,0)}
-  ];
-  for(const c of connectors){
-    if(!Number.isFinite(c.rampU))continue;
-    const bottom=bWorld(c.side,c.rampU,-BYPASS.rampDepth);
-    const start=new THREE.Vector2(bottom.x,bottom.z),dx=c.end.x-start.x,dz=c.end.y-start.y,len=Math.hypot(dx,dz)||1,nx=-dz/len,nz=dx/len,points=[];
-    for(let i=0;i<=18;i++){
-      const t=i/18,curve=Math.sin(t*Math.PI)*35;
-      points.push(new THREE.Vector2(start.x+dx*t+nx*curve,start.y+dz*t+nz*curve));
-    }
-    addCurvedRoad(points,8);
-    BYPASS_CITY_CONNECTORS.push(points);
-  }
-}
-addBypassToCityConnectors();
-
 function isPointOnRingRoad(x, z, margin = 0) {
   for (const s of RING_ROAD_SEGMENTS) {
     const dx = s.bx - s.ax, dz = s.bz - s.az;
@@ -1020,29 +991,41 @@ function isPointOnDirtTrack(x, z, margin = 0) {
   return false;
 }
 const LAB_POSITION=new THREE.Vector3(-groundSize*0.42,0,-groundSize*0.42);
+const OFFROAD_LEGS = [];
 const VILLAGE_CENTER=new THREE.Vector3(groundSize*0.36,0,groundSize*0.4);
+
 let VILLAGE_CONNECTOR_POINTS=[];
-function addVillageBypassConnector(){
-  const start=new THREE.Vector2(BYPASS.runHalf,BYPASS.ringDist-34),end=new THREE.Vector2(VILLAGE_CENTER.x,VILLAGE_CENTER.z),points=[];
-  for(let i=0;i<=28;i++){
-    const t=i/28,u=1-t,p0=start,p1=new THREE.Vector2(BYPASS.ringDist+35,BYPASS.ringDist-30),p2=new THREE.Vector2(VILLAGE_CENTER.x+100,VILLAGE_CENTER.z-70),p3=end;
-    points.push(new THREE.Vector2(u*u*u*p0.x+3*u*u*t*p1.x+3*u*t*t*p2.x+t*t*t*p3.x,u*u*u*p0.y+3*u*u*t*p1.y+3*u*t*t*p2.y+t*t*t*p3.y));
+function buildOffroadNetwork(){
+  const V2=(x,z)=>new THREE.Vector2(x,z);
+  const cityEdge=ROAD_LAYOUT.length/2, ringInner=RING_ROAD_RADIUS-RING_ROAD_WIDTH/2-0.5;
+  for(const o of [-150,0,150]){
+    addDirtTrack([V2(cityEdge,o),V2(ringInner,o)],7);
+    addDirtTrack([V2(-cityEdge,o),V2(-ringInner,o)],7);
+    addDirtTrack([V2(o,cityEdge),V2(o,ringInner)],7);
+    addDirtTrack([V2(o,-cityEdge),V2(o,-ringInner)],7);
   }
-  addCurvedRoad(points,9);
-  return points;
+  const footLab=bWorld('S',BYPASS_RAMP_US.S[0],-BYPASS.rampDepth);
+  const footVil=bWorld('N',BYPASS_RAMP_US.N[BYPASS_RAMP_US.N.length-1],-BYPASS.rampDepth);
+  const labX=footLab.x-15, vilX=footVil.x+15, lip=RING_ROAD_WIDTH/2+0.5;
+  const leg=(a,b,lift=0)=>{addStraightRoad(a,b,8,lift);OFFROAD_LEGS.push({a,b,width:8});};
+  leg(V2(labX,footLab.z-lip),V2(labX,LAB_POSITION.z));
+  leg(V2(labX,LAB_POSITION.z),V2(LAB_POSITION.x,LAB_POSITION.z),0.02);
+  leg(V2(vilX,footVil.z+lip),V2(vilX,VILLAGE_CENTER.z));
+  leg(V2(vilX,VILLAGE_CENTER.z),V2(VILLAGE_CENTER.x,VILLAGE_CENTER.z),0.02);
 }
-VILLAGE_CONNECTOR_POINTS=addVillageBypassConnector();
+buildOffroadNetwork();
 
 const farmMaterial=new THREE.MeshStandardMaterial({color:0x7b7138,roughness:1});
 const cropMaterial=new THREE.MeshStandardMaterial({color:0x5f7338,roughness:0.95});
 const FARM_PLOTS=[];
 const WATER_TANKS=[];
-function addFarmPlot(center,width,depth,rotation,seed){
+const SIGNAL_TOWERS = [];
+function addFarmPlot(center,width,depth,rotation,seed,straight=false){
   const group=new THREE.Group();
   group.position.set(center.x,0.03,center.y);
   group.rotation.y=rotation;
   const shape=new THREE.Shape();
-  const nudge=i=>Math.sin(seed*12.7+i*2.4)*Math.min(5,Math.min(width,depth)*0.08);
+  const nudge=i=>straight?0:Math.sin(seed*12.7+i*2.4)*Math.min(5,Math.min(width,depth)*0.08);
   shape.moveTo(-width/2,-depth/2+nudge(0));
   shape.lineTo(width/2+nudge(1),-depth/2+nudge(2));
   shape.lineTo(width/2-nudge(3),depth/2+nudge(4));
@@ -1088,7 +1071,7 @@ function addFarmWaterTank(position,scale=1){
 }
 function resolveWaterTankCollision(){
   const p=vehicle.position;
-  for(const t of WATER_TANKS){
+  for(const list of [WATER_TANKS,SIGNAL_TOWERS])for(const t of list){
     if(t.destroyed||!t.group)continue;
     const x=t.group.position.x,z=t.group.position.z,r=t.collisionRadius+1.35;
     const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz);
@@ -1116,34 +1099,151 @@ function isPointOnRuralRoad(x,z,r=12){
   }
   return false;
 }
-function generateFarmBelt(points){
-  const rnd=createSeededRandom(WORLD_SEED+77),samples=[];
-  for(let i=3;i<points.length-3;i+=4)samples.push(points[i]);
-  for(let i=0;i<samples.length;i++){
-    const p=samples[i],next=samples[Math.min(i+1,samples.length-1)],dx=next.x-p.x,dz=next.y-p.y,len=Math.hypot(dx,dz)||1,nx=-dz/len,nz=dx/len;
-    for(const side of [-1,1]){
-      if(rnd()<0.18)continue;
-      const distance=48+rnd()*55,center=new THREE.Vector2(p.x+nx*side*distance,p.y+nz*side*distance),width=38+rnd()*32,depth=48+rnd()*48;
-      if(center.distanceTo(VILLAGE_CENTER)<70||isPointOnRoad(center.x,center.y,14)||isPointOnRuralRoad(center.x,center.y,14)||FARM_PLOTS.some(f=>f.center.distanceTo(center)<48))continue;
-      addFarmPlot(center,width,depth,Math.atan2(dz,dx)+THREE.MathUtils.randFloatSpread(0.22),rnd());
-      if(rnd()<0.28)addFarmWaterTank(new THREE.Vector2(center.x+nx*side*(width*0.25),center.y+nz*side*(width*0.25)),THREE.MathUtils.randFloat(0.9,1.15));
+function nearBypass(x, z, m) {
+  const hw = BYPASS.width * 0.5;
+  for (const side of BYPASS_SIDES) {
+    const { u, v } = bLocal(side, x, z);
+    if (Math.abs(u) <= BYPASS.runHalf + m && Math.abs(v) <= hw + m) return true;
+    for (const ru of BYPASS_RAMP_US[side]) if (Math.abs(u - ru) <= hw + m && v >= -BYPASS.rampDepth - m && v <= m) return true;
+  }
+  return false;
+}
+function farmPlotBlocked(cx, cz, along, across, axis) {
+  const hx = (axis === 'x' ? along : across) / 2, hz = (axis === 'x' ? across : along) / 2;
+  for (const fx of [-1, 0, 1]) for (const fz of [-1, 0, 1]) {
+    const x = cx + fx * hx, z = cz + fz * hz, cheb = Math.max(Math.abs(x), Math.abs(z));
+    if (cheb < RING_ROAD_RADIUS + 10 || cheb > groundSize / 2 - 60) return true;   // never in the city / ring
+    if (isPointOnRoad(x, z, 5) || isPointOnRuralRoad(x, z, 6) || nearBypass(x, z, 10)) return true;
+  }
+  if (Math.hypot(cx - VILLAGE_CENTER.x, cz - VILLAGE_CENTER.z) < 150) return true;
+  if (Math.hypot(cx - LAB_POSITION.x, cz - LAB_POSITION.z) < 110) return true;
+  return FARM_PLOTS.some(f => Math.hypot(f.center.x - cx, f.center.y - cz) < Math.min(along, across) * 0.9);
+}
+function generateFarmRow(from, to, opts = {}) {
+  const { across = 56, along = 46, gap = 8, tankEvery = 4 } = opts;
+  const lateral = across / 2 + 30;
+  const dx = to.x - from.x, dz = to.y - from.y, len = Math.hypot(dx, dz);
+  const axis = Math.abs(dx) >= Math.abs(dz) ? 'x' : 'z';
+  const ux = axis === 'x' ? (Math.sign(dx) || 1) : 0, uz = axis === 'z' ? (Math.sign(dz) || 1) : 0;
+  const nx = -uz, nz = ux;
+  const count = Math.floor((len + gap) / (along + gap));
+  if (count < 1) return;
+  const start = (len - (count * (along + gap) - gap)) / 2 + along / 2;
+  for (const side of [-1, 1]) for (let i = 0; i < count; i++) {
+    const s = start + i * (along + gap);
+    const cx = from.x + ux * s + nx * side * lateral, cz = from.y + uz * s + nz * side * lateral;
+    if (farmPlotBlocked(cx, cz, along, across, axis)) continue;
+    addFarmPlot(new THREE.Vector2(cx, cz), along, across, axis === 'x' ? 0 : Math.PI / 2, i, true);
+    if (i % tankEvery === tankEvery - 1) {
+      const tx = cx + nx * side * (across / 2 + 7), tz = cz + nz * side * (across / 2 + 7);
+      if (!isPointOnRoad(tx, tz, 4) && !isPointOnRuralRoad(tx, tz, 5)) addFarmWaterTank(new THREE.Vector2(tx, tz), 1);
     }
   }
 }
-
+function generateFarmRows() {
+  const R = RING_ROAD_RADIUS, V2 = (x, z) => new THREE.Vector2(x, z);
+  generateFarmRow(V2(-380, -R), V2(380, -R));
+  generateFarmRow(V2(-380, R), V2(380, R));
+  generateFarmRow(V2(-R, -380), V2(-R, 380));
+  generateFarmRow(V2(R, -380), V2(R, 380));
+  generateFarmRow(V2(345, VILLAGE_CENTER.z), V2(640, VILLAGE_CENTER.z));
+}
+const towerSteelMat = new THREE.MeshStandardMaterial({ color: 0xc9cdd0, metalness: 0.55, roughness: 0.5 });
+const towerPanelMat = new THREE.MeshStandardMaterial({ color: 0xe8eaeb, roughness: 0.6 });
+const towerShedMat = new THREE.MeshStandardMaterial({ color: 0x8d918f, roughness: 0.85 });
+const towerBeaconMat = new THREE.MeshStandardMaterial({ color: 0xff2a2a, emissive: 0xff0000, emissiveIntensity: 2.5 });
+function addSignalTower(position) {
+  const group = new THREE.Group();
+  group.position.copy(position);
+  group.rotation.y = Math.random() * Math.PI * 2;
+  const H = THREE.MathUtils.randFloat(28, 36), baseR = 2.3, topR = 0.55, levels = 7;
+  const up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  const steel = createBatcher(group);
+  const strut = (a, b, r) => {
+    const dir = new THREE.Vector3().subVectors(b, a), len = dir.length();
+    const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+    steel.add(new THREE.CylinderGeometry(r, r, len, 5), towerSteelMat, new THREE.Matrix4().compose(mid, new THREE.Quaternion().setFromUnitVectors(up, dir.normalize()), one));
+  };
+  const cs = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+  const at = (c, y) => { const r = THREE.MathUtils.lerp(baseR, topR, y / H); return new THREE.Vector3(cs[c][0] * r, y, cs[c][1] * r); };
+  for (let k = 0; k < levels; k++) {
+    const y0 = H * k / levels, y1 = H * (k + 1) / levels;
+    for (let c = 0; c < 4; c++) {
+      const n = (c + 1) % 4;
+      strut(at(c, y0), at(c, y1), 0.14);
+      strut(at(c, y1), at(n, y1), 0.06);
+      strut(at(c, y0), at(n, y1), 0.05);
+    }
+  }
+  steel.add(new THREE.BoxGeometry(2.6, 0.25, 2.6), towerSteelMat, new THREE.Matrix4().makeTranslation(0, H, 0));
+  steel.add(new THREE.CylinderGeometry(0.06, 0.08, 5, 6), towerSteelMat, new THREE.Matrix4().makeTranslation(0, H + 2.5, 0));
+  steel.flush();
+  const extras = createBatcher(group);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    extras.add(new THREE.BoxGeometry(0.15, 2.2, 0.5), towerPanelMat, new THREE.Matrix4().compose(new THREE.Vector3(Math.cos(a) * 1.5, H + 1.2, Math.sin(a) * 1.5), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2 - a, 0)), one));
+  }
+  extras.add(new THREE.BoxGeometry(3.2, 2.2, 2.6), towerShedMat, new THREE.Matrix4().makeTranslation(3.4, 1.1, 0));
+  extras.flush();
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), towerBeaconMat);
+  beacon.position.set(0, H + 5.2, 0);
+  group.add(beacon);
+  group.traverse(o => { o.castShadow = false; o.receiveShadow = false; });
+  scene.add(group);
+  const rec = { object: group, group, type: 'tower', destroyed: false, collisionRadius: 3.2 };
+  structures.push(rec);
+  SIGNAL_TOWERS.push(rec);
+}
+function roadsideSpotClear(p, r, away) {
+  const cheb = Math.max(Math.abs(p.x), Math.abs(p.z));
+  if (cheb > groundSize / 2 - 70 || cheb < ROAD_LAYOUT.length / 2 + 30) return false;
+  if (p.distanceTo(LAB_POSITION) < 75 || p.distanceTo(VILLAGE_CENTER) < 150) return false;
+  if (nearBypass(p.x, p.z, r + 14)) return false;
+  // test centre + back + sides (not the side facing the road, that's where the driveway is)
+  for (const [ox, oz] of [[0, 0], [away.x * r, away.y * r], [-away.y * r, away.x * r], [away.y * r, -away.x * r]])
+    if (isPointOnRoad(p.x + ox, p.z + oz, 2) || isPointOnRuralRoad(p.x + ox, p.z + oz, 2)) return false;
+  if (structures.some(s => (s.type === 'building' || s.type === 'tower') && !s.destroyed &&
+      s.object.position.distanceTo(p) < r + (s.type === 'tower' ? 6 : Math.max(s.object.userData.collisionHalfWidth || 8, s.object.userData.collisionHalfDepth || 8)) + 6)) return false;
+  return !FARM_PLOTS.some(f => Math.hypot(f.center.x - p.x, f.center.y - p.z) < Math.hypot(f.width, f.depth) / 2 + r + 4);
+}
+function scatterRoadside(a, b, roadWidth, rnd, spacing, towerChance, houseChance) {
+  const dx = b.x - a.x, dz = b.y - a.y, len = Math.hypot(dx, dz);
+  if (len < 40) return;
+  const ux = dx / len, uz = dz / len, nx = -uz, nz = ux;
+  for (let d = spacing * 0.5; d < len - 20; d += spacing * (0.8 + rnd() * 0.7)) {
+    const roll = rnd(), side = rnd() < 0.5 ? -1 : 1;
+    const px = a.x + ux * d, pz = a.y + uz * d;
+    const away = new THREE.Vector2(nx * side, nz * side);
+    if (roll < towerChance) {
+      const off = roadWidth / 2 + 6 + rnd() * 4;
+      const pos = new THREE.Vector3(px + away.x * off, 0, pz + away.y * off);
+      if (roadsideSpotClear(pos, 4, away)) addSignalTower(pos);
+    } else if (roll < towerChance + houseChance) {
+      const w = 9 + rnd() * 4, dp = 8 + rnd() * 3, h = 5.4 + rnd() * 1.2, drive = 4 + rnd() * 3;
+      const off = roadWidth / 2 + drive + dp / 2 - 0.3;               // driveway touches the road
+      const pos = new THREE.Vector3(px + away.x * off, 0, pz + away.y * off);
+      if (roadsideSpotClear(pos, Math.max(w, dp) / 2 + 2, away))
+        addBuilding(pos, w, dp, h, Math.floor(rnd() * buildingMaterials.length), Math.atan2(-away.x, -away.y), drive);
+    }
+  }
+}
+function addRoadsideStructures() {
+  const rnd = createSeededRandom(WORLD_SEED + 303);
+  for (const l of OFFROAD_LEGS) scatterRoadside(l.a, l.b, l.width, rnd, 110, 0.18, 0.45);
+  for (const s of RING_SPURS) scatterRoadside(s.a, s.b, s.width, rnd, 70, 0.2, 0.4);
+}
 function buildRusticHouse(position, rotation) {
   addBuilding(position, THREE.MathUtils.randFloat(9, 15), THREE.MathUtils.randFloat(8, 13), THREE.MathUtils.randFloat(5, 7), THREE.MathUtils.randInt(0, buildingMaterials.length - 1), rotation, THREE.MathUtils.randFloat(3, 7));
 }
 function addVillage(center, houseCount = 12) {
-  const spots = [];
-  const placed = [];
+  const spots = [], placed = [];
   for (let i = 0; i < houseCount; i++) {
     let position = null, rotation = 0;
     for (let attempt = 0; attempt < 40; attempt++) {
       const angle = (i / houseCount) * Math.PI * 2 + THREE.MathUtils.randFloat(-0.35, 0.35);
       const radius = THREE.MathUtils.randFloat(40, 140);
       const candidate = new THREE.Vector3(center.x + Math.cos(angle) * radius, 0, center.z + Math.sin(angle) * radius);
-      const tooClose = placed.some(p => candidate.distanceTo(p) < 22);
+      const tooClose = placed.some(p => candidate.distanceTo(p) < 22) || isPointOnRoad(candidate.x, candidate.z, 10);
       if (!tooClose) { position = candidate; rotation = Math.random() * Math.PI * 2; break; }
     }
     if (!position) continue;
@@ -1151,10 +1251,7 @@ function addVillage(center, houseCount = 12) {
     placed.push(position);
     spots.push(new THREE.Vector2(position.x, position.z));
   }
-  const nearestRoadZ = Math.round(center.z / ROAD_LAYOUT.spacing) * ROAD_LAYOUT.spacing;
-  const roadEdgeX = THREE.MathUtils.clamp(center.x, -ROAD_LAYOUT.length / 2, ROAD_LAYOUT.length / 2);
-  addDirtTrack([new THREE.Vector2(roadEdgeX, nearestRoadZ), new THREE.Vector2(center.x, center.z)], 8);
-  addDirtTrack([new THREE.Vector2(center.x, center.z), ...spots, spots[0]], 5);
+  if (spots.length) addDirtTrack([new THREE.Vector2(center.x, center.z), ...spots, spots[0]], 5);
 }
 function computeCityEdgePoint(target) {
   const halfLength = ROAD_LAYOUT.length / 2;
@@ -1162,7 +1259,7 @@ function computeCityEdgePoint(target) {
   return new THREE.Vector2(target.x * scale, target.z * scale);
 }
 const labCityEdge = computeCityEdgePoint(LAB_POSITION);
-function addStraightRoad(from, to, width = 9) {
+function addStraightRoad(from, to, width = 9, lift = 0) {
   const dx = to.x - from.x, dz = to.y - from.y;
   const len = Math.hypot(dx, dz);
   const angle = Math.atan2(dz, dx);
@@ -1171,20 +1268,20 @@ function addStraightRoad(from, to, width = 9) {
   group.rotation.y = -angle;
   const surface = new THREE.Mesh(new THREE.PlaneGeometry(len, width), roadMaterial);
   surface.rotation.x = -Math.PI / 2;
-  surface.position.y = 0.05;
+  surface.position.y = 0.05 + lift;
   group.add(surface);
   const stripeCount = Math.max(2, Math.round(len / 6));
   for (let i = 0; i < stripeCount; i++) {
     const t = (i + 0.5) / stripeCount - 0.5;
     const stripe = new THREE.Mesh(new THREE.PlaneGeometry(3, 0.16), roadLineMaterial);
     stripe.rotation.x = -Math.PI / 2;
-    stripe.position.set(t * len, 0.09, 0);
+    stripe.position.set(t * len, 0.09 + lift, 0);
     group.add(stripe);
   }
   scene.add(group);
+  RING_ROAD_SEGMENTS.push({ ax: from.x, az: from.y, bx: to.x, bz: to.y, halfWidth: width / 2 });
   return group;
 }
-addStraightRoad(labCityEdge, new THREE.Vector2(LAB_POSITION.x, LAB_POSITION.z));
 const labMetalTexture = createSurfaceTexture('#c7cbce', ['#aeb2b5', '#dfe2e4', '#9a9ea1'], 3, 26);
 const labMetalMat = new THREE.MeshStandardMaterial({ color: 0xd2d5d7, map: labMetalTexture, roughness: 0.75, metalness: 0.15 });
 const labPanelTexture = createSurfaceTexture('#123a5e', ['#0c2c48', '#1c4b73', '#0a2440'], 2, 18);
@@ -1533,8 +1630,8 @@ try {
 Math.random = createSeededRandom(WORLD_SEED);
 while (structures.filter((structure) => structure.type === 'building').length < HOUSE_CAP && addRandomHouse()) {}
 addVillage(VILLAGE_CENTER);
-generateFarmBelt(VILLAGE_CONNECTOR_POINTS);
-for(const connector of BYPASS_CITY_CONNECTORS)generateFarmBelt(connector);
+generateFarmRows();
+addRoadsideStructures();
 Math.random = _originalMathRandom;
 
 function createLargeDebris(position, strength) {
@@ -3600,6 +3697,8 @@ const TREE_FLIGHT_LIFT_BY_CLASS = {EF1: 20,EF2: 30,EF3: 40,EF4: 60,EF5: 80,};
 const TREE_FLIGHT_DURATION = 6;
 let vegetationRespawnTimer = 0;
 function isVegetationPositionClear(position) {
+  if (SIGNAL_TOWERS.some(t => !t.destroyed && t.group.position.distanceTo(position) < 8)) return false;
+  if (FARM_PLOTS.some(f => Math.hypot(f.center.x - position.x, f.center.y - position.z) < Math.hypot(f.width, f.depth) / 2 + 4)) return false;
   if (position.distanceTo(vehicle.position) < 8) return false;
   if (isPointOnRoad(position.x, position.z, 5)) return false;
   if (position.distanceTo(VILLAGE_CENTER) < 90) return false;
@@ -3742,6 +3841,7 @@ function randomWindmillPosition() {
     const ang = Math.random() * Math.PI * 2;
     const r = THREE.MathUtils.randFloat(RING_ROAD_RADIUS + 50, BYPASS.ringDist - 80);
     const p = new THREE.Vector3(Math.cos(ang) * r, 0, Math.sin(ang) * r);
+    if (FARM_PLOTS.some(f => Math.hypot(f.center.x - p.x, f.center.y - p.z) < Math.hypot(f.width, f.depth) / 2 + 12)) continue;
     if (isPointOnRoad(p.x, p.z, 12)) continue;
     if (p.distanceTo(VILLAGE_CENTER) < 120 || p.distanceTo(LAB_POSITION) < 100) continue;
     if (windmills.some(w => !w.destroyed && w.group.position.distanceTo(p) < 45)) continue;
@@ -4300,6 +4400,7 @@ function resolveBypassCollision(){
   const p=vehicle.position;
   if(p.y<BYPASS.deckY-0.5){
     for(const c of BYPASS_COLLIDERS){
+      if(p.y>c.topY+0.4)continue;
       const dx=p.x-c.x,dz=p.z-c.z,distance=Math.hypot(dx,dz),minDistance=1.35+c.radius;
       if(distance>=minDistance)continue;
       const nx=distance>0.001?dx/distance:1,nz=distance>0.001?dz/distance:0;
@@ -4870,6 +4971,7 @@ if(typeof VILLAGE_CONNECTOR_POINTS!=='undefined'&&VILLAGE_CONNECTOR_POINTS.lengt
     MAP_LINES.push({ax:a.x,az:a.y,bx:b.x,bz:b.y,w:9,kind:'connector'});
   }
 }
+for(const z of OFFROAD_ZONES)MAP_LINES.push({ax:z.a.x,az:z.a.y,bx:z.b.x,bz:z.b.y,w:z.halfWidth*2,kind:'connector',dirt:true});
 const stormRadar = createRadarMap({
   groundSize,
   roadLayout: ROAD_LAYOUT,
@@ -4977,7 +5079,7 @@ function updateMinimap() {
     minimapCtx.beginPath();
     minimapCtx.moveTo(a.x, a.y);
     minimapCtx.lineTo(b.x, b.y);
-    minimapCtx.strokeStyle = l.kind === 'bypass' ? '#b9b19a' : l.kind === 'ramp' ? '#948c76' : '#3c4145';
+    minimapCtx.strokeStyle = l.dirt ? '#7a6548' : l.kind === 'bypass' ? '#b9b19a' : l.kind === 'ramp' ? '#948c76' : '#3c4145';
     minimapCtx.lineWidth = Math.max(2, l.w * scale);
     minimapCtx.stroke();
   }
@@ -5016,6 +5118,14 @@ function updateMinimap() {
     minimapCtx.strokeStyle = '#1a1a1a';
     minimapCtx.lineWidth = 1;
     minimapCtx.stroke();
+  }
+  for (const t of SIGNAL_TOWERS) {
+    if (t.destroyed) continue;
+    const tp = t.group.position;
+    if (Math.hypot(tp.x - vehicle.position.x, tp.z - vehicle.position.z) > MINIMAP_RANGE + 10) continue;
+    const q = worldToLocal(tp.x, tp.z);
+    minimapCtx.fillStyle = '#ff5c5c';
+    minimapCtx.fillRect(q.x - 2, q.y - 2, 4, 4);
   }
   const radarView = {centerX, centerY, scale, headingSin, headingCos, mapRadius: mapSize / 2};
   stormRadar.drawMinimapWeather(minimapCtx, radarView);
