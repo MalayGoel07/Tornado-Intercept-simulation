@@ -2110,26 +2110,21 @@ function updateDayNightCycle(dt){
   dayTimeHours=(dayTimeHours+dt*(24/DAY_LENGTH_SECONDS))%24;
   const angle=((dayTimeHours-6)/24)*Math.PI*2;
   const sunHeight=Math.sin(angle);
-  sun.color.copy(daySunColor).lerp(duskSunColor, enhancedTwilight).lerp(nightSunColor, 1 - dayFactor);
-  const cloudTint = new THREE.Color().copy(skyHorizon).lerp(new THREE.Color(0x68778a), 0.5);
-  cloudTopMaterial.color.lerp(cloudTint, 0.05);
   const dayFactor=THREE.MathUtils.clamp(sunHeight,0,1);
-  const SUN_HEIGHT=440;
   const eveningWindow=THREE.MathUtils.smoothstep(dayTimeHours,15.5,16.5)*(1-THREE.MathUtils.smoothstep(dayTimeHours,16.5,18.0));
   const twilightFactor=THREE.MathUtils.clamp(1-Math.abs(sunHeight)*1.6,0,1);
   const enhancedTwilight=THREE.MathUtils.clamp(twilightFactor+eveningWindow*0.55,0,1);
-
+  sun.color.copy(daySunColor).lerp(duskSunColor,enhancedTwilight).lerp(nightSunColor,1-dayFactor);
+  const cloudTint=new THREE.Color().copy(skyHorizon).lerp(new THREE.Color(0x68778a),0.5);
+  cloudTopMaterial.color.lerp(cloudTint,0.05);
+  const SUN_HEIGHT=440;
   sun.position.set(vehicle.position.x+Math.cos(angle)*SUN_ORBIT_RADIUS,vehicle.position.y+sunHeight*SUN_HEIGHT,vehicle.position.z+40);
   sun.target.position.copy(vehicle.position);
   sun.target.updateMatrixWorld();
   sun.intensity=THREE.MathUtils.lerp(0.05,2.2,dayFactor);
-
-  const normalSun = new THREE.Color(0xffc15a);
-  const normalMoon = new THREE.Color(0xe8ecff);
-
-  sunMesh.material.color.setHex(0xff7a30).lerp(new THREE.Color(0xfff2c0), THREE.MathUtils.clamp(sunHeight * 2.5, 0, 1));
+  const normalMoon=new THREE.Color(0xe8ecff);
+  sunMesh.material.color.setHex(0xff7a30).lerp(new THREE.Color(0xfff2c0),THREE.MathUtils.clamp(sunHeight*2.5,0,1));
   moonMesh.material.color.copy(normalMoon);
-
   hemiSkyColor.copy(nightHemiSky).lerp(new THREE.Color(originalHemiSky),dayFactor).lerp(duskHemiSky,enhancedTwilight*0.5);
   hemiGroundColor.copy(nightHemiGround).lerp(new THREE.Color(originalHemiGround),dayFactor);
   hemiTargetIntensity=THREE.MathUtils.lerp(0.3,1.1,dayFactor);
@@ -2137,16 +2132,14 @@ function updateDayNightCycle(dt){
   nightFactor=THREE.MathUtils.clamp(1-dayFactor*1.35,0,1);
   lampGlowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0.6,3.1,nightFactor);
   litWindowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0,1.9,nightFactor);
-
   sampleSkyColors(dayTimeHours);
   sunsetSkyUniforms.uZenith.value.copy(skyZenith);
   sunsetSkyUniforms.uMid.value.copy(skyMid);
   sunsetSkyUniforms.uHorizon.value.copy(skyHorizon);
-  sunsetSkyUniforms.uSunDir.value.set(Math.cos(angle), sunHeight * 0.8, 0.1).normalize();
-  sunsetSkyUniforms.uGlow.value = enhancedTwilight;
-  sunsetSkyUniforms.uNight.value = 1 - THREE.MathUtils.clamp(sunHeight * 3 + 0.5, 0, 1);
-  daySkyColor.copy(skyHorizon); // fog matches the horizon so distant objects blend into the sky
-
+  sunsetSkyUniforms.uSunDir.value.set(Math.cos(angle),sunHeight*0.8,0.1).normalize();
+  sunsetSkyUniforms.uGlow.value=enhancedTwilight;
+  sunsetSkyUniforms.uNight.value=1-THREE.MathUtils.clamp(sunHeight*3+0.5,0,1);
+  daySkyColor.copy(skyHorizon);
   stars.position.copy(vehicle.position);
   stars.material.opacity=THREE.MathUtils.clamp(1-dayFactor*1.5,0,1);
   moonMesh.visible=true;
