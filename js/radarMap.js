@@ -140,6 +140,8 @@ export function createRadarMap(cfg) {
   const roadLayout = cfg.roadLayout;
   const sidewalk = cfg.roadSidewalkWidth || 1.7;
   const trailMaxAge = cfg.trailMaxAge || 40;
+  const mapLines = cfg.mapLines || [];
+  const windmills = cfg.windmills || [];
   const minimapCanvas = cfg.minimapCanvas || null;
   const minimapRange = cfg.minimapRange || 150;
 
@@ -623,6 +625,19 @@ export function createRadarMap(cfg) {
       c.strokeStyle = '#2b3b46'; c.lineWidth = rw;
       c.beginPath(); c.moveTo(X(-half), Y(o)); c.lineTo(X(half), Y(o)); c.moveTo(X(o), Y(-half)); c.lineTo(X(o), Y(half)); c.stroke();
     }
+    // ring road, bypass loop, ramps
+    c.lineCap = 'butt';
+    for (const l of mapLines) {
+      c.beginPath(); c.moveTo(X(l.ax), Y(l.az)); c.lineTo(X(l.bx), Y(l.bz));
+      if (l.kind === 'bypass') {
+        c.strokeStyle = '#4a4433'; c.lineWidth = Math.max(3, l.w * k + 2); c.stroke();
+        c.strokeStyle = '#8a8266'; c.lineWidth = Math.max(2, l.w * k); c.stroke();
+      } else if (l.kind === 'ramp') {
+        c.strokeStyle = '#6f6852'; c.lineWidth = Math.max(2, l.w * k); c.stroke();
+      } else {
+        c.strokeStyle = '#2b3b46'; c.lineWidth = Math.max(1.5, l.w * k); c.stroke();
+      }
+    }
     // buildings
     c.fillStyle = '#3a4954'; c.strokeStyle = '#526572'; c.lineWidth = 1;
     for (const s of structures) {
@@ -637,6 +652,19 @@ export function createRadarMap(cfg) {
     for (const t of trees) {
       if (!t || !t.position || (t.userData && t.userData.flight)) continue;
       c.beginPath(); c.arc(X(t.position.x), Y(t.position.z), 1.6, 0, TAU); c.fill();
+    }
+     // windmills
+    c.strokeStyle = '#dff3ff'; c.fillStyle = '#dff3ff'; c.lineWidth = 1.2;
+    for (const w of windmills) {
+      if (w.destroyed || !w.group) continue;
+      const wx = X(w.group.position.x), wy = Y(w.group.position.z);
+      c.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const a = (i * TAU) / 3 - Math.PI / 2;
+        c.moveTo(wx, wy); c.lineTo(wx + Math.cos(a) * 5, wy + Math.sin(a) * 5);
+      }
+      c.stroke();
+      c.beginPath(); c.arc(wx, wy, 1.4, 0, TAU); c.fill();
     }
     // faint scan lines, baked in once per basemap redraw
     c.fillStyle = 'rgba(0,0,0,0.13)';

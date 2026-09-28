@@ -2595,11 +2595,14 @@ function syncServerTornadoes(dt) {
   }
   for (const [id, tornado] of tornadoByServerId) {
     if (!seen.has(id)) {
-      disposeObject3D(tornado.group);
-      scene.remove(tornado.group);
-      const idx = tornadoes.indexOf(tornado);
-      if (idx >= 0) tornadoes.splice(idx, 1);
-      tornadoByServerId.delete(id);
+        tornado.state = 'removed';
+        tornado.lifecycleStrength = 0;
+        tornado.liftProgress = 1;
+        disposeObject3D(tornado.group);
+        scene.remove(tornado.group);
+        const idx = tornadoes.indexOf(tornado);
+        if (idx >= 0) tornadoes.splice(idx, 1);
+        tornadoByServerId.delete(id);
     }
   }
 }
@@ -2789,8 +2792,8 @@ const TORNADO_PROBE_RADIUS = 28;
 const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.9, 0.85];
 const damageRadiusByTier = [1, 1, 0.75, 0.5, 0.5];
 const nearbyRadiusByTier = [1.5, 1.5, 1.0, 1.0, 1.0];
-const TORNADO_CHECK_INTERVAL = 30;
-const TORNADO_EXTRA_SPAWN_CHANCE_1 = 0.40;
+const TORNADO_CHECK_INTERVAL = 90;
+const TORNADO_EXTRA_SPAWN_CHANCE_1 = 0.30;
 const TORNADO_EXTRA_SPAWN_CHANCE_2 = 0.1;
 const TORNADO_MAX_PRIMARY = 3;
 const TORNADO_DIRECTION_INTERVAL = 20;
@@ -3349,7 +3352,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   });
   const formDuration = THREE.MathUtils.randFloat(4, 7) * (tornadoClass.size < 1 ? 0.6 : 1);
   const touchdownDuration = THREE.MathUtils.randFloat(2, 4);
-  const matureDuration = THREE.MathUtils.randFloat(180, 300);
+  const matureDuration = THREE.MathUtils.randFloat(240, 360);
   const weakenDuration = THREE.MathUtils.randFloat(3, 6);
   const liftDuration = THREE.MathUtils.randFloat(4, 7);
   const dissipateDuration = THREE.MathUtils.randFloat(2, 4);
@@ -3386,7 +3389,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
 setTimeout(() => {
   if (!networkSystem.isConnected() && tornadoes.length === 0) createTornado();
 }, 2000);
-const TREE_CAP = 100;
+const TREE_CAP = 300;
 const VEGETATION_RESPAWN_INTERVAL = 90;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
@@ -4357,8 +4360,8 @@ function updateTornadoVisuals(tornado, dt) {
   outerU.uTime.value = tornado.age;
   outerU.uBottomFrac.value = bottomFrac;
   outerU.uSpinDir.value = tornado.spinDirection;
-  outerU.uDensity.value = 0.75 + tornado.lifecycleStrength * 0.25;
-  outerU.uOpacity.value = 0.85 + tornado.lifecycleStrength * 0.415
+  outerU.uDensity.value = 0.25 + tornado.lifecycleStrength * 0.75;
+  outerU.uOpacity.value = tornado.lifecycleStrength;
   const dustStrength = THREE.MathUtils.smoothstep(tornado.touchdownProgress, 0.45, 1) * Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
   const rotationSpeed = 0.6 + tornado.lifecycleStrength * 1.9 + tornado.class.size * 0.15;
   tornado.funnel.rotation.y += dt * rotationSpeed * tornado.spinDirection;
@@ -4625,11 +4628,27 @@ function compassFromHeading(heading){
 const minimapCanvas = document.getElementById('minimap');
 const minimapCtx = minimapCanvas.getContext('2d');
 const MINIMAP_RANGE = 150;
+const MAP_LINES = [];
+for (const s of RING_ROAD_SEGMENTS) MAP_LINES.push({ ax: s.ax, az: s.az, bx: s.bx, bz: s.bz, w: s.halfWidth * 2, kind: 'ring' });
+for (const side of BYPASS_SIDES) {
+  const a = bWorld(side, -BYPASS.runHalf, 0), b = bWorld(side, BYPASS.runHalf, 0);
+  MAP_LINES.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, w: BYPASS.width, kind: 'bypass' });
+  for (const ru of BYPASS_RAMP_US[side]) {
+    const r0 = bWorld(side, ru, 0), r1 = bWorld(side, ru, -BYPASS.rampDepth);
+    MAP_LINES.push({ ax: r0.x, az: r0.z, bx: r1.x, bz: r1.z, w: BYPASS.width, kind: 'ramp' });
+  }
+}
+if (BYPASS_SPECIAL_RAMP) {
+  const b = BYPASS_SPECIAL_RAMP.bottomWorld;
+  MAP_LINES.push({ ax: b.x, az: b.z, bx: b.x, bz: Math.sign(b.z) * PERIMETER_RADIUS, w: 9, kind: 'ring' });
+}
 const stormRadar = createRadarMap({
   groundSize,
   roadLayout: ROAD_LAYOUT,
   roadSidewalkWidth: ROAD_SIDEWALK_WIDTH,
   vehicle, tornadoes, structures, trees, probeMarkers,
+  mapLines: MAP_LINES,
+  windmills,
   trailMaxAge: TORNADO_TRAIL_MAX_AGE,
   minimapCanvas,
   minimapRange: MINIMAP_RANGE,
@@ -4722,6 +4741,28 @@ function updateMinimap() {
     const offset = i * ROAD_LAYOUT.spacing;
     strokeRoad(worldToLocal(-ROAD_LAYOUT.length / 2, offset), worldToLocal(ROAD_LAYOUT.length / 2, offset));
     strokeRoad(worldToLocal(offset, -ROAD_LAYOUT.length / 2), worldToLocal(offset, ROAD_LAYOUT.length / 2));
+  }
+    for (const l of MAP_LINES) {
+    const a = worldToLocal(l.ax, l.az), b = worldToLocal(l.bx, l.bz);
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(a.x, a.y);
+    minimapCtx.lineTo(b.x, b.y);
+    minimapCtx.strokeStyle = l.kind === 'bypass' ? '#b9b19a' : l.kind === 'ramp' ? '#948c76' : '#3c4145';
+    minimapCtx.lineWidth = Math.max(2, l.w * scale);
+    minimapCtx.stroke();
+  }
+  for (const w of windmills) {
+    if (w.destroyed) continue;
+    const wp = w.group.position;
+    if (Math.hypot(wp.x - vehicle.position.x, wp.z - vehicle.position.z) > MINIMAP_RANGE + 10) continue;
+    const q = worldToLocal(wp.x, wp.z);
+    minimapCtx.beginPath();
+    minimapCtx.arc(q.x, q.y, 3, 0, Math.PI * 2);
+    minimapCtx.fillStyle = '#e8f4ff';
+    minimapCtx.fill();
+    minimapCtx.strokeStyle = '#1a1a1a';
+    minimapCtx.lineWidth = 1;
+    minimapCtx.stroke();
   }
   const radarView = {centerX, centerY, scale, headingSin, headingCos, mapRadius: mapSize / 2};
   stormRadar.drawMinimapWeather(minimapCtx, radarView);

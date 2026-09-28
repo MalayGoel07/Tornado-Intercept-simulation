@@ -5,9 +5,9 @@ import uuid
 from dataclasses import dataclass
 from typing import Dict, Optional
 
-WORLD_HALF_SIZE = 600
-PERIMETER_MARGIN = 45
-CHECK_INTERVAL = 60
+WORLD_HALF_SIZE = 1100
+PERIMETER_MARGIN = 100
+CHECK_INTERVAL = 90
 MAX_PRIMARY = 3
 EXTRA_SPAWN_CHANCE_1 = 0.30
 EXTRA_SPAWN_CHANCE_2 = 0.10
@@ -134,7 +134,7 @@ def make_tornado(forced_class: Optional[dict] = None) -> TornadoState:
         spin_direction=random.choice([-1, 1]),
         form_duration=random.uniform(4, 7) * form_scale,
         touchdown_duration=random.uniform(2, 4),
-        mature_duration=random.uniform(180, 300),
+        mature_duration=random.uniform(240, 360),
         weaken_duration=random.uniform(3, 6),
         lift_duration=random.uniform(4, 7),
         dissipate_duration=random.uniform(2, 4),
@@ -349,7 +349,7 @@ class TornadoRoom:
             spin_direction=random.choice([-1, 1]),
             form_duration=random.uniform(4, 7) * form_scale,
             touchdown_duration=random.uniform(2, 4),
-            mature_duration=random.uniform(180, 300),
+            mature_duration=random.uniform(240, 360),
             weaken_duration=random.uniform(3, 6),
             lift_duration=random.uniform(4, 7),
             dissipate_duration=random.uniform(2, 4),
