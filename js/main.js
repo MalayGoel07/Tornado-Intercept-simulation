@@ -377,9 +377,16 @@ const largeDebris = [];
 const HOUSE_CAP = 40;
 const HOUSE_RESPAWN_INTERVAL = 90;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.85 };
-const BYPASS={z:500, deckY:12, width:12,xMin:-560, xMax:560,rampXs:[-225,225],rampBottomZ:350, rampTopZ:500,rampBottomY:0.08,pierSpacing:42,rampPierSpacing:22};
-const BYPASS_DECK_SURFACE_Y=BYPASS.deckY+0.35;
-const BYPASS_RAMP_SNAP_TOLERANCE=2.4;
+const RING_ROAD_RADIUS = 450;
+const BYPASS = { ringDist: 860, runHalf: 760, deckY: 12, width: 12, rampBottomY: 0.08, pierSpacing: 42, rampRunFracs: [-0.4, 0.4] };
+BYPASS.rampDepth = BYPASS.ringDist - RING_ROAD_RADIUS; // ramps land exactly on the ring road
+const BYPASS_DECK_SURFACE_Y = BYPASS.deckY + 0.35;
+const BYPASS_RAMP_SNAP_TOLERANCE = 2.4;
+const BYPASS_SIDES = ['N', 'S', 'E', 'W'];
+const BYPASS_RAMP_US = { N: [], S: [], E: [], W: [] };
+let BYPASS_SPECIAL_RAMP = null;
+const RING_ROAD_WIDTH = 4;
+const RING_ROAD_SEGMENTS = [];
 const ROAD_SIDEWALK_WIDTH = 1.7;
 const ROAD_CURB_HEIGHT = 0.16;
 const ROAD_CURB_WIDTH = 0.2;
@@ -634,217 +641,194 @@ const bypassSupportMat=new THREE.MeshStandardMaterial({color:0x6c6c67,roughness:
 const bypassPierCapMat=new THREE.MeshStandardMaterial({color:0x5c5c58,roughness:0.84});
 const bypassAbutmentMat=new THREE.MeshStandardMaterial({color:0x76766f,roughness:0.9});
 
-function addBypassBox(size,position,material,rotationZ=0){
-  const mesh=new THREE.Mesh(new THREE.BoxGeometry(size.x,size.y,size.z),material);
-  mesh.position.set(position.x,position.y,position.z);
-  mesh.rotation.x=rotationZ;
-  mesh.castShadow=false;
-  mesh.receiveShadow=false;
-  bypassGroup.add(mesh);
-  return mesh;
+const bAxis = s => (s === 'N' || s === 'S') ? 'x' : 'z';
+const bSign = s => (s === 'N' || s === 'E') ? 1 : -1;
+// u = along the deck, v = offset from the deck centerline (positive = outward)
+function bWorld(side, u, v) {
+  const f = bSign(side) * (BYPASS.ringDist + v);
+  return bAxis(side) === 'x' ? { x: u, z: f } : { x: f, z: u };
 }
-
-// Stepped concrete barrier profile (base -> mid -> cap, each a bit narrower),
-// approximating a Jersey-barrier silhouette without needing a full extrusion.
-// Local origin sits at the road surface the barrier is bolted to.
-function addBypassBarrierSegment(x,surfaceY,z,length,rotationY=0){
-  const group=new THREE.Group();
-  group.position.set(x,surfaceY,z);
-  group.rotation.y=rotationY;
-  bypassGroup.add(group);
-  const base=new THREE.Mesh(new THREE.BoxGeometry(length,0.5,0.62),bypassBarrierMat);
-  base.position.y=0.25;
-  base.castShadow=false;base.receiveShadow=false;
-  group.add(base);
-  const mid=new THREE.Mesh(new THREE.BoxGeometry(length,0.36,0.4),bypassBarrierMat);
-  mid.position.y=0.5+0.18;
-  group.add(mid);
-  const cap=new THREE.Mesh(new THREE.BoxGeometry(length,0.14,0.26),bypassBarrierCapMat);
-  cap.position.y=0.5+0.36+0.07;
-  group.add(cap);
-  return group;
+function bLocal(side, x, z) {
+  const ax = bAxis(side);
+  return { u: ax === 'x' ? x : z, v: bSign(side) * (ax === 'x' ? z : x) - BYPASS.ringDist };
 }
-
-// Twin-column pier + cap beam, sized to hold up the deck/ramp surface at
-// `surfaceY`. Callers skip placing these wherever surfaceY is too low for a
-// pier to make sense (the embankment/wing walls cover that span instead).
-function addBypassPier(x,z,surfaceY){
-  const capThickness=0.7;
-  const capTopY=Math.max(1.4,surfaceY-0.35);
-  const capBottomY=capTopY-capThickness;
-  const colHeight=Math.max(0.5,capBottomY);
-  const colOffset=BYPASS.width*0.27;
-  const group=new THREE.Group();
-  group.position.set(x,0,z);
-  bypassGroup.add(group);
-  for(const side of [-1,1]){
-    const col=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.68,colHeight,12),bypassSupportMat);
-    col.position.set(side*colOffset,colHeight/2,0);
-    col.castShadow=false;col.receiveShadow=false;
-    group.add(col);
-    const footing=new THREE.Mesh(new THREE.BoxGeometry(1.7,0.5,2.3),bypassSupportMat);
-    footing.position.set(side*colOffset,0.25,0);
-    footing.receiveShadow=false;
-    group.add(footing);
-  }
-  const cap=new THREE.Mesh(new THREE.BoxGeometry(BYPASS.width*0.74,capThickness,2.0),bypassPierCapMat);
-  cap.position.y=capBottomY+capThickness/2;
-  cap.castShadow=false;cap.receiveShadow=false;
-  group.add(cap);
-  return group;
+function bSize(side, along, across, h) {
+  return bAxis(side) === 'x' ? { x: along, y: h, z: across } : { x: across, y: h, z: along };
 }
-
-function addBypassDeck(){
-  const length=BYPASS.xMax-BYPASS.xMin;
-  addBypassBox({x:length,y:0.7,z:BYPASS.width},{x:(BYPASS.xMin+BYPASS.xMax)/2,y:BYPASS.deckY,z:BYPASS.z},bypassRoadMat);
-
-  // double solid yellow centerline — reads as a two-way undivided highway
-  for(const yOff of [-0.09,0.09])addBypassBox({x:length,y:0.03,z:0.1},{x:(BYPASS.xMin+BYPASS.xMax)/2,y:BYPASS.deckY+0.39,z:BYPASS.z+yOff},bypassYellowLineMat);
-
-  const edgeOffset=BYPASS.width/2-0.8;
-  addBypassBox({x:length,y:0.04,z:0.18},{x:(BYPASS.xMin+BYPASS.xMax)/2,y:BYPASS.deckY+0.38,z:BYPASS.z-edgeOffset},bypassLineMat);
-  addBypassBox({x:length,y:0.04,z:0.18},{x:(BYPASS.xMin+BYPASS.xMax)/2,y:BYPASS.deckY+0.38,z:BYPASS.z+edgeOffset},bypassLineMat);
-
-  const rampGap=18;
-  for(const zSide of [-1,1]){
-    let start=BYPASS.xMin;
-    for(const rampX of BYPASS.rampXs){
-      const end=rampX-rampGap/2;
-      if(end>start){
-        const segLen=end-start;
-        addBypassBarrierSegment(start+segLen/2,BYPASS_DECK_SURFACE_Y,BYPASS.z+zSide*BYPASS.width/2,segLen);
-      }
-      start=rampX+rampGap/2;
-    }
-    if(start<BYPASS.xMax){
-      const segLen=BYPASS.xMax-start;
-      addBypassBarrierSegment(start+segLen/2,BYPASS_DECK_SURFACE_Y,BYPASS.z+zSide*BYPASS.width/2,segLen);
-    }
-  }
-
-  for(let x=BYPASS.xMin+20;x<BYPASS.xMax;x+=BYPASS.pierSpacing){
-    if(BYPASS.rampXs.some(rampX=>Math.abs(x-rampX)<24))continue; // the ramp's own piers cover this span
-    addBypassPier(x,BYPASS.z,BYPASS_DECK_SURFACE_Y);
-  }
-
-  // simple deck lighting, mounted just inboard of the barrier
-  for(let x=BYPASS.xMin+40;x<BYPASS.xMax;x+=BYPASS.pierSpacing*2){
-    for(const side of [-1,1]){
-      const poleZ=BYPASS.z+side*(BYPASS.width/2-1.3);
-      const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.09,3.4,8),lampPoleMaterial);
-      pole.position.set(x,BYPASS_DECK_SURFACE_Y+1.7,poleZ);
-      bypassGroup.add(pole);
-      const glow=new THREE.Mesh(new THREE.SphereGeometry(0.13,8,6),lampGlowMaterial);
-      glow.position.set(x,BYPASS_DECK_SURFACE_Y+3.4,poleZ);
-      bypassGroup.add(glow);
-    }
+function addBypassBox(size, pos, material, angle = 0, tiltAxis = 'x') {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), material);
+  m.position.set(pos.x, pos.y, pos.z);
+  if (tiltAxis === 'x') m.rotation.x = angle; else m.rotation.z = angle;
+  bypassGroup.add(m);
+  return m;
+}
+function addBypassBarrierSegment(x, surfaceY, z, length, rotationY = 0) {
+  const g = new THREE.Group();
+  g.position.set(x, surfaceY, z);
+  g.rotation.y = rotationY;
+  bypassGroup.add(g);
+  const parts = [[0.5, 0.62, 0.25, bypassBarrierMat], [0.36, 0.4, 0.68, bypassBarrierMat], [0.14, 0.26, 0.93, bypassBarrierCapMat]];
+  for (const [h, w, y, mat] of parts) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(length, h, w), mat);
+    m.position.y = y;
+    g.add(m);
   }
 }
-
-function addBypassRamp(rampX){
-  const bottomZ=BYPASS.rampBottomZ,topZ=BYPASS.rampTopZ,bottomY=BYPASS.rampBottomY,topY=BYPASS.deckY;
-  const dz=topZ-bottomZ,dy=topY-bottomY;
-  const rampLength=Math.sqrt(dz*dz+dy*dy);
-  const angle=-Math.atan2(dy,dz);
-  const rampCenterZ=bottomZ+dz/2;
-  const rampCenterY=bottomY+dy/2;
-  addBypassBox({x:BYPASS.width,y:0.7,z:rampLength},{x:rampX,y:rampCenterY,z:rampCenterZ},bypassRoadMat,angle);
-
-  for(let i=0;i<9;i++){
-    const t=(i+0.5)/9;
-    const z=bottomZ+dz*t;
-    const y=bottomY+dy*t;
-    addBypassBox({x:0.18,y:0.04,z:6},{x:rampX,y:y+0.4,z:z},bypassLineMat,angle);
+function addBypassPierAt(x, z, surfaceY, axis) {
+  const capT = 0.7, capTop = Math.max(1.4, surfaceY - 0.35), capBot = capTop - capT;
+  const colH = Math.max(0.5, capBot), off = BYPASS.width * 0.27;
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  bypassGroup.add(g);
+  for (const s of [-1, 1]) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.68, colH, 12), bypassSupportMat);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? 1.7 : 2.3, 0.5, axis === 'x' ? 2.3 : 1.7), bypassSupportMat);
+    if (axis === 'x') { col.position.set(s * off, colH / 2, 0); foot.position.set(s * off, 0.25, 0); }
+    else { col.position.set(0, colH / 2, s * off); foot.position.set(0, 0.25, s * off); }
+    g.add(col); g.add(foot);
   }
-
-  const sideOffset=BYPASS.width/2;
-  const railLength=rampLength-10;
-  const railCenterZ=bottomZ+(railLength/2);
-  const railCenterY=bottomY+(topY-bottomY)*(railLength/(2*rampLength));
-  for(const s of [-1,1]){
-    const group=new THREE.Group();
-    group.position.set(rampX+s*sideOffset,railCenterY+0.3,railCenterZ);
-    group.rotation.x=angle;
-    bypassGroup.add(group);
-    const base=new THREE.Mesh(new THREE.BoxGeometry(0.62,0.5,railLength),bypassBarrierMat);
-    base.position.y=0.25;
-    base.castShadow=false;base.receiveShadow=false;
-    group.add(base);
-    const mid=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.36,railLength),bypassBarrierMat);
-    mid.position.y=0.5+0.18;
-    group.add(mid);
-    const cap=new THREE.Mesh(new THREE.BoxGeometry(0.26,0.14,railLength),bypassBarrierCapMat);
-    cap.position.y=0.5+0.36+0.07;
-    group.add(cap);
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? BYPASS.width * 0.74 : 2, capT, axis === 'x' ? 2 : BYPASS.width * 0.74), bypassPierCapMat);
+  cap.position.y = capBot + capT / 2;
+  g.add(cap);
+}
+function addBypassDeckSide(side) {
+  const axis = bAxis(side), len = BYPASS.runHalf * 2, rampUs = BYPASS.rampRunFracs.map(f => f * BYPASS.runHalf).sort((a, b) => a - b);
+  const c = bWorld(side, 0, 0);
+  addBypassBox(bSize(side, len, BYPASS.width, 0.7), { x: c.x, y: BYPASS.deckY, z: c.z }, bypassRoadMat);
+  for (const o of [-0.09, 0.09]) { const p = bWorld(side, 0, o); addBypassBox(bSize(side, len, 0.1, 0.03), { x: p.x, y: BYPASS.deckY + 0.39, z: p.z }, bypassYellowLineMat); }
+  const eo = BYPASS.width / 2 - 0.8;
+  for (const o of [-eo, eo]) { const p = bWorld(side, 0, o); addBypassBox(bSize(side, len, 0.18, 0.04), { x: p.x, y: BYPASS.deckY + 0.38, z: p.z }, bypassLineMat); }
+  const rotY = axis === 'x' ? 0 : Math.PI / 2, gap = 18;
+  for (const es of [-1, 1]) {
+    let start = -BYPASS.runHalf;
+    const put = (a, b) => { if (b - a > 0.5) { const p = bWorld(side, (a + b) / 2, es * BYPASS.width / 2); addBypassBarrierSegment(p.x, BYPASS_DECK_SURFACE_Y, p.z, b - a, rotY); } };
+    for (const ru of rampUs) { put(start, ru - gap / 2); start = ru + gap / 2; }
+    put(start, BYPASS.runHalf);
   }
-
-  // wing-wall embankment near the low end, stepping up until the deck
-  // clears the ground — stands in for graded earth alongside the approach
-  const wingLength=(topZ-bottomZ)*0.4;
-  const wingSteps=6;
-  for(const s of [-1,1]){
-    for(let i=0;i<wingSteps;i++){
-      const t0=i/wingSteps, t1=(i+1)/wingSteps;
-      const zMid=bottomZ+wingLength*(t0+t1)/2;
-      const yAtMid=bottomY+dy*((zMid-bottomZ)/dz);
-      const h=Math.max(0.15,Math.min(yAtMid,3.2));
-      const seg=new THREE.Mesh(new THREE.BoxGeometry(0.45,h,wingLength/wingSteps+0.05),bypassAbutmentMat);
-      seg.position.set(rampX+s*(sideOffset+0.35),h/2,zMid);
-      seg.receiveShadow=false;
-      bypassGroup.add(seg);
+  for (let u = -BYPASS.runHalf + 20; u < BYPASS.runHalf; u += BYPASS.pierSpacing) {
+    if (rampUs.some(r => Math.abs(u - r) < 24)) continue;
+    const p = bWorld(side, u, 0);
+    addBypassPierAt(p.x, p.z, BYPASS_DECK_SURFACE_Y, axis);
+  }
+  for (let u = -BYPASS.runHalf + 40; u < BYPASS.runHalf; u += BYPASS.pierSpacing * 2) for (const es of [-1, 1]) {
+    const p = bWorld(side, u, es * (BYPASS.width / 2 - 1.3));
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 3.4, 8), lampPoleMaterial);
+    pole.position.set(p.x, BYPASS_DECK_SURFACE_Y + 1.7, p.z);
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), lampGlowMaterial);
+    glow.position.set(p.x, BYPASS_DECK_SURFACE_Y + 3.4, p.z);
+    bypassGroup.add(pole); bypassGroup.add(glow);
+  }
+}
+function addBypassRampSide(side, rampU) {
+  const axis = bAxis(side), depth = BYPASS.rampDepth, bottomY = BYPASS.rampBottomY, topY = BYPASS.deckY;
+  const dy = topY - bottomY, len = Math.hypot(depth, dy), angle = -Math.atan2(dy, depth);
+  // For N/S sides the ramp runs along z (tilt about x); for E/W it runs along x (tilt about z).
+  // A ramp descending toward -x/-z needs the opposite tilt sign, so flip it per side.
+  const tilt = axis === 'x' ? (bSign(side) > 0 ? angle : -angle) : (bSign(side) > 0 ? -angle : angle);
+  const tiltAxis = axis === 'x' ? 'x' : 'z';
+  const rs = (l, w, h) => axis === 'x' ? { x: w, y: h, z: l } : { x: l, y: h, z: w };
+  const cp = bWorld(side, rampU, -depth / 2);
+  addBypassBox(rs(len, BYPASS.width, 0.7), { x: cp.x, y: bottomY + dy / 2, z: cp.z }, bypassRoadMat, tilt, tiltAxis);
+  for (let i = 0; i < 9; i++) {
+    const t = (i + 0.5) / 9, p = bWorld(side, rampU, -depth + depth * t);
+    addBypassBox(rs(6, 0.18, 0.04), { x: p.x, y: bottomY + dy * t + 0.4, z: p.z }, bypassLineMat, tilt, tiltAxis);
+  }
+  const railLen = len - 10;
+  for (const s of [-1, 1]) {
+    const p = bWorld(side, rampU + s * BYPASS.width / 2, -depth + (railLen / 2) * (depth / len));
+    const g = new THREE.Group();
+    g.position.set(p.x, bottomY + dy * (railLen / (2 * len)) + 0.3, p.z);
+    if (tiltAxis === 'x') g.rotation.x = tilt; else g.rotation.z = tilt;
+    bypassGroup.add(g);
+    for (const [h, w, y, mat] of [[0.5, 0.62, 0.25, bypassBarrierMat], [0.36, 0.4, 0.68, bypassBarrierMat], [0.14, 0.26, 0.93, bypassBarrierCapMat]]) {
+      const r = rs(railLen, w, h);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(r.x, r.y, r.z), mat);
+      m.position.y = y; g.add(m);
     }
   }
-
-  for(let i=0;i<9;i++){
-    const t=(i+0.5)/9;
-    const y=bottomY+dy*t;
-    if(y<2)continue; // too close to ground — the wing walls cover this span
-    const z=bottomZ+dz*t;
-    addBypassPier(rampX,z,y+0.35);
+  const wingLen = depth * 0.4, steps = 6;
+  for (const s of [-1, 1]) for (let i = 0; i < steps; i++) {
+    const vMid = -depth + wingLen * (i + 0.5) / steps, yMid = bottomY + dy * ((vMid + depth) / depth);
+    const h = Math.max(0.15, Math.min(yMid, 3.2)), p = bWorld(side, rampU + s * (BYPASS.width / 2 + 0.35), vMid);
+    const r = rs(wingLen / steps + 0.05, 0.45, h);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(r.x, r.y, r.z), bypassAbutmentMat);
+    m.position.set(p.x, h / 2, p.z);
+    bypassGroup.add(m);
   }
+  for (let i = 0; i < 9; i++) {
+    const t = (i + 0.5) / 9, y = bottomY + dy * t;
+    if (y < 2) continue;
+    const p = bWorld(side, rampU, -depth + depth * t);
+    addBypassPierAt(p.x, p.z, y + 0.35, axis);
+  }
+  const pad = bWorld(side, rampU, -depth - 4);
+  addBypassBox(rs(18, BYPASS.width + 8, 0.25), { x: pad.x, y: bottomY, z: pad.z }, bypassRoadMat);
+  return { side, rampU, bottomWorld: bWorld(side, rampU, -depth) };
+}
+function buildBypassLoop() {
+  for (const side of BYPASS_SIDES) {
+    addBypassDeckSide(side);
+    const us = BYPASS.rampRunFracs.map(f => f * BYPASS.runHalf);
+    BYPASS_RAMP_US[side] = us;
+    us.forEach((u, i) => { const info = addBypassRampSide(side, u); if (side === 'N' && i === 0) BYPASS_SPECIAL_RAMP = info; });
+  }
+}
+buildBypassLoop();
 
-  addBypassBox({x:BYPASS.width+8,y:0.25,z:18},{x:rampX,y:bottomY,z:bottomZ-8},bypassRoadMat);
+// ---- 1-lane ring road between city and bypass, with random spur branches ----
+function addRingRoadSegment(ax, az, bx, bz, width) {
+  const len = Math.hypot(bx - ax, bz - az), g = new THREE.Group();
+  g.position.set((ax + bx) / 2, 0, (az + bz) / 2);
+  g.rotation.y = -Math.atan2(bz - az, bx - ax);
+  const s = new THREE.Mesh(new THREE.PlaneGeometry(len, width), roadMaterial);
+  s.rotation.x = -Math.PI / 2; s.position.y = 0.05; g.add(s);
+  const n = Math.max(2, Math.round(len / 6));
+  for (let i = 0; i < n; i++) {
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.12), roadLineMaterial);
+    d.rotation.x = -Math.PI / 2; d.position.set(((i + 0.5) / n - 0.5) * len, 0.09, 0); g.add(d);
+  }
+  scene.add(g);
+  RING_ROAD_SEGMENTS.push({ ax, az, bx, bz, halfWidth: width / 2 });
+}
+function buildRingRoad(r) {
+  const rnd = createSeededRandom(4242);
+  const c = [[-r, -r], [r, -r], [r, r], [-r, r], [-r, -r]];
+  for (let i = 0; i < 4; i++) addRingRoadSegment(c[i][0], c[i][1], c[i + 1][0], c[i + 1][1], RING_ROAD_WIDTH);
+  for (let i = 0; i < 12; i++) {
+    const side = Math.floor(rnd() * 4), t = (rnd() * 1.8 - 0.9) * r, L = 40 + rnd() * 110, outward = rnd() < 0.5 ? 1 : -1;
+    const pts = side === 0 ? [t, -r, 0, -outward] : side === 1 ? [r, t, outward, 0] : side === 2 ? [t, r, 0, outward] : [-r, t, -outward, 0];
+    addRingRoadSegment(pts[0], pts[1], pts[0] + pts[2] * L, pts[1] + pts[3] * L, RING_ROAD_WIDTH * 0.85);
+  }
+}
+buildRingRoad(RING_ROAD_RADIUS);
+function isPointOnRingRoad(x, z, margin = 0) {
+  for (const s of RING_ROAD_SEGMENTS) {
+    const dx = s.bx - s.ax, dz = s.bz - s.az;
+    const t = THREE.MathUtils.clamp(((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    if (Math.hypot(x - (s.ax + dx * t), z - (s.az + dz * t)) <= s.halfWidth + margin) return true;
+  }
+  return false;
 }
 
-addBypassDeck();
-for(const rampX of BYPASS.rampXs)addBypassRamp(rampX);
-
-function getBypassSurfaceY(x,z,currentY=ROAD_SURFACE_Y){
-  const halfWidth=BYPASS.width*0.5;
-
-  if(x>=BYPASS.xMin&&x<=BYPASS.xMax&&Math.abs(z-BYPASS.z)<=halfWidth&&currentY>=BYPASS.deckY-2){
-    return BYPASS_DECK_SURFACE_Y;
+function getBypassSurfaceY(x, z, currentY = ROAD_SURFACE_Y) {
+  const hw = BYPASS.width * 0.5;
+  for (const side of BYPASS_SIDES) {
+    const { u, v } = bLocal(side, x, z);
+    if (Math.abs(u) <= BYPASS.runHalf && Math.abs(v) <= hw && currentY >= BYPASS.deckY - 2) return BYPASS_DECK_SURFACE_Y;
+    for (const ru of BYPASS_RAMP_US[side]) {
+      if (Math.abs(u - ru) > hw || v < -BYPASS.rampDepth || v > 0) continue;
+      const rampY = THREE.MathUtils.lerp(BYPASS.rampBottomY, BYPASS_DECK_SURFACE_Y, (v + BYPASS.rampDepth) / BYPASS.rampDepth);
+      if (Math.abs(currentY - rampY) <= BYPASS_RAMP_SNAP_TOLERANCE) return rampY;
+    }
   }
-
-  for(const rampX of BYPASS.rampXs){
-    if(Math.abs(x-rampX)>halfWidth)continue;
-    if(z<BYPASS.rampBottomZ||z>BYPASS.rampTopZ)continue;
-
-    const t=THREE.MathUtils.clamp(
-      (z-BYPASS.rampBottomZ)/(BYPASS.rampTopZ-BYPASS.rampBottomZ),
-      0,
-      1
-    );
-    const rampY=THREE.MathUtils.lerp(BYPASS.rampBottomY,BYPASS_DECK_SURFACE_Y,t);
-
-    // Only pull the vehicle onto the ramp once it's already close to that
-    // height (climbing/descending it). Otherwise it's underneath the
-    // elevated span at ground level and should just keep driving there.
-    if(Math.abs(currentY-rampY)<=BYPASS_RAMP_SNAP_TOLERANCE)return rampY;
-  }
-
   return null;
 }
-
-// Pure footprint test (ignores height) — used for placement checks like
-// "don't spawn a tree on the bypass", where the whole corridor — including
-// the ground under an elevated ramp — should still count as road-adjacent.
-function isInBypassFootprint(x,z){
-  const halfWidth=BYPASS.width*0.5;
-  if(x>=BYPASS.xMin&&x<=BYPASS.xMax&&Math.abs(z-BYPASS.z)<=halfWidth)return true;
-  for(const rampX of BYPASS.rampXs){
-    if(Math.abs(x-rampX)>halfWidth)continue;
-    if(z>=BYPASS.rampBottomZ&&z<=BYPASS.rampTopZ)return true;
+function isInBypassFootprint(x, z) {
+  const hw = BYPASS.width * 0.5;
+  for (const side of BYPASS_SIDES) {
+    const { u, v } = bLocal(side, x, z);
+    if (Math.abs(u) <= BYPASS.runHalf && Math.abs(v) <= hw) return true;
+    for (const ru of BYPASS_RAMP_US[side]) if (Math.abs(u - ru) <= hw && v >= -BYPASS.rampDepth && v <= 0) return true;
   }
   return false;
 }
@@ -1152,6 +1136,10 @@ function addPerimeterRoad(radius, width = 10) {
 }
 const PERIMETER_RADIUS = groundSize * 0.46;
 addPerimeterRoad(PERIMETER_RADIUS, 10);
+if (BYPASS_SPECIAL_RAMP) {
+  const b = BYPASS_SPECIAL_RAMP.bottomWorld;
+  addStraightRoad(new THREE.Vector2(b.x, b.z), new THREE.Vector2(b.x, Math.sign(b.z) * PERIMETER_RADIUS), 9);
+}
 const BRANCH_OFFSETS = [-0.6, -0.2, 0.25, 0.65];
 function addPerimeterBranches(radius, depth = 240, width = 7) {
   const sides = [
@@ -1180,6 +1168,7 @@ function isPointOnRoad(x, z, safetyMargin = 0) {
     if (Math.abs(x - offset) <= halfWidth && Math.abs(z) <= halfLength) return true;
   }
   if(isInBypassFootprint(x,z))return true;
+  if (isPointOnRingRoad(x, z, safetyMargin)) return true;
   if(isPointOnDirtTrack(x, z, safetyMargin))return true;
   return false;
 }
@@ -1517,10 +1506,10 @@ function updateStructures(dt) {
       }
       continue;
     }
-    const destructiveClasses = structure.type === 'road' ? ['EF2', 'EF3', 'EF4', 'EF5','EF6'] : ['EF3', 'EF4', 'EF5','EF6'];
-    const tornado = tornadoes.find((candidate) => (destructiveClasses.includes(candidate.class.name) && structure.object.position.distanceTo(candidate.group.position) <= candidate.dangerRadius));
+    const destructiveClasses = structure.type === 'windmill' ? ['EF2', 'EF3', 'EF4', 'EF5', 'EF6'] : ['EF3', 'EF4', 'EF5', 'EF6'];
+    const tornado = tornadoes.find((c) => destructiveClasses.includes(c.class.name) && structure.object.position.distanceTo(c.group.position) <= c.dangerRadius);
     if (!tornado) continue;
-    const debrisStrength = { EF2: 0.4, EF3: 0.6, EF4: 0.8, EF5: 1.0 }[tornado.class.name];
+    const debrisStrength = { EF2: 0.4, EF3: 0.6, EF4: 0.8, EF5: 1.0 }[tornado.class.name] || 1.0;
     if (structure.type === 'building') {
       structure.destroying = true;
       structure.collapseTimer = THREE.MathUtils.randFloat(0.35, 0.7);
@@ -1528,10 +1517,16 @@ function updateStructures(dt) {
     } else {
       structure.destroyed = true;
       scene.remove(structure.object);
+      if (structure.windmillRef) structure.windmillRef.destroyed = true;
       createLargeDebris(structure.object.position, debrisStrength);
     }
   }
   houseRespawnTimer += dt;
+  windmillRespawnTimer += dt;
+  if (windmillRespawnTimer >= WINDMILL_RESPAWN_INTERVAL) {
+    windmillRespawnTimer = 0;
+    while (windmills.filter(w => !w.destroyed).length < WINDMILL_CAP && addWindmill()) {}
+  }
   if (houseRespawnTimer < HOUSE_RESPAWN_INTERVAL) return;
   houseRespawnTimer = 0;
   while (structures.filter((structure) => (structure.type === 'building' && !structure.destroyed)).length < HOUSE_CAP && addRandomHouse()) {}
@@ -3516,6 +3511,62 @@ function updateVegetation(dt){
   vegetationRespawnTimer=0;
   while(trees.length<TREE_CAP&&addTree()){}
 }
+const WINDMILL_CAP = 14, WINDMILL_RESPAWN_INTERVAL = 120;
+const windmills = [];
+let windmillRespawnTimer = 0;
+const windmillTowerMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.55, metalness: 0.1 });
+const windmillNacelleMat = new THREE.MeshStandardMaterial({ color: 0xd2d2cc, roughness: 0.5, metalness: 0.15 });
+const windmillBladeMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.4 });
+function buildWindmill(position) {
+  const group = new THREE.Group();
+  group.position.copy(position);
+  group.rotation.y = Math.random() * Math.PI * 2;
+  const H = THREE.MathUtils.randFloat(26, 34);
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.1, H, 10), windmillTowerMat);
+  tower.position.y = H / 2; group.add(tower);
+  const nacelle = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.3, 3.4), windmillNacelleMat);
+  nacelle.position.set(0, H, 1.3); group.add(nacelle);
+  const hubGroup = new THREE.Group();
+  hubGroup.position.set(0, H, 3.1); group.add(hubGroup);
+  hubGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), windmillNacelleMat));
+  const bl = THREE.MathUtils.randFloat(8, 11);
+  for (let i = 0; i < 3; i++) {
+    const g = new THREE.BoxGeometry(0.18, bl, 0.8);
+    g.translate(0, bl / 2, 0);
+    const blade = new THREE.Mesh(g, windmillBladeMat);
+    blade.rotation.z = (i / 3) * Math.PI * 2;
+    hubGroup.add(blade);
+  }
+  scene.add(group);
+  return { group, hubGroup, spinSpeed: THREE.MathUtils.randFloat(1.2, 2.4), destroyed: false };
+}
+function randomWindmillPosition() {
+  for (let a = 0; a < 150; a++) {
+    const ang = Math.random() * Math.PI * 2;
+    const r = THREE.MathUtils.randFloat(RING_ROAD_RADIUS + 50, BYPASS.ringDist - 80);
+    const p = new THREE.Vector3(Math.cos(ang) * r, 0, Math.sin(ang) * r);
+    if (isPointOnRoad(p.x, p.z, 12)) continue;
+    if (p.distanceTo(VILLAGE_CENTER) < 120 || p.distanceTo(LAB_POSITION) < 100) continue;
+    if (windmills.some(w => !w.destroyed && w.group.position.distanceTo(p) < 45)) continue;
+    if (structures.some(s => s.type === 'building' && !s.destroyed && s.object.position.distanceTo(p) < 30)) continue;
+    return p;
+  }
+  return null;
+}
+function addWindmill() {
+  const p = randomWindmillPosition();
+  if (!p) return false;
+  const w = buildWindmill(p);
+  windmills.push(w);
+  structures.push({ object: w.group, type: 'windmill', destroyed: false, windmillRef: w });
+  return true;
+}
+function updateWindmills(dt) {
+  for (const w of windmills) if (!w.destroyed) w.hubGroup.rotation.z += dt * w.spinSpeed;
+}
+Math.random = createSeededRandom(WORLD_SEED + 2);
+while (windmills.length < WINDMILL_CAP && addWindmill()) {}
+Math.random = _originalMathRandom;
 Math.random = createSeededRandom(WORLD_SEED + 1);
 while(trees.length<TREE_CAP&&addTree()){}
 Math.random = _originalMathRandom;
@@ -4048,29 +4099,20 @@ function vortexFalloff(distance, coreRadius, outerRadius) {
 function resolveBuildingCollision(){const p=vehicle.position;for(const s of structures){if(s.type!=='building'||s.destroyed)continue;const b=s.object,dx=p.x-b.position.x,dz=p.z-b.position.z,ox=b.userData.collisionHalfWidth+1.35-Math.abs(dx),oz=b.userData.collisionHalfDepth+2.3-Math.abs(dz);if(ox<=0||oz<=0)continue;if(ox<oz)p.x+=Math.sign(dx||1)*ox;else p.z+=Math.sign(dz||1)*oz;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
 function resolveTreeCollision(){for(const t of trees){if(t.userData.flight)continue;const dx=vehicle.position.x-t.position.x,dz=vehicle.position.z-t.position.z,d=Math.hypot(dx,dz),m=1.3+(t.userData.trunkRadius||0.35);if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=t.position.x+nx*m;vehicle.position.z=t.position.z+nz*m;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
 function resolveStreetLampCollision(){for(const l of streetLamps){if(!l.userData.active||!l.visible)continue;const lp=l.getWorldPosition(scratchLampWorldPos),dx=vehicle.position.x-lp.x,dz=vehicle.position.z-lp.z,d=Math.hypot(dx,dz),m=1.3+l.userData.collisionRadius;if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=lp.x+nx*m;vehicle.position.z=lp.z+nz*m;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
-function xOnBypassDeck(x,z){
-  return x>=BYPASS.xMin&&x<=BYPASS.xMax&&Math.abs(z-BYPASS.z)<=BYPASS.width*0.5;
-}
-function resolveBypassCollision(){
-  const p=vehicle.position;
-  const half=BYPASS.width*0.5;
-  const rampGap=10;
-
-  if(p.y>=BYPASS.deckY-1.8&&xOnBypassDeck(p.x,p.z)){
-    let nearRamp=false;
-    for(const rampX of BYPASS.rampXs){
-      if(Math.abs(p.x-rampX)<=rampGap)nearRamp=true;
-      
+function resolveBypassCollision() {
+  const p = vehicle.position;
+  if (p.y < BYPASS.deckY - 1.8) return;
+  for (const side of BYPASS_SIDES) {
+    const { u, v } = bLocal(side, p.x, p.z);
+    if (Math.abs(u) > BYPASS.runHalf || Math.abs(v) > BYPASS.width * 0.5) continue;
+    if (BYPASS_RAMP_US[side].some(ru => Math.abs(u - ru) <= 10)) return;
+    const limit = BYPASS.width * 0.5 - 1.35;
+    if (Math.abs(v) > limit) {
+      const fixed = bSign(side) * (BYPASS.ringDist + Math.sign(v) * limit);
+      if (bAxis(side) === 'x') { p.z = fixed; vehicle.externalVelocity.z = 0; } else { p.x = fixed; vehicle.externalVelocity.x = 0; }
+      vehicle.velocity = 0;
     }
-    if(!nearRamp){
-      const limit=half-1.35;
-      const dz=p.z-BYPASS.z;
-      if(Math.abs(dz)>limit){
-        p.z=BYPASS.z+Math.sign(dz||1)*limit;
-        vehicle.velocity=0;
-        vehicle.externalVelocity.z=0;
-      }
-    }
+    return;
   }
 }
 function getEffectiveRepel(tornado) {
@@ -4150,14 +4192,15 @@ function updateVehicle(dt) {
   vehicle.externalVelocity.y *= Math.pow(0.55, dt);
   const drivingSurfaceY=getDrivingSurfaceY(vehicle.position.x,vehicle.position.z,vehicle.position.y);
   const onElevatedSurface=drivingSurfaceY>ROAD_SURFACE_Y+0.5;
-  let targetRampTilt=0;
-  for(const rampX of BYPASS.rampXs){
-    if(Math.abs(vehicle.position.x-rampX)<=BYPASS.width*0.5&&vehicle.position.z>=BYPASS.rampBottomZ&&vehicle.position.z<=BYPASS.rampTopZ){
-      const slope=(BYPASS.deckY-BYPASS.rampBottomY)/(BYPASS.rampTopZ-BYPASS.rampBottomZ);
-      targetRampTilt=-Math.atan(slope)*0.85;
-      break;
-    }
+  let targetRampTilt = 0;
+for (const side of BYPASS_SIDES) {
+  const { u, v } = bLocal(side, vehicle.position.x, vehicle.position.z);
+  if (v > 0 || v < -BYPASS.rampDepth) continue;
+  if (BYPASS_RAMP_US[side].some(ru => Math.abs(u - ru) <= BYPASS.width * 0.5)) {
+    targetRampTilt = -Math.atan((BYPASS.deckY - BYPASS.rampBottomY) / BYPASS.rampDepth) * 0.85;
+    break;
   }
+}
   vehicleGroup.rotation.x=THREE.MathUtils.lerp(vehicleGroup.rotation.x,targetRampTilt,1-Math.exp(-8*dt));
 
   if(onElevatedSurface){
@@ -4990,6 +5033,7 @@ function animate() {
   updateRoadTireSuspension(dt);
   updateVehicleSmoke(dt);
   updateTornado(dt);
+  updateWindmills(dt);
   updateStructures(dt);
   updateBuildingLOD();
   updateStreetLamps(dt);
