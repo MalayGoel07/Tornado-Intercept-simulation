@@ -852,6 +852,16 @@ buildRingRoad(RING_ROAD_RADIUS);
 
 // ---- Bypass → city curved connectors ----
 const BYPASS_CITY_CONNECTORS = [];
+function addCurvedRoad(points,width){
+  for(let i=0;i<points.length-1;i++){
+    const a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.y-a.y,len=Math.hypot(dx,dz);
+    if(len<0.01)continue;
+    const road=new THREE.Mesh(new THREE.BoxGeometry(len+0.8,0.7,width),bypassRoadMat);
+    road.position.set((a.x+b.x)/2,BYPASS.deckY,(a.y+b.y)/2);
+    road.rotation.y=-Math.atan2(dz,dx);
+    bypassGroup.add(road);
+  }
+}
 function addBypassToCityConnectors(){
   const connectors=[
     {side:'N',rampU:BYPASS_RAMP_US.N[0],end:new THREE.Vector2(0,-RING_ROAD_RADIUS)},
@@ -1021,6 +1031,7 @@ function isPointOnDirtTrack(x, z, margin = 0) {
 }
 const LAB_POSITION = new THREE.Vector3(-groundSize * 0.42, 0, -groundSize * 0.42);
 const VILLAGE_CENTER = new THREE.Vector3(groundSize * 0.36, 0, groundSize * 0.4);
+VILLAGE_CONNECTOR_POINTS=addVillageBypassConnector();
 let VILLAGE_CONNECTOR_POINTS=[];
 function addVillageBypassConnector(){
   const start=new THREE.Vector2(BYPASS.runHalf,BYPASS.ringDist-34),end=new THREE.Vector2(VILLAGE_CENTER.x,VILLAGE_CENTER.z),points=[];
@@ -1034,7 +1045,6 @@ function addVillageBypassConnector(){
   addCurvedRoad(points,9);
   return points;
 }
-VILLAGE_CONNECTOR_POINTS=addVillageBypassConnector();
 
 const farmMaterial=new THREE.MeshStandardMaterial({color:0x7b7138,roughness:1});
 const cropMaterial=new THREE.MeshStandardMaterial({color:0x5f7338,roughness:0.95});
@@ -1133,8 +1143,6 @@ function generateFarmBelt(points){
     }
   }
 }
-generateFarmBelt(VILLAGE_CONNECTOR_POINTS);
-for(const connector of BYPASS_CITY_CONNECTORS)generateFarmBelt(connector);
 
 function buildRusticHouse(position, rotation) {
   addBuilding(position, THREE.MathUtils.randFloat(9, 15), THREE.MathUtils.randFloat(8, 13), THREE.MathUtils.randFloat(5, 7), THREE.MathUtils.randInt(0, buildingMaterials.length - 1), rotation, THREE.MathUtils.randFloat(3, 7));
@@ -1538,6 +1546,8 @@ try {
 Math.random = createSeededRandom(WORLD_SEED);
 while (structures.filter((structure) => structure.type === 'building').length < HOUSE_CAP && addRandomHouse()) {}
 addVillage(VILLAGE_CENTER);
+generateFarmBelt(VILLAGE_CONNECTOR_POINTS);
+for(const connector of BYPASS_CITY_CONNECTORS)generateFarmBelt(connector);
 Math.random = _originalMathRandom;
 
 function createLargeDebris(position, strength) {
