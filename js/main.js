@@ -787,6 +787,7 @@ function buildBypassLoop() {
   }
 }
 buildBypassLoop();
+const BYPASS_CURVE_SEGMENTS=[];
 // ---- Smooth curved bypass corners ----
 function addBypassCurveCorner(cx,cz,startAngle,endAngle){
   const radius=BYPASS.ringDist-BYPASS.runHalf,steps=18,points=[];
@@ -870,6 +871,16 @@ function addBypassToCityConnectors(){
     BYPASS_CITY_CONNECTORS.push(points);
   }
 }
+function addCurvedRoad(points,width){
+  for(let i=0;i<points.length-1;i++){
+    const a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.y-a.y,len=Math.hypot(dx,dz);
+    if(len<0.01)continue;
+    const road=new THREE.Mesh(new THREE.BoxGeometry(len+0.8,0.7,width),bypassRoadMat);
+    road.position.set((a.x+b.x)/2,BYPASS.deckY,(a.y+b.y)/2);
+    road.rotation.y=-Math.atan2(dz,dx);
+    bypassGroup.add(road);
+  }
+}
 addBypassToCityConnectors();
 
 let VILLAGE_CONNECTOR_POINTS=[];
@@ -890,7 +901,7 @@ VILLAGE_CONNECTOR_POINTS=addVillageBypassConnector();
 const farmMaterial=new THREE.MeshStandardMaterial({color:0x7b7138,roughness:1});
 const cropMaterial=new THREE.MeshStandardMaterial({color:0x5f7338,roughness:0.95});
 const FARM_PLOTS=[];
-
+const WATER_TANKS=[];
 function addFarmPlot(center,width,depth,rotation,seed){
   const group=new THREE.Group();
   group.position.set(center.x,0.03,center.y);
@@ -940,7 +951,36 @@ function addFarmWaterTank(position,scale=1){
   scene.add(group);
   WATER_TANKS.push({group,destroyed:false,collisionRadius:2.4*scale});
 }
-
+function resolveWaterTankCollision(){
+  const p=vehicle.position;
+  for(const t of WATER_TANKS){
+    if(t.destroyed||!t.group)continue;
+    const x=t.group.position.x,z=t.group.position.z,r=t.collisionRadius+1.35;
+    const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz);
+    if(d>=r)continue;
+    const nx=d>0.001?dx/d:1,nz=d>0.001?dz/d:0;
+    p.x=x+nx*r;
+    p.z=z+nz*r;
+    vehicle.velocity=0;
+    vehicle.externalVelocity.x=0;
+    vehicle.externalVelocity.z=0;
+  }
+}
+function isPointOnRuralRoad(x,z,r=12){
+  if(typeof BYPASS_CURVE_SEGMENTS!=='undefined')for(const s of BYPASS_CURVE_SEGMENTS){
+    const dx=s.bx-s.ax,dz=s.bz-s.az,t=THREE.MathUtils.clamp(((x-s.ax)*dx+(z-s.az)*dz)/(dx*dx+dz*dz||1),0,1);
+    if(Math.hypot(x-(s.ax+dx*t),z-(s.az+dz*t))<=r+s.halfWidth)return true;
+  }
+  if(typeof BYPASS_CITY_CONNECTORS!=='undefined')for(const pts of BYPASS_CITY_CONNECTORS)for(let i=0;i<pts.length-1;i++){
+    const a=pts[i],b=pts[i+1],dx=b.x-a.x,dz=b.y-a.y,t=THREE.MathUtils.clamp(((x-a.x)*dx+(z-a.y)*dz)/(dx*dx+dz*dz||1),0,1);
+    if(Math.hypot(x-(a.x+dx*t),z-(a.y+dz*t))<=r+4)return true;
+  }
+  if(typeof VILLAGE_CONNECTOR_POINTS!=='undefined')for(let i=0;i<VILLAGE_CONNECTOR_POINTS.length-1;i++){
+    const a=VILLAGE_CONNECTOR_POINTS[i],b=VILLAGE_CONNECTOR_POINTS[i+1],dx=b.x-a.x,dz=b.y-a.y,t=THREE.MathUtils.clamp(((x-a.x)*dx+(z-a.y)*dz)/(dx*dx+dz*dz||1),0,1);
+    if(Math.hypot(x-(a.x+dx*t),z-(a.y+dz*t))<=r+4)return true;
+  }
+  return false;
+}
 function generateFarmBelt(points){
   const rnd=createSeededRandom(WORLD_SEED+77),samples=[];
   for(let i=3;i<points.length-3;i+=4)samples.push(points[i]);
@@ -955,7 +995,6 @@ function generateFarmBelt(points){
     }
   }
 }
-const WATER_TANKS=[];
 generateFarmBelt(VILLAGE_CONNECTOR_POINTS);
 for(const connector of BYPASS_CITY_CONNECTORS)generateFarmBelt(connector);
 
