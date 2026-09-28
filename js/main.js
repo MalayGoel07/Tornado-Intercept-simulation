@@ -374,7 +374,7 @@ grid.visible = false;
 scene.add(grid);
 const structures = [];
 const largeDebris = [];
-const HOUSE_CAP = 80;
+const HOUSE_CAP = 50;
 const HOUSE_RESPAWN_INTERVAL = 90;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.85 };
 const RING_ROAD_RADIUS = 450;
@@ -383,6 +383,7 @@ BYPASS.rampDepth = BYPASS.ringDist - RING_ROAD_RADIUS; // ramps land exactly on 
 const BYPASS_DECK_SURFACE_Y = BYPASS.deckY + 0.35;
 const BYPASS_RAMP_SNAP_TOLERANCE = 2.4;
 const BYPASS_SIDES = ['N', 'S', 'E', 'W'];
+const BYPASS_COLLIDERS = [];
 const BYPASS_RAMP_US = { N: [], S: [], E: [], W: [] };
 let BYPASS_SPECIAL_RAMP = null;
 const RING_ROAD_WIDTH = 4;
@@ -674,21 +675,33 @@ function addBypassBarrierSegment(x, surfaceY, z, length, rotationY = 0) {
     g.add(m);
   }
 }
-function addBypassPierAt(x, z, surfaceY, axis) {
-  const capT = 0.7, capTop = Math.max(1.4, surfaceY - 0.35), capBot = capTop - capT;
-  const colH = Math.max(0.5, capBot), off = BYPASS.width * 0.27;
-  const g = new THREE.Group();
-  g.position.set(x, 0, z);
+function addBypassPierAt(x,z,surfaceY,axis){
+  const capT=0.7,capTop=Math.max(1.4,surfaceY-0.35),capBot=capTop-capT;
+  const colH=Math.max(0.5,capBot),off=BYPASS.width*0.27;
+  const g=new THREE.Group();
+  g.position.set(x,0,z);
   bypassGroup.add(g);
-  for (const s of [-1, 1]) {
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.68, colH, 12), bypassSupportMat);
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? 1.7 : 2.3, 0.5, axis === 'x' ? 2.3 : 1.7), bypassSupportMat);
-    if (axis === 'x') { col.position.set(s * off, colH / 2, 0); foot.position.set(s * off, 0.25, 0); }
-    else { col.position.set(0, colH / 2, s * off); foot.position.set(0, 0.25, s * off); }
-    g.add(col); g.add(foot);
+  for(const s of [-1,1]){
+    const col=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.68,colH,12),bypassSupportMat);
+    const foot=new THREE.Mesh(new THREE.BoxGeometry(axis==='x'?1.7:2.3,0.5,axis==='x'?2.3:1.7),bypassSupportMat);
+    let worldX,worldZ;
+    if(axis==='x'){
+      col.position.set(s*off,colH/2,0);
+      foot.position.set(s*off,0.25,0);
+      worldX=x+s*off;
+      worldZ=z;
+    }else{
+      col.position.set(0,colH/2,s*off);
+      foot.position.set(0,0.25,s*off);
+      worldX=x;
+      worldZ=z+s*off;
+    }
+    g.add(col);
+    g.add(foot);
+    BYPASS_COLLIDERS.push({x:worldX,z:worldZ,radius:1.0,topY:colH});
   }
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? BYPASS.width * 0.74 : 2, capT, axis === 'x' ? 2 : BYPASS.width * 0.74), bypassPierCapMat);
-  cap.position.y = capBot + capT / 2;
+  const cap=new THREE.Mesh(new THREE.BoxGeometry(axis==='x'?BYPASS.width*0.74:2,capT,axis==='x'?2:BYPASS.width*0.74),bypassPierCapMat);
+  cap.position.y=capBot+capT/2;
   g.add(cap);
 }
 function addBypassDeckSide(side) {
@@ -774,6 +787,40 @@ function buildBypassLoop() {
   }
 }
 buildBypassLoop();
+// ---- Smooth curved bypass corners ----
+function addBypassCurveCorner(cx,cz,startAngle,endAngle){
+  const radius=BYPASS.ringDist-BYPASS.runHalf,steps=18,points=[];
+  for(let i=0;i<=steps;i++){
+    const a=THREE.MathUtils.lerp(startAngle,endAngle,i/steps);
+    points.push(new THREE.Vector2(cx+Math.cos(a)*radius,cz+Math.sin(a)*radius));
+  }
+  for(let i=0;i<points.length-1;i++){
+    const a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.y-a.y,len=Math.hypot(dx,dz);
+    if(len<0.01)continue;
+    const angle=Math.atan2(dz,dx);
+    const road=new THREE.Mesh(new THREE.BoxGeometry(len+0.8,0.7,BYPASS.width),bypassRoadMat);
+    road.position.set((a.x+b.x)/2,BYPASS.deckY,(a.y+b.y)/2);
+    road.rotation.y=-angle;
+    bypassGroup.add(road);
+    for(const edge of [-1,1]){
+      const ex=-Math.sin(angle)*edge*(BYPASS.width/2-0.8);
+      const ez=Math.cos(angle)*edge*(BYPASS.width/2-0.8);
+      const barrier=new THREE.Mesh(new THREE.BoxGeometry(len+0.8,0.5,0.25),bypassBarrierMat);
+      barrier.position.set((a.x+b.x)/2+ex,BYPASS_DECK_SURFACE_Y+0.25,(a.y+b.y)/2+ez);
+      barrier.rotation.y=-angle;
+      bypassGroup.add(barrier);
+    }
+    BYPASS_CURVE_SEGMENTS.push({ax:a.x,az:a.y,bx:b.x,bz:b.y,halfWidth:BYPASS.width/2});
+  }
+  for(let i=2;i<points.length-1;i+=4){
+    const p=points[i];
+    addBypassPierAt(p.x,p.y,BYPASS_DECK_SURFACE_Y,'x');
+  }
+}
+addBypassCurveCorner(BYPASS.runHalf,-BYPASS.runHalf,-Math.PI/2,0);
+addBypassCurveCorner(BYPASS.runHalf,BYPASS.runHalf,0,Math.PI/2);
+addBypassCurveCorner(-BYPASS.runHalf,BYPASS.runHalf,Math.PI/2,Math.PI);
+addBypassCurveCorner(-BYPASS.runHalf,-BYPASS.runHalf,Math.PI,Math.PI*1.5);
 
 // ---- 1-lane ring road between city and bypass, with random spur branches ----
 function addRingRoadSegment(ax, az, bx, bz, width) {
@@ -801,6 +848,117 @@ function buildRingRoad(r) {
   }
 }
 buildRingRoad(RING_ROAD_RADIUS);
+
+// ---- Bypass → city curved connectors ----
+const BYPASS_CITY_CONNECTORS = [];
+function addBypassToCityConnectors(){
+  const connectors=[
+    {side:'N',rampU:BYPASS_RAMP_US.N[0],end:new THREE.Vector2(0,-RING_ROAD_RADIUS)},
+    {side:'S',rampU:BYPASS_RAMP_US.S[0],end:new THREE.Vector2(0,RING_ROAD_RADIUS)},
+    {side:'E',rampU:BYPASS_RAMP_US.E[0],end:new THREE.Vector2(RING_ROAD_RADIUS,0)},
+    {side:'W',rampU:BYPASS_RAMP_US.W[0],end:new THREE.Vector2(-RING_ROAD_RADIUS,0)}
+  ];
+  for(const c of connectors){
+    if(!Number.isFinite(c.rampU))continue;
+    const bottom=bWorld(c.side,c.rampU,-BYPASS.rampDepth);
+    const start=new THREE.Vector2(bottom.x,bottom.z),dx=c.end.x-start.x,dz=c.end.y-start.y,len=Math.hypot(dx,dz)||1,nx=-dz/len,nz=dx/len,points=[];
+    for(let i=0;i<=18;i++){
+      const t=i/18,curve=Math.sin(t*Math.PI)*35;
+      points.push(new THREE.Vector2(start.x+dx*t+nx*curve,start.y+dz*t+nz*curve));
+    }
+    addCurvedRoad(points,8);
+    BYPASS_CITY_CONNECTORS.push(points);
+  }
+}
+addBypassToCityConnectors();
+
+let VILLAGE_CONNECTOR_POINTS=[];
+function addVillageBypassConnector(){
+  const start=new THREE.Vector2(BYPASS.runHalf,BYPASS.ringDist-34),end=new THREE.Vector2(VILLAGE_CENTER.x,VILLAGE_CENTER.z),points=[];
+  for(let i=0;i<=28;i++){
+    const t=i/28,u=1-t,p0=start,p1=new THREE.Vector2(BYPASS.ringDist+35,BYPASS.ringDist-30),p2=new THREE.Vector2(VILLAGE_CENTER.x+100,VILLAGE_CENTER.z-70),p3=end;
+    points.push(new THREE.Vector2(
+      u*u*u*p0.x+3*u*u*t*p1.x+3*u*t*t*p2.x+t*t*t*p3.x,
+      u*u*u*p0.y+3*u*u*t*p1.y+3*u*t*t*p2.y+t*t*t*p3.y
+    ));
+  }
+  addCurvedRoad(points,9);
+  return points;
+}
+VILLAGE_CONNECTOR_POINTS=addVillageBypassConnector();
+
+const farmMaterial=new THREE.MeshStandardMaterial({color:0x7b7138,roughness:1});
+const cropMaterial=new THREE.MeshStandardMaterial({color:0x5f7338,roughness:0.95});
+const FARM_PLOTS=[];
+
+function addFarmPlot(center,width,depth,rotation,seed){
+  const group=new THREE.Group();
+  group.position.set(center.x,0.03,center.y);
+  group.rotation.y=rotation;
+  const shape=new THREE.Shape();
+  const nudge=i=>Math.sin(seed*12.7+i*2.4)*Math.min(5,Math.min(width,depth)*0.08);
+  shape.moveTo(-width/2,-depth/2+nudge(0));
+  shape.lineTo(width/2+nudge(1),-depth/2+nudge(2));
+  shape.lineTo(width/2-nudge(3),depth/2+nudge(4));
+  shape.lineTo(-width/2+nudge(5),depth/2-nudge(6));
+  shape.closePath();
+  const field=new THREE.Mesh(new THREE.ShapeGeometry(shape),farmMaterial);
+  field.rotation.x=-Math.PI/2;
+  group.add(field);
+  const rows=Math.max(5,Math.floor(width/7));
+  for(let i=0;i<rows;i++){
+    const x=-width/2+(i+0.5)*width/rows;
+    const row=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.12,Math.max(3,depth-3)),cropMaterial);
+    row.position.set(x,0.12,0);
+    group.add(row);
+  }
+  scene.add(group);
+  FARM_PLOTS.push({group,center:new THREE.Vector2(center.x,center.y),width,depth,rotation});
+}
+
+function addFarmWaterTank(position,scale=1){
+  const group=new THREE.Group();
+  group.position.set(position.x,0,position.y);
+  group.scale.setScalar(scale);
+  const concrete=new THREE.MeshStandardMaterial({color:0xaaa79b,roughness:0.9});
+  const tankMat=new THREE.MeshStandardMaterial({color:0x8f9a9a,roughness:0.72,metalness:0.08});
+  for(const x of [-1.6,1.6])for(const z of [-1.6,1.6]){
+    const leg=new THREE.Mesh(new THREE.CylinderGeometry(0.23,0.3,5.5,8),concrete);
+    leg.position.set(x,2.75,z);
+    group.add(leg);
+  }
+  const platform=new THREE.Mesh(new THREE.BoxGeometry(4.8,0.35,4.8),concrete);
+  platform.position.y=5.35;
+  group.add(platform);
+  const tank=new THREE.Mesh(new THREE.CylinderGeometry(2.2,2.0,2.6,20),tankMat);
+  tank.position.y=6.65;
+  group.add(tank);
+  const roof=new THREE.Mesh(new THREE.CylinderGeometry(1.7,2.2,0.75,20),tankMat);
+  roof.position.y=8.3;
+  group.add(roof);
+  group.traverse(obj=>{obj.castShadow=true;obj.receiveShadow=true});
+  scene.add(group);
+  WATER_TANKS.push({group,destroyed:false,collisionRadius:2.4*scale});
+}
+
+function generateFarmBelt(points){
+  const rnd=createSeededRandom(WORLD_SEED+77),samples=[];
+  for(let i=3;i<points.length-3;i+=4)samples.push(points[i]);
+  for(let i=0;i<samples.length;i++){
+    const p=samples[i],next=samples[Math.min(i+1,samples.length-1)],dx=next.x-p.x,dz=next.y-p.y,len=Math.hypot(dx,dz)||1,nx=-dz/len,nz=dx/len;
+    for(const side of [-1,1]){
+      if(rnd()<0.18)continue;
+      const distance=48+rnd()*55,center=new THREE.Vector2(p.x+nx*side*distance,p.y+nz*side*distance),width=38+rnd()*32,depth=48+rnd()*48;
+      if(center.distanceTo(VILLAGE_CENTER)<70||isPointOnRoad(center.x,center.y,14)||isPointOnRuralRoad(center.x,center.y,14)||FARM_PLOTS.some(f=>f.center.distanceTo(center)<48))continue;
+      addFarmPlot(center,width,depth,Math.atan2(dz,dx)+THREE.MathUtils.randFloatSpread(0.22),rnd());
+      if(rnd()<0.28)addFarmWaterTank(new THREE.Vector2(center.x+nx*side*(width*0.25),center.y+nz*side*(width*0.25)),THREE.MathUtils.randFloat(0.9,1.15));
+    }
+  }
+}
+const WATER_TANKS=[];
+generateFarmBelt(VILLAGE_CONNECTOR_POINTS);
+for(const connector of BYPASS_CITY_CONNECTORS)generateFarmBelt(connector);
+
 function isPointOnRingRoad(x, z, margin = 0) {
   for (const s of RING_ROAD_SEGMENTS) {
     const dx = s.bx - s.ax, dz = s.bz - s.az;
@@ -1812,7 +1970,7 @@ function updateWeather(dt) {
 }
 const VEHICLE_TIERS = [
   { name: 'Sedan', cost: 0, speed: 35, acceleration: 9, deceleration: 15, weight: 1.0, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 2, color: 0x996633, fuelCapacity: 1500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Dow-6', cost: 7500, speed: 15, acceleration: 4, deceleration: 20, weight: 1.5, resistance: 25, turn: 1.5, radarRange: 1500, probeCapacity: 1, color: 0x3377cc, fuelCapacity: 4500, fuelConsumption: 2.0, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  },
+  { name: 'Dow-6', cost: 7500, speed: 15, acceleration: 4, deceleration: 20, weight: 1.5, resistance: 25, turn: 1.5, radarRange: 1000, probeCapacity: 1, color: 0x3377cc, fuelCapacity: 4500, fuelConsumption: 2.0, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  },
   { name: 'AIV', cost: 30000, speed: 25, acceleration: 7, deceleration: 35, weight: 3, resistance: 100, turn: 2, radarRange: 250, probeCapacity: 4, color: 0x555555, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
   { name: 'TIV', cost: 75000, speed: 20, acceleration: 6, deceleration: 40, weight: 5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 3, color: 0x222222, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  }
 ];
@@ -2793,7 +2951,7 @@ const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.9, 0.85];
 const damageRadiusByTier = [1, 1, 0.75, 0.5, 0.5];
 const nearbyRadiusByTier = [1.5, 1.5, 1.0, 1.0, 1.0];
 const TORNADO_CHECK_INTERVAL = 60;
-const TORNADO_EXTRA_SPAWN_CHANCE_1 = 0.30;
+const TORNADO_EXTRA_SPAWN_CHANCE_1 = 0.50;
 const TORNADO_EXTRA_SPAWN_CHANCE_2 = 0.1;
 const TORNADO_MAX_PRIMARY = 3;
 const TORNADO_DIRECTION_INTERVAL = 20;
@@ -2805,7 +2963,7 @@ const TORNADO_TRAIL_SAMPLE_INTERVAL = 1.2;
 const TORNADO_TRAIL_MAX_AGE = 40;
 const TORNADO_TRAIL_MAX_POINTS = 40;
 const TORNADO_BOUNDARY = groundSize / 2;
-const TORNADO_PERIMETER_MARGIN = 45;
+const TORNADO_PERIMETER_MARGIN = 100;
 const TORNADO_OUTER_ZONE_WIDTH = 10;
 const VORTEX_TANGENTIAL_SCALE = 2.8;
 const VORTEX_RADIAL_SUCTION_SCALE = 2.0;
@@ -3389,7 +3547,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
 setTimeout(() => {
   if (!networkSystem.isConnected() && tornadoes.length === 0) createTornado();
 }, 2000);
-const TREE_CAP = 300;
+const TREE_CAP = 200;
 const VEGETATION_RESPAWN_INTERVAL = 90;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
@@ -4102,18 +4260,36 @@ function vortexFalloff(distance, coreRadius, outerRadius) {
 function resolveBuildingCollision(){const p=vehicle.position;for(const s of structures){if(s.type!=='building'||s.destroyed)continue;const b=s.object,dx=p.x-b.position.x,dz=p.z-b.position.z,ox=b.userData.collisionHalfWidth+1.35-Math.abs(dx),oz=b.userData.collisionHalfDepth+2.3-Math.abs(dz);if(ox<=0||oz<=0)continue;if(ox<oz)p.x+=Math.sign(dx||1)*ox;else p.z+=Math.sign(dz||1)*oz;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
 function resolveTreeCollision(){for(const t of trees){if(t.userData.flight)continue;const dx=vehicle.position.x-t.position.x,dz=vehicle.position.z-t.position.z,d=Math.hypot(dx,dz),m=1.3+(t.userData.trunkRadius||0.35);if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=t.position.x+nx*m;vehicle.position.z=t.position.z+nz*m;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
 function resolveStreetLampCollision(){for(const l of streetLamps){if(!l.userData.active||!l.visible)continue;const lp=l.getWorldPosition(scratchLampWorldPos),dx=vehicle.position.x-lp.x,dz=vehicle.position.z-lp.z,d=Math.hypot(dx,dz),m=1.3+l.userData.collisionRadius;if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=lp.x+nx*m;vehicle.position.z=lp.z+nz*m;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
-function resolveBypassCollision() {
-  const p = vehicle.position;
-  if (p.y < BYPASS.deckY - 1.8) return;
-  for (const side of BYPASS_SIDES) {
-    const { u, v } = bLocal(side, p.x, p.z);
-    if (Math.abs(u) > BYPASS.runHalf || Math.abs(v) > BYPASS.width * 0.5) continue;
-    if (BYPASS_RAMP_US[side].some(ru => Math.abs(u - ru) <= 10)) return;
-    const limit = BYPASS.width * 0.5 - 1.35;
-    if (Math.abs(v) > limit) {
-      const fixed = bSign(side) * (BYPASS.ringDist + Math.sign(v) * limit);
-      if (bAxis(side) === 'x') { p.z = fixed; vehicle.externalVelocity.z = 0; } else { p.x = fixed; vehicle.externalVelocity.x = 0; }
-      vehicle.velocity = 0;
+function resolveBypassCollision(){
+  const p=vehicle.position;
+  if(p.y<BYPASS.deckY-0.5){
+    for(const c of BYPASS_COLLIDERS){
+      const dx=p.x-c.x,dz=p.z-c.z,distance=Math.hypot(dx,dz),minDistance=1.35+c.radius;
+      if(distance>=minDistance)continue;
+      const nx=distance>0.001?dx/distance:1,nz=distance>0.001?dz/distance:0;
+      p.x=c.x+nx*minDistance;
+      p.z=c.z+nz*minDistance;
+      vehicle.velocity=0;
+      vehicle.externalVelocity.x=0;
+      vehicle.externalVelocity.z=0;
+    }
+  }
+  if(p.y<BYPASS.deckY-1.8)return;
+  for(const side of BYPASS_SIDES){
+    const {u,v}=bLocal(side,p.x,p.z);
+    if(Math.abs(u)>BYPASS.runHalf||Math.abs(v)>BYPASS.width*0.5)continue;
+    if(BYPASS_RAMP_US[side].some(ru=>Math.abs(u-ru)<=10))return;
+    const limit=BYPASS.width*0.5-1.35;
+    if(Math.abs(v)>limit){
+      const fixed=bSign(side)*(BYPASS.ringDist+Math.sign(v)*limit);
+      if(bAxis(side)==='x'){
+        p.z=fixed;
+        vehicle.externalVelocity.z=0;
+      }else{
+        p.x=fixed;
+        vehicle.externalVelocity.x=0;
+      }
+      vehicle.velocity=0;
     }
     return;
   }
@@ -4222,6 +4398,7 @@ for (const side of BYPASS_SIDES) {
   resolveTreeCollision();
   resolveStreetLampCollision();
   resolveBypassCollision();
+  resolveWaterTankCollision();
   tornadoes.forEach((tornado) => {
     const offset = vehicle.position.clone().sub(tornado.group.position);
     offset.y = 0;
@@ -4628,25 +4805,42 @@ function compassFromHeading(heading){
 const minimapCanvas = document.getElementById('minimap');
 const minimapCtx = minimapCanvas.getContext('2d');
 const MINIMAP_RANGE = 150;
-const MAP_LINES = [];
-for (const s of RING_ROAD_SEGMENTS) MAP_LINES.push({ ax: s.ax, az: s.az, bx: s.bx, bz: s.bz, w: s.halfWidth * 2, kind: 'ring' });
-for (const side of BYPASS_SIDES) {
-  const a = bWorld(side, -BYPASS.runHalf, 0), b = bWorld(side, BYPASS.runHalf, 0);
-  MAP_LINES.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, w: BYPASS.width, kind: 'bypass' });
-  for (const ru of BYPASS_RAMP_US[side]) {
-    const r0 = bWorld(side, ru, 0), r1 = bWorld(side, ru, -BYPASS.rampDepth);
-    MAP_LINES.push({ ax: r0.x, az: r0.z, bx: r1.x, bz: r1.z, w: BYPASS.width, kind: 'ramp' });
+const MAP_LINES=[];
+for(const s of RING_ROAD_SEGMENTS)MAP_LINES.push({ax:s.ax,az:s.az,bx:s.bx,bz:s.bz,w:s.halfWidth*2,kind:'ring'});
+for(const side of BYPASS_SIDES){
+  const a=bWorld(side,-BYPASS.runHalf,0),b=bWorld(side,BYPASS.runHalf,0);
+  MAP_LINES.push({ax:a.x,az:a.z,bx:b.x,bz:b.z,w:BYPASS.width,kind:'bypass'});
+  for(const ru of BYPASS_RAMP_US[side]){
+    const r0=bWorld(side,ru,0),r1=bWorld(side,ru,-BYPASS.rampDepth);
+    MAP_LINES.push({ax:r0.x,az:r0.z,bx:r1.x,bz:r1.z,w:BYPASS.width,kind:'ramp'});
   }
 }
-if (BYPASS_SPECIAL_RAMP) {
-  const b = BYPASS_SPECIAL_RAMP.bottomWorld;
-  MAP_LINES.push({ ax: b.x, az: b.z, bx: b.x, bz: Math.sign(b.z) * PERIMETER_RADIUS, w: 9, kind: 'ring' });
+if(BYPASS_SPECIAL_RAMP){
+  const b=BYPASS_SPECIAL_RAMP.bottomWorld;
+  MAP_LINES.push({ax:b.x,az:b.z,bx:b.x,bz:Math.sign(b.z)*PERIMETER_RADIUS,w:9,kind:'ring'});
+}
+if(typeof BYPASS_CURVE_SEGMENTS!=='undefined'){
+  for(const s of BYPASS_CURVE_SEGMENTS)MAP_LINES.push({ax:s.ax,az:s.az,bx:s.bx,bz:s.bz,w:s.halfWidth*2,kind:'bypass'});
+}
+if(typeof BYPASS_CITY_CONNECTORS!=='undefined'){
+  for(const points of BYPASS_CITY_CONNECTORS)for(let i=0;i<points.length-1;i++){
+    const a=points[i],b=points[i+1];
+    MAP_LINES.push({ax:a.x,az:a.y,bx:b.x,bz:b.y,w:8,kind:'connector'});
+  }
+}
+if(typeof VILLAGE_CONNECTOR_POINTS!=='undefined'&&VILLAGE_CONNECTOR_POINTS.length){
+  for(let i=0;i<VILLAGE_CONNECTOR_POINTS.length-1;i++){
+    const a=VILLAGE_CONNECTOR_POINTS[i],b=VILLAGE_CONNECTOR_POINTS[i+1];
+    MAP_LINES.push({ax:a.x,az:a.y,bx:b.x,bz:b.y,w:9,kind:'connector'});
+  }
 }
 const stormRadar = createRadarMap({
   groundSize,
   roadLayout: ROAD_LAYOUT,
   roadSidewalkWidth: ROAD_SIDEWALK_WIDTH,
   vehicle, tornadoes, structures, trees, probeMarkers,
+  farmPlots:FARM_PLOTS,
+  waterTanks:WATER_TANKS,
   mapLines: MAP_LINES,
   windmills,
   trailMaxAge: TORNADO_TRAIL_MAX_AGE,
@@ -4749,6 +4943,29 @@ function updateMinimap() {
     minimapCtx.lineTo(b.x, b.y);
     minimapCtx.strokeStyle = l.kind === 'bypass' ? '#b9b19a' : l.kind === 'ramp' ? '#948c76' : '#3c4145';
     minimapCtx.lineWidth = Math.max(2, l.w * scale);
+    minimapCtx.stroke();
+  }
+  for(const f of FARM_PLOTS){
+    if(!f.center||Math.hypot(f.center.x-vehicle.position.x,f.center.y-vehicle.position.z)>MINIMAP_RANGE+70)continue;
+    const p=worldToLocal(f.center.x,f.center.y),w=Math.max(4,f.width*scale),h=Math.max(4,f.depth*scale);
+    minimapCtx.save();
+    minimapCtx.translate(p.x,p.y);
+    minimapCtx.rotate(f.rotation||0);
+    minimapCtx.fillStyle='#766a38';
+    minimapCtx.fillRect(-w/2,-h/2,w,h);
+    minimapCtx.restore();
+  }
+  for(const t of WATER_TANKS){
+    if(!t.group)continue;
+    const wp=t.group.position;
+    if(Math.hypot(wp.x-vehicle.position.x,wp.z-vehicle.position.z)>MINIMAP_RANGE+20)continue;
+    const p=worldToLocal(wp.x,wp.z);
+    minimapCtx.beginPath();
+    minimapCtx.arc(p.x,p.y,3,0,Math.PI*2);
+    minimapCtx.fillStyle='#b9d6d6';
+    minimapCtx.fill();
+    minimapCtx.strokeStyle='#172b30';
+    minimapCtx.lineWidth=1;
     minimapCtx.stroke();
   }
   for (const w of windmills) {

@@ -136,7 +136,7 @@ function fbm(x, y, seed, oct) {
 // ---------------------------------------------------------------- module
 export function createRadarMap(cfg) {
   const W = cfg.groundSize;
-  const { vehicle, tornadoes, structures, trees, probeMarkers } = cfg;
+  const {vehicle,tornadoes,structures,trees,probeMarkers,farmPlots=[],waterTanks=[]}=cfg;
   const roadLayout = cfg.roadLayout;
   const sidewalk = cfg.roadSidewalkWidth || 1.7;
   const trailMaxAge = cfg.trailMaxAge || 40;
@@ -652,6 +652,23 @@ export function createRadarMap(cfg) {
     for (const t of trees) {
       if (!t || !t.position || (t.userData && t.userData.flight)) continue;
       c.beginPath(); c.arc(X(t.position.x), Y(t.position.z), 1.6, 0, TAU); c.fill();
+    }
+    c.fillStyle='#665b32';
+    for(const f of farmPlots){
+      if(!f.center)continue;
+      const x=X(f.center.x),y=Y(f.center.y),w=Math.max(4,f.width*k),h=Math.max(4,f.depth*k);
+      c.save();
+      c.translate(x,y);
+      c.rotate(-(f.rotation||0));
+      c.fillRect(-w/2,-h/2,w,h);
+      c.restore();
+    }
+    for(const t of waterTanks){
+      if(!t.group)continue;
+      c.fillStyle='#b9d6d6';
+      c.beginPath();
+      c.arc(X(t.group.position.x),Y(t.group.position.z),Math.max(2,3*k),0,TAU);
+      c.fill();
     }
      // windmills
     c.strokeStyle = '#dff3ff'; c.fillStyle = '#dff3ff'; c.lineWidth = 1.2;
