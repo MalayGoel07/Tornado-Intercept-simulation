@@ -883,121 +883,6 @@ function addCurvedRoad(points,width){
 }
 addBypassToCityConnectors();
 
-let VILLAGE_CONNECTOR_POINTS=[];
-function addVillageBypassConnector(){
-  const start=new THREE.Vector2(BYPASS.runHalf,BYPASS.ringDist-34),end=new THREE.Vector2(VILLAGE_CENTER.x,VILLAGE_CENTER.z),points=[];
-  for(let i=0;i<=28;i++){
-    const t=i/28,u=1-t,p0=start,p1=new THREE.Vector2(BYPASS.ringDist+35,BYPASS.ringDist-30),p2=new THREE.Vector2(VILLAGE_CENTER.x+100,VILLAGE_CENTER.z-70),p3=end;
-    points.push(new THREE.Vector2(
-      u*u*u*p0.x+3*u*u*t*p1.x+3*u*t*t*p2.x+t*t*t*p3.x,
-      u*u*u*p0.y+3*u*u*t*p1.y+3*u*t*t*p2.y+t*t*t*p3.y
-    ));
-  }
-  addCurvedRoad(points,9);
-  return points;
-}
-VILLAGE_CONNECTOR_POINTS=addVillageBypassConnector();
-
-const farmMaterial=new THREE.MeshStandardMaterial({color:0x7b7138,roughness:1});
-const cropMaterial=new THREE.MeshStandardMaterial({color:0x5f7338,roughness:0.95});
-const FARM_PLOTS=[];
-const WATER_TANKS=[];
-function addFarmPlot(center,width,depth,rotation,seed){
-  const group=new THREE.Group();
-  group.position.set(center.x,0.03,center.y);
-  group.rotation.y=rotation;
-  const shape=new THREE.Shape();
-  const nudge=i=>Math.sin(seed*12.7+i*2.4)*Math.min(5,Math.min(width,depth)*0.08);
-  shape.moveTo(-width/2,-depth/2+nudge(0));
-  shape.lineTo(width/2+nudge(1),-depth/2+nudge(2));
-  shape.lineTo(width/2-nudge(3),depth/2+nudge(4));
-  shape.lineTo(-width/2+nudge(5),depth/2-nudge(6));
-  shape.closePath();
-  const field=new THREE.Mesh(new THREE.ShapeGeometry(shape),farmMaterial);
-  field.rotation.x=-Math.PI/2;
-  group.add(field);
-  const rows=Math.max(5,Math.floor(width/7));
-  for(let i=0;i<rows;i++){
-    const x=-width/2+(i+0.5)*width/rows;
-    const row=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.12,Math.max(3,depth-3)),cropMaterial);
-    row.position.set(x,0.12,0);
-    group.add(row);
-  }
-  scene.add(group);
-  FARM_PLOTS.push({group,center:new THREE.Vector2(center.x,center.y),width,depth,rotation});
-}
-
-function addFarmWaterTank(position,scale=1){
-  const group=new THREE.Group();
-  group.position.set(position.x,0,position.y);
-  group.scale.setScalar(scale);
-  const concrete=new THREE.MeshStandardMaterial({color:0xaaa79b,roughness:0.9});
-  const tankMat=new THREE.MeshStandardMaterial({color:0x8f9a9a,roughness:0.72,metalness:0.08});
-  for(const x of [-1.6,1.6])for(const z of [-1.6,1.6]){
-    const leg=new THREE.Mesh(new THREE.CylinderGeometry(0.23,0.3,5.5,8),concrete);
-    leg.position.set(x,2.75,z);
-    group.add(leg);
-  }
-  const platform=new THREE.Mesh(new THREE.BoxGeometry(4.8,0.35,4.8),concrete);
-  platform.position.y=5.35;
-  group.add(platform);
-  const tank=new THREE.Mesh(new THREE.CylinderGeometry(2.2,2.0,2.6,20),tankMat);
-  tank.position.y=6.65;
-  group.add(tank);
-  const roof=new THREE.Mesh(new THREE.CylinderGeometry(1.7,2.2,0.75,20),tankMat);
-  roof.position.y=8.3;
-  group.add(roof);
-  group.traverse(obj=>{obj.castShadow=true;obj.receiveShadow=true});
-  scene.add(group);
-  WATER_TANKS.push({group,destroyed:false,collisionRadius:2.4*scale});
-}
-function resolveWaterTankCollision(){
-  const p=vehicle.position;
-  for(const t of WATER_TANKS){
-    if(t.destroyed||!t.group)continue;
-    const x=t.group.position.x,z=t.group.position.z,r=t.collisionRadius+1.35;
-    const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz);
-    if(d>=r)continue;
-    const nx=d>0.001?dx/d:1,nz=d>0.001?dz/d:0;
-    p.x=x+nx*r;
-    p.z=z+nz*r;
-    vehicle.velocity=0;
-    vehicle.externalVelocity.x=0;
-    vehicle.externalVelocity.z=0;
-  }
-}
-function isPointOnRuralRoad(x,z,r=12){
-  if(typeof BYPASS_CURVE_SEGMENTS!=='undefined')for(const s of BYPASS_CURVE_SEGMENTS){
-    const dx=s.bx-s.ax,dz=s.bz-s.az,t=THREE.MathUtils.clamp(((x-s.ax)*dx+(z-s.az)*dz)/(dx*dx+dz*dz||1),0,1);
-    if(Math.hypot(x-(s.ax+dx*t),z-(s.az+dz*t))<=r+s.halfWidth)return true;
-  }
-  if(typeof BYPASS_CITY_CONNECTORS!=='undefined')for(const pts of BYPASS_CITY_CONNECTORS)for(let i=0;i<pts.length-1;i++){
-    const a=pts[i],b=pts[i+1],dx=b.x-a.x,dz=b.y-a.y,t=THREE.MathUtils.clamp(((x-a.x)*dx+(z-a.y)*dz)/(dx*dx+dz*dz||1),0,1);
-    if(Math.hypot(x-(a.x+dx*t),z-(a.y+dz*t))<=r+4)return true;
-  }
-  if(typeof VILLAGE_CONNECTOR_POINTS!=='undefined')for(let i=0;i<VILLAGE_CONNECTOR_POINTS.length-1;i++){
-    const a=VILLAGE_CONNECTOR_POINTS[i],b=VILLAGE_CONNECTOR_POINTS[i+1],dx=b.x-a.x,dz=b.y-a.y,t=THREE.MathUtils.clamp(((x-a.x)*dx+(z-a.y)*dz)/(dx*dx+dz*dz||1),0,1);
-    if(Math.hypot(x-(a.x+dx*t),z-(a.y+dz*t))<=r+4)return true;
-  }
-  return false;
-}
-function generateFarmBelt(points){
-  const rnd=createSeededRandom(WORLD_SEED+77),samples=[];
-  for(let i=3;i<points.length-3;i+=4)samples.push(points[i]);
-  for(let i=0;i<samples.length;i++){
-    const p=samples[i],next=samples[Math.min(i+1,samples.length-1)],dx=next.x-p.x,dz=next.y-p.y,len=Math.hypot(dx,dz)||1,nx=-dz/len,nz=dx/len;
-    for(const side of [-1,1]){
-      if(rnd()<0.18)continue;
-      const distance=48+rnd()*55,center=new THREE.Vector2(p.x+nx*side*distance,p.y+nz*side*distance),width=38+rnd()*32,depth=48+rnd()*48;
-      if(center.distanceTo(VILLAGE_CENTER)<70||isPointOnRoad(center.x,center.y,14)||isPointOnRuralRoad(center.x,center.y,14)||FARM_PLOTS.some(f=>f.center.distanceTo(center)<48))continue;
-      addFarmPlot(center,width,depth,Math.atan2(dz,dx)+THREE.MathUtils.randFloatSpread(0.22),rnd());
-      if(rnd()<0.28)addFarmWaterTank(new THREE.Vector2(center.x+nx*side*(width*0.25),center.y+nz*side*(width*0.25)),THREE.MathUtils.randFloat(0.9,1.15));
-    }
-  }
-}
-generateFarmBelt(VILLAGE_CONNECTOR_POINTS);
-for(const connector of BYPASS_CITY_CONNECTORS)generateFarmBelt(connector);
-
 function isPointOnRingRoad(x, z, margin = 0) {
   for (const s of RING_ROAD_SEGMENTS) {
     const dx = s.bx - s.ax, dz = s.bz - s.az;
@@ -1136,6 +1021,121 @@ function isPointOnDirtTrack(x, z, margin = 0) {
 }
 const LAB_POSITION = new THREE.Vector3(-groundSize * 0.42, 0, -groundSize * 0.42);
 const VILLAGE_CENTER = new THREE.Vector3(groundSize * 0.36, 0, groundSize * 0.4);
+let VILLAGE_CONNECTOR_POINTS=[];
+function addVillageBypassConnector(){
+  const start=new THREE.Vector2(BYPASS.runHalf,BYPASS.ringDist-34),end=new THREE.Vector2(VILLAGE_CENTER.x,VILLAGE_CENTER.z),points=[];
+  for(let i=0;i<=28;i++){
+    const t=i/28,u=1-t,p0=start,p1=new THREE.Vector2(BYPASS.ringDist+35,BYPASS.ringDist-30),p2=new THREE.Vector2(VILLAGE_CENTER.x+100,VILLAGE_CENTER.z-70),p3=end;
+    points.push(new THREE.Vector2(
+      u*u*u*p0.x+3*u*u*t*p1.x+3*u*t*t*p2.x+t*t*t*p3.x,
+      u*u*u*p0.y+3*u*u*t*p1.y+3*u*t*t*p2.y+t*t*t*p3.y
+    ));
+  }
+  addCurvedRoad(points,9);
+  return points;
+}
+VILLAGE_CONNECTOR_POINTS=addVillageBypassConnector();
+
+const farmMaterial=new THREE.MeshStandardMaterial({color:0x7b7138,roughness:1});
+const cropMaterial=new THREE.MeshStandardMaterial({color:0x5f7338,roughness:0.95});
+const FARM_PLOTS=[];
+const WATER_TANKS=[];
+function addFarmPlot(center,width,depth,rotation,seed){
+  const group=new THREE.Group();
+  group.position.set(center.x,0.03,center.y);
+  group.rotation.y=rotation;
+  const shape=new THREE.Shape();
+  const nudge=i=>Math.sin(seed*12.7+i*2.4)*Math.min(5,Math.min(width,depth)*0.08);
+  shape.moveTo(-width/2,-depth/2+nudge(0));
+  shape.lineTo(width/2+nudge(1),-depth/2+nudge(2));
+  shape.lineTo(width/2-nudge(3),depth/2+nudge(4));
+  shape.lineTo(-width/2+nudge(5),depth/2-nudge(6));
+  shape.closePath();
+  const field=new THREE.Mesh(new THREE.ShapeGeometry(shape),farmMaterial);
+  field.rotation.x=-Math.PI/2;
+  group.add(field);
+  const rows=Math.max(5,Math.floor(width/7));
+  for(let i=0;i<rows;i++){
+    const x=-width/2+(i+0.5)*width/rows;
+    const row=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.12,Math.max(3,depth-3)),cropMaterial);
+    row.position.set(x,0.12,0);
+    group.add(row);
+  }
+  scene.add(group);
+  FARM_PLOTS.push({group,center:new THREE.Vector2(center.x,center.y),width,depth,rotation});
+}
+
+function addFarmWaterTank(position,scale=1){
+  const group=new THREE.Group();
+  group.position.set(position.x,0,position.y);
+  group.scale.setScalar(scale);
+  const concrete=new THREE.MeshStandardMaterial({color:0xaaa79b,roughness:0.9});
+  const tankMat=new THREE.MeshStandardMaterial({color:0x8f9a9a,roughness:0.72,metalness:0.08});
+  for(const x of [-1.6,1.6])for(const z of [-1.6,1.6]){
+    const leg=new THREE.Mesh(new THREE.CylinderGeometry(0.23,0.3,5.5,8),concrete);
+    leg.position.set(x,2.75,z);
+    group.add(leg);
+  }
+  const platform=new THREE.Mesh(new THREE.BoxGeometry(4.8,0.35,4.8),concrete);
+  platform.position.y=5.35;
+  group.add(platform);
+  const tank=new THREE.Mesh(new THREE.CylinderGeometry(2.2,2.0,2.6,20),tankMat);
+  tank.position.y=6.65;
+  group.add(tank);
+  const roof=new THREE.Mesh(new THREE.CylinderGeometry(1.7,2.2,0.75,20),tankMat);
+  roof.position.y=8.3;
+  group.add(roof);
+  group.traverse(obj=>{obj.castShadow=true;obj.receiveShadow=true});
+  scene.add(group);
+  WATER_TANKS.push({group,destroyed:false,collisionRadius:2.4*scale});
+}
+function resolveWaterTankCollision(){
+  const p=vehicle.position;
+  for(const t of WATER_TANKS){
+    if(t.destroyed||!t.group)continue;
+    const x=t.group.position.x,z=t.group.position.z,r=t.collisionRadius+1.35;
+    const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz);
+    if(d>=r)continue;
+    const nx=d>0.001?dx/d:1,nz=d>0.001?dz/d:0;
+    p.x=x+nx*r;
+    p.z=z+nz*r;
+    vehicle.velocity=0;
+    vehicle.externalVelocity.x=0;
+    vehicle.externalVelocity.z=0;
+  }
+}
+function isPointOnRuralRoad(x,z,r=12){
+  if(typeof BYPASS_CURVE_SEGMENTS!=='undefined')for(const s of BYPASS_CURVE_SEGMENTS){
+    const dx=s.bx-s.ax,dz=s.bz-s.az,t=THREE.MathUtils.clamp(((x-s.ax)*dx+(z-s.az)*dz)/(dx*dx+dz*dz||1),0,1);
+    if(Math.hypot(x-(s.ax+dx*t),z-(s.az+dz*t))<=r+s.halfWidth)return true;
+  }
+  if(typeof BYPASS_CITY_CONNECTORS!=='undefined')for(const pts of BYPASS_CITY_CONNECTORS)for(let i=0;i<pts.length-1;i++){
+    const a=pts[i],b=pts[i+1],dx=b.x-a.x,dz=b.y-a.y,t=THREE.MathUtils.clamp(((x-a.x)*dx+(z-a.y)*dz)/(dx*dx+dz*dz||1),0,1);
+    if(Math.hypot(x-(a.x+dx*t),z-(a.y+dz*t))<=r+4)return true;
+  }
+  if(typeof VILLAGE_CONNECTOR_POINTS!=='undefined')for(let i=0;i<VILLAGE_CONNECTOR_POINTS.length-1;i++){
+    const a=VILLAGE_CONNECTOR_POINTS[i],b=VILLAGE_CONNECTOR_POINTS[i+1],dx=b.x-a.x,dz=b.y-a.y,t=THREE.MathUtils.clamp(((x-a.x)*dx+(z-a.y)*dz)/(dx*dx+dz*dz||1),0,1);
+    if(Math.hypot(x-(a.x+dx*t),z-(a.y+dz*t))<=r+4)return true;
+  }
+  return false;
+}
+function generateFarmBelt(points){
+  const rnd=createSeededRandom(WORLD_SEED+77),samples=[];
+  for(let i=3;i<points.length-3;i+=4)samples.push(points[i]);
+  for(let i=0;i<samples.length;i++){
+    const p=samples[i],next=samples[Math.min(i+1,samples.length-1)],dx=next.x-p.x,dz=next.y-p.y,len=Math.hypot(dx,dz)||1,nx=-dz/len,nz=dx/len;
+    for(const side of [-1,1]){
+      if(rnd()<0.18)continue;
+      const distance=48+rnd()*55,center=new THREE.Vector2(p.x+nx*side*distance,p.y+nz*side*distance),width=38+rnd()*32,depth=48+rnd()*48;
+      if(center.distanceTo(VILLAGE_CENTER)<70||isPointOnRoad(center.x,center.y,14)||isPointOnRuralRoad(center.x,center.y,14)||FARM_PLOTS.some(f=>f.center.distanceTo(center)<48))continue;
+      addFarmPlot(center,width,depth,Math.atan2(dz,dx)+THREE.MathUtils.randFloatSpread(0.22),rnd());
+      if(rnd()<0.28)addFarmWaterTank(new THREE.Vector2(center.x+nx*side*(width*0.25),center.y+nz*side*(width*0.25)),THREE.MathUtils.randFloat(0.9,1.15));
+    }
+  }
+}
+generateFarmBelt(VILLAGE_CONNECTOR_POINTS);
+for(const connector of BYPASS_CITY_CONNECTORS)generateFarmBelt(connector);
+
 function buildRusticHouse(position, rotation) {
   addBuilding(position, THREE.MathUtils.randFloat(9, 15), THREE.MathUtils.randFloat(8, 13), THREE.MathUtils.randFloat(5, 7), THREE.MathUtils.randInt(0, buildingMaterials.length - 1), rotation, THREE.MathUtils.randFloat(3, 7));
 }
