@@ -881,16 +881,6 @@ function addBypassToCityConnectors(){
     BYPASS_CITY_CONNECTORS.push(points);
   }
 }
-function addCurvedRoad(points,width){
-  for(let i=0;i<points.length-1;i++){
-    const a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.y-a.y,len=Math.hypot(dx,dz);
-    if(len<0.01)continue;
-    const road=new THREE.Mesh(new THREE.BoxGeometry(len+0.8,0.7,width),bypassRoadMat);
-    road.position.set((a.x+b.x)/2,BYPASS.deckY,(a.y+b.y)/2);
-    road.rotation.y=-Math.atan2(dz,dx);
-    bypassGroup.add(road);
-  }
-}
 addBypassToCityConnectors();
 
 function isPointOnRingRoad(x, z, margin = 0) {
