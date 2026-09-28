@@ -4,14 +4,15 @@ from typing import Dict, Optional
 
 # Matches groundSize/2 in main.js with a margin — anything claiming to be
 # outside this is definitely not a legitimate position update.
-WORLD_HALF_SIZE = 700
+WORLD_HALF_SIZE = 1100
 
 # How much faster than a vehicle's rated top speed we'll tolerate before we
 # discard a position update. Generous on purpose: this is not meant to catch
 # a clever cheater, just to stop a corrupted/replayed packet from teleporting
 # a player around the world for everyone else.
 MAX_SPEED_TOLERANCE = 1.6
-
+TORNADO_SPEED_ALLOWANCE = 120   # tornado launches/flings exceed vehicle top speed
+MAX_REJECTS_BEFORE_SNAP = 4
 # Mirrors VEHICLE_TIERS[i].speed in main.js. Keep these two in sync manually
 # for now — if you add a vehicle tier, add it here too.
 VEHICLE_MAX_SPEEDS = {
@@ -36,6 +37,8 @@ class PlayerState:
     deployment_state: str = "retracted"
     dev_color_time: float = 0.0
     last_update: float = field(default_factory=time.time)
+    last_move_time: float = field(default_factory=time.time)
+    reject_count: int = 0
 
     def to_public_dict(self) -> dict:
         return {
@@ -76,22 +79,26 @@ class GameRoom:
             return False
 
         now = time.time()
-        dt = max(1e-3, now - player.last_update)
+        # measure from the last ACCEPTED position, not the last packet
+        dt = max(1e-3, now - player.last_move_time)
 
         x = float(payload.get("x", player.x))
         y = float(payload.get("y", player.y))
         z = float(payload.get("z", player.z))
 
         tier = int(payload.get("vehicleTier", player.vehicle_tier))
-        max_speed = VEHICLE_MAX_SPEEDS.get(tier, 40) * MAX_SPEED_TOLERANCE
+        max_speed = VEHICLE_MAX_SPEEDS.get(tier, 40) * MAX_SPEED_TOLERANCE + TORNADO_SPEED_ALLOWANCE
         dist = ((x - player.x) ** 2 + (z - player.z) ** 2) ** 0.5
         implied_speed = dist / dt
 
-        if implied_speed > max_speed:
-            # Reject only the position — keep heading/health/deployment from
-            # this packet so a rejected move doesn't also freeze the vehicle's
-            # visible orientation for other clients.
+        if implied_speed > max_speed and player.reject_count < MAX_REJECTS_BEFORE_SNAP:
+            # suspicious jump: keep old position for now
+            player.reject_count += 1
             x, z = player.x, player.z
+        else:
+            # accepted (or resync after repeated rejections)
+            player.reject_count = 0
+            player.last_move_time = now
 
         x = max(-WORLD_HALF_SIZE, min(WORLD_HALF_SIZE, x))
         z = max(-WORLD_HALF_SIZE, min(WORLD_HALF_SIZE, z))

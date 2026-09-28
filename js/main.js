@@ -32,148 +32,62 @@ scene.fog = new THREE.Fog(clearSkyColor, 70, 320);
 
 const sunsetSkyUniforms = {
   uTime: { value: 0 },
-  uDayFactor: { value: 1 },
-  uTwilight: { value: 0 },
-  uStorm: { value: 0 }
+  uStorm: { value: 0 },
+  uZenith: { value: new THREE.Color(0x2a6fd0) },
+  uMid: { value: new THREE.Color(0x6fb0f0) },
+  uHorizon: { value: new THREE.Color(0xb5d8f5) },
+  uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+  uGlow: { value: 0 },
+  uNight: { value: 0 }
 };
 
 const sunsetSkyMaterial = new THREE.ShaderMaterial({
   uniforms: sunsetSkyUniforms,
-
   side: THREE.BackSide,
-
   depthWrite: false,
   depthTest: false,
-
   vertexShader: `
     varying vec3 vWorldPosition;
-
     void main() {
       vec4 worldPosition = modelMatrix * vec4(position, 1.0);
       vWorldPosition = worldPosition.xyz;
-
-      gl_Position = projectionMatrix *
-                    modelViewMatrix *
-                    vec4(position, 1.0);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }
   `,
-
   fragmentShader: `
     uniform float uTime;
-    uniform float uDayFactor;
-    uniform float uTwilight;
     uniform float uStorm;
-
+    uniform vec3 uZenith;
+    uniform vec3 uMid;
+    uniform vec3 uHorizon;
+    uniform vec3 uSunDir;
+    uniform float uGlow;
+    uniform float uNight;
     varying vec3 vWorldPosition;
 
-    vec3 sunsetGradient(float height) {
-
-      // Sunset palette
-      vec3 topColor       = vec3(0.055, 0.090, 0.180); // deep blue
-      vec3 upperPurple = vec3(0.30, 0.19, 0.42);
-      vec3 middlePink  = vec3(0.68, 0.30, 0.42);
-      vec3 orange         = vec3(0.950, 0.430, 0.230); // orange
-      vec3 horizon        = vec3(1.000, 0.690, 0.400); // golden orange
-
-      vec3 color;
-
-      if (height > 0.62) {
-        color = mix(
-          upperPurple,
-          topColor,
-          smoothstep(0.62, 1.0, height)
-        );
-      }
-      else if (height > 0.40) {
-        color = mix(
-          middlePink,
-          upperPurple,
-          smoothstep(0.40, 0.62, height)
-        );
-      }
-      else if (height > 0.18) {
-        color = mix(
-          orange,
-          middlePink,
-          smoothstep(0.18, 0.40, height)
-        );
-      }
-      else {
-        color = mix(
-          horizon,
-          orange,
-          smoothstep(0.0, 0.18, height)
-        );
-      }
-
-      return color;
-    }
-
     void main() {
+      vec3 dir = normalize(vWorldPosition - cameraPosition);
+      float h = clamp(dir.y, 0.0, 1.0);
 
-      // Convert world position into vertical sky coordinate.
-      vec3 direction = normalize(vWorldPosition - cameraPosition);
+      // horizon -> mid -> zenith
+      vec3 color = mix(uHorizon, uMid, smoothstep(0.0, 0.30, h));
+      color = mix(color, uZenith, smoothstep(0.20, 0.85, h));
 
-      float height = direction.y * 0.5 + 0.5;
-      height = clamp(height, 0.0, 1.0);
+      // below horizon fades to horizon color
+      if (dir.y < 0.0) color = mix(uHorizon, uHorizon * 0.7, clamp(-dir.y * 3.0, 0.0, 1.0));
 
-      // Stronger sunset near the horizon.
-      float sunsetStrength =
-        smoothstep(0.0, 0.75, uTwilight);
+      // warm glow around the sun (strongest at sunrise/sunset)
+      float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+      float wide = pow(sunDot, 4.0) * 0.35;
+      float tight = pow(sunDot, 40.0) * 0.6;
+      vec3 glowColor = mix(vec3(1.0, 0.55, 0.25), vec3(1.0, 0.9, 0.7), 1.0 - uGlow);
+      color += glowColor * (wide * uGlow + tight * 0.5) * (1.0 - uNight);
 
-      vec3 sunsetColor = sunsetGradient(height);
+      // slight atmospheric shimmer
+      color += sin(uTime * 0.025 + h * 8.0) * 0.008 * (1.0 - h);
 
-      // Normal daytime blue sky.
-      vec3 dayTop = vec3(0.25, 0.47, 0.80);
-      vec3 dayHorizon = vec3(0.62, 0.76, 0.88);
-
-      vec3 dayColor = mix(
-        dayHorizon,
-        dayTop,
-        smoothstep(0.0, 1.0, height)
-      );
-
-      // Proper night sky.
-      vec3 nightColor = vec3(
-        0.0118,  // 0x03
-        0.0196,  // 0x05
-        0.0392   // 0x0a
-      );
-
-      // Day -> sunset -> night
-      vec3 daySunsetColor = mix(
-        dayColor,
-        sunsetColor,
-        sunsetStrength
-      );
-
-      // Use the sun's height to determine day/night.
-      float nightAmount = 1.0 - uDayFactor;
-
-      // Smooth transition into complete darkness.
-      nightAmount = smoothstep(0.0, 0.32, nightAmount);
-
-      // Final sky.
-      vec3 color = mix(
-        daySunsetColor,
-        nightColor,
-        nightAmount
-      );
-
-      // Slight animated atmospheric movement.
-      float wave =
-        sin(uTime * 0.025 + height * 8.0) * 0.015;
-
-      color += wave * (1.0 - height);
-
-      // Storm darkening.
-      vec3 stormColor = vec3(0.025, 0.055, 0.095);
-
-      color = mix(
-        color,
-        stormColor,
-        uStorm * 0.72
-      );
+      // storm darkening
+      color = mix(color, vec3(0.025, 0.055, 0.095), uStorm * 0.72);
 
       gl_FragColor = vec4(color, 1.0);
     }
@@ -218,12 +132,6 @@ composer.addPass(bloomPass);
 function updateSunsetSky(dt) {
   sunsetSkyUniforms.uTime.value += dt;
   sunsetSky.position.copy(camera.position);
-  const angle = ((dayTimeHours - 6) / 24) * Math.PI * 2;
-  const sunHeight = Math.sin(angle);
-  const dayFactor = THREE.MathUtils.clamp(sunHeight,0,1);
-  const twilightFactor = THREE.MathUtils.clamp(1 - Math.abs(sunHeight) * 1.6,0,1);
-  sunsetSkyUniforms.uDayFactor.value = dayFactor;
-  sunsetSkyUniforms.uTwilight.value = twilightFactor;
   sunsetSkyUniforms.uStorm.value = rainAmount;
 }
 function createSurfaceTexture(baseColor, fleckColors, repeatX, repeatY) {
@@ -298,7 +206,7 @@ scene.add(ambientLight);
 const sun = new THREE.DirectionalLight(0xffe6bd, 4);
 sun.position.set(60, 100, 40);
 sun.castShadow = true;
-sun.shadow.mapSize.set(512, 512);
+sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.camera.left = -100;
 sun.shadow.camera.right = 100;
 sun.shadow.camera.top = 100;
@@ -330,7 +238,7 @@ const daySkyColor = clearSkyColor.clone();
 let dayTimeHours = 10;
 let nightFactor = 0;
 const DAY_LENGTH_SECONDS = 600;
-const SUN_ORBIT_RADIUS = 560;
+const SUN_ORBIT_RADIUS = 1500;
 const starGeometry = new THREE.BufferGeometry();
 const STAR_COUNT = 420;
 const starPositions = new Float32Array(STAR_COUNT * 3);
@@ -677,31 +585,23 @@ function addBypassBarrierSegment(x, surfaceY, z, length, rotationY = 0) {
   }
 }
 function addBypassPierAt(x,z,surfaceY,axis){
+  // axis: 'x' | 'z' | angle in radians = direction the two columns are spread along
+  const a=axis==='x'?0:axis==='z'?Math.PI/2:axis;
   const capT=0.7,capTop=Math.max(1.4,surfaceY-0.35),capBot=capTop-capT;
   const colH=Math.max(0.5,capBot),off=BYPASS.width*0.27;
   const g=new THREE.Group();
   g.position.set(x,0,z);
+  g.rotation.y=-a;
   bypassGroup.add(g);
   for(const s of [-1,1]){
     const col=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.68,colH,12),bypassSupportMat);
-    const foot=new THREE.Mesh(new THREE.BoxGeometry(axis==='x'?1.7:2.3,0.5,axis==='x'?2.3:1.7),bypassSupportMat);
-    let worldX,worldZ;
-    if(axis==='x'){
-      col.position.set(s*off,colH/2,0);
-      foot.position.set(s*off,0.25,0);
-      worldX=x+s*off;
-      worldZ=z;
-    }else{
-      col.position.set(0,colH/2,s*off);
-      foot.position.set(0,0.25,s*off);
-      worldX=x;
-      worldZ=z+s*off;
-    }
-    g.add(col);
-    g.add(foot);
-    BYPASS_COLLIDERS.push({x:worldX,z:worldZ,radius:1.0,topY:colH});
+    col.position.set(s*off,colH/2,0);
+    const foot=new THREE.Mesh(new THREE.BoxGeometry(1.7,0.5,2.3),bypassSupportMat);
+    foot.position.set(s*off,0.25,0);
+    g.add(col);g.add(foot);
+    BYPASS_COLLIDERS.push({x:x+Math.cos(a)*s*off,z:z+Math.sin(a)*s*off,radius:0.8,topY:colH});
   }
-  const cap=new THREE.Mesh(new THREE.BoxGeometry(axis==='x'?BYPASS.width*0.74:2,capT,axis==='x'?2:BYPASS.width*0.74),bypassPierCapMat);
+  const cap=new THREE.Mesh(new THREE.BoxGeometry(BYPASS.width*0.74,capT,2),bypassPierCapMat);
   cap.position.y=capBot+capT/2;
   g.add(cap);
 }
@@ -722,7 +622,7 @@ function addBypassDeckSide(side) {
   for (let u = -BYPASS.runHalf + 20; u < BYPASS.runHalf; u += BYPASS.pierSpacing) {
     if (rampUs.some(r => Math.abs(u - r) < 24)) continue;
     const p = bWorld(side, u, 0);
-    addBypassPierAt(p.x, p.z, BYPASS_DECK_SURFACE_Y, axis);
+    addBypassPierAt(p.x, p.z, BYPASS_DECK_SURFACE_Y, axis === 'x' ? 'z' : 'x');
   }
   for (let u = -BYPASS.runHalf + 40; u < BYPASS.runHalf; u += BYPASS.pierSpacing * 2) for (const es of [-1, 1]) {
     const p = bWorld(side, u, es * (BYPASS.width / 2 - 1.3));
@@ -816,7 +716,7 @@ function addBypassCurveCorner(cx,cz,startAngle,endAngle){
   }
   for(let i=2;i<points.length-1;i+=4){
     const p=points[i];
-    addBypassPierAt(p.x,p.y,BYPASS_DECK_SURFACE_Y,'x');
+    addBypassPierAt(p.x,p.y,BYPASS_DECK_SURFACE_Y,THREE.MathUtils.lerp(startAngle,endAngle,i/steps));
   }
 }
 addBypassCurveCorner(BYPASS.runHalf,-BYPASS.runHalf,-Math.PI/2,0);
@@ -863,6 +763,17 @@ function isPointOnRingRoad(x, z, margin = 0) {
   return false;
 }
 
+function nearestBypassCurve(x, z) {
+  if (Math.min(Math.abs(x), Math.abs(z)) < BYPASS.runHalf - 8) return null; // curves only exist in the 4 corners
+  let best = null, bestD = Infinity;
+  for (const s of BYPASS_CURVE_SEGMENTS) {
+    const dx = s.bx - s.ax, dz = s.bz - s.az;
+    const t = THREE.MathUtils.clamp(((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    const cx = s.ax + dx * t, cz = s.az + dz * t, d = Math.hypot(x - cx, z - cz);
+    if (d < bestD) { bestD = d; best = { d, cx, cz, hw: s.halfWidth }; }
+  }
+  return best && best.d <= best.hw ? best : null;
+}
 function getBypassSurfaceY(x, z, currentY = ROAD_SURFACE_Y) {
   const hw = BYPASS.width * 0.5;
   for (const side of BYPASS_SIDES) {
@@ -874,6 +785,7 @@ function getBypassSurfaceY(x, z, currentY = ROAD_SURFACE_Y) {
       if (Math.abs(currentY - rampY) <= BYPASS_RAMP_SNAP_TOLERANCE) return rampY;
     }
   }
+  if (currentY >= BYPASS.deckY - 2 && nearestBypassCurve(x, z)) return BYPASS_DECK_SURFACE_Y;
   return null;
 }
 function isInBypassFootprint(x, z) {
@@ -905,7 +817,7 @@ function addStopSign(x, z, facing) {
   trim.rotation.z = Math.PI / 8;
   trim.position.set(0, 2.35, 0.04);
   sign.add(trim);
-  sign.traverse((obj) => { obj.castShadow = false; obj.receiveShadow = false; });
+  sign.traverse((obj) => { obj.castShadow = true; obj.receiveShadow = false; });
   scene.add(sign);
   return sign;
 }
@@ -1188,7 +1100,7 @@ function addSignalTower(position) {
   const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), towerBeaconMat);
   beacon.position.set(0, H + 5.2, 0);
   group.add(beacon);
-  group.traverse(o => { o.castShadow = false; o.receiveShadow = false; });
+  group.traverse(o => { o.castShadow = true; o.receiveShadow = false; });
   scene.add(group);
   const rec = { object: group, group, type: 'tower', destroyed: false, collisionRadius: 3.2 };
   structures.push(rec);
@@ -1282,133 +1194,320 @@ function addStraightRoad(from, to, width = 9, lift = 0) {
   RING_ROAD_SEGMENTS.push({ ax: from.x, az: from.y, bx: to.x, bz: to.y, halfWidth: width / 2 });
   return group;
 }
-const labMetalTexture = createSurfaceTexture('#c7cbce', ['#aeb2b5', '#dfe2e4', '#9a9ea1'], 3, 26);
-const labMetalMat = new THREE.MeshStandardMaterial({ color: 0xd2d5d7, map: labMetalTexture, roughness: 0.75, metalness: 0.15 });
-const labPanelTexture = createSurfaceTexture('#123a5e', ['#0c2c48', '#1c4b73', '#0a2440'], 2, 18);
-const labPanelMat = new THREE.MeshStandardMaterial({ color: 0x1c4d78, map: labPanelTexture, roughness: 0.4, metalness: 0.3 });
+let LAB_DISH_YAW = null;
+function labTex(canvas, repeat = false) {
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+function createLabPanelTexture(base, seam) {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 400; i++) {
+    g.globalAlpha = Math.random() * 0.05;
+    g.fillStyle = Math.random() < 0.5 ? '#000' : '#fff';
+    g.fillRect(Math.random() * 256, Math.random() * 256, 2, 10 + Math.random() * 60);
+  }
+  g.globalAlpha = 1; g.fillStyle = seam;
+  g.fillRect(0, 0, 3, 256); g.fillRect(0, 0, 256, 2);
+  return labTex(c, true);
+}
+function createLabChainLinkTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.strokeStyle = 'rgba(205,210,213,0.95)'; g.lineWidth = 2.4;
+  g.beginPath(); g.moveTo(0, 32); g.lineTo(32, 0); g.lineTo(64, 32); g.lineTo(32, 64); g.closePath(); g.stroke();
+  return labTex(c, true);
+}
+function createLabSignTexture() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#12304f'; g.fillRect(0, 0, 1024, 128);
+  g.fillStyle = '#dfe8ef'; g.fillRect(0, 118, 1024, 10);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#ffffff'; g.font = 'bold 58px Arial, sans-serif';
+  g.fillText('STORM RESEARCH LABORATORY', 512, 46);
+  g.fillStyle = '#9fc3e6'; g.font = '28px Arial, sans-serif';
+  g.fillText('SEVERE WEATHER OPERATIONS CENTER', 512, 94);
+  return labTex(c);
+}
+function createLabSolarTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#14284a'; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = '#5a78a4'; g.lineWidth = 2;
+  for (let i = 0; i <= 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.moveTo(0, i); g.lineTo(128, i); g.stroke(); }
+  return labTex(c);
+}
+// Box whose UVs are scaled so a texture tile always covers `tile` metres
+function labTiledBox(w, h, d, tile) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const uv = g.attributes.uv, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) {
+    const i = f * 4 + v;
+    uv.setXY(i, uv.getX(i) * dims[f][0] / tile, uv.getY(i) * dims[f][1] / tile);
+  }
+  return g;
+}
+const labWallMat = new THREE.MeshStandardMaterial({ map: createLabPanelTexture('#d3d6d8', '#8c9296'), roughness: 0.68, metalness: 0.2 });
+const labBlueMat = new THREE.MeshStandardMaterial({ map: createLabPanelTexture('#245783', '#0f2a44'), roughness: 0.42, metalness: 0.35 });
+const labConcreteMat = new THREE.MeshStandardMaterial({ map: createSurfaceTexture('#a09d93', ['#8a877e', '#b4b1a7', '#7d7a72'], 1, 1), roughness: 0.92 });
+const labConcreteRoundMat = new THREE.MeshStandardMaterial({ map: createSurfaceTexture('#a09d93', ['#8a877e', '#b4b1a7', '#7d7a72'], 8, 10), roughness: 0.92 });
+const labAsphaltMat = new THREE.MeshStandardMaterial({ map: createSurfaceTexture('#34383c', ['#22262a', '#4a4e51', '#585a57'], 1, 1), roughness: 0.95 });
+const labRoofMat = new THREE.MeshStandardMaterial({ color: 0x3a3e41, roughness: 1 });
+const labGlassMat = new THREE.MeshStandardMaterial({ color: 0x24465f, emissive: 0x081622, emissiveIntensity: 0.6, metalness: 0.85, roughness: 0.07 });
+const labAlumMat = new THREE.MeshStandardMaterial({ color: 0xb9bfc4, metalness: 0.85, roughness: 0.3 });
 const labTrimMat = new THREE.MeshStandardMaterial({ color: 0x3a4148, roughness: 0.6, metalness: 0.4 });
 const labDarkMat = new THREE.MeshStandardMaterial({ color: 0x14171a, roughness: 0.7, metalness: 0.3 });
-const labConcreteMat = new THREE.MeshStandardMaterial({ color: 0x9a978d, roughness: 0.9 });
 const labDishMat = new THREE.MeshStandardMaterial({ color: 0xd8dadb, roughness: 0.45, metalness: 0.35, side: THREE.DoubleSide });
-const labFenceMat = new THREE.MeshStandardMaterial({ color: 0x2c2f31, metalness: 0.6, roughness: 0.5 });
 const labUtilityMat = new THREE.MeshStandardMaterial({ color: 0x4a4d50, roughness: 0.6, metalness: 0.35 });
 const labPipeMat = new THREE.MeshStandardMaterial({ color: 0xe6e8e9, roughness: 0.35, metalness: 0.25 });
+const labYellowMat = new THREE.MeshStandardMaterial({ color: 0xe0b62d, roughness: 0.5 });
+const labStripeMat = new THREE.MeshStandardMaterial({ color: 0xe8e5d8, roughness: 0.8 });
+const labSolarMat = new THREE.MeshStandardMaterial({ map: createLabSolarTexture(), roughness: 0.25, metalness: 0.6 });
+const labFenceMeshMat = new THREE.MeshStandardMaterial({ map: createLabChainLinkTexture(), alphaTest: 0.25, side: THREE.DoubleSide, metalness: 0.6, roughness: 0.5 });
+const labFenceMetalMat = new THREE.MeshStandardMaterial({ color: 0xa5abb0, metalness: 0.8, roughness: 0.4 });
+const labGenMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.55, metalness: 0.3 });
+const labTransformerMat = new THREE.MeshStandardMaterial({ color: 0x3f5a48, roughness: 0.6, metalness: 0.3 });
+const labWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f3f4, roughness: 0.35 });
+const labTireMat = new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: 1 });
+const labTrunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3524, roughness: 1 });
+const labFoliageMat = new THREE.MeshStandardMaterial({ color: 0x2f5b2e, roughness: 0.95 });
+const labFlagMat = new THREE.MeshStandardMaterial({ color: 0x244a8c, roughness: 0.8, side: THREE.DoubleSide });
+const labCarPaints = [0xb22222, 0x1f3f7a, 0xd9d9d9, 0x222629, 0x6b7178, 0xc8c2a8].map(c => new THREE.MeshStandardMaterial({ color: c, metalness: 0.5, roughness: 0.3 }));
 
 function addLaboratory(position) {
-  const width = 46, depth = 22, lowHeight = 8, backHeight = 13;
   const group = new THREE.Group();
   group.position.copy(position);
+  group.rotation.y = Math.PI / 2; // compound front (local +z) faces world +x, where the access road arrives
+  const rnd = createSeededRandom(9151);
+  const T = (x, y, z, rx = 0, ry = 0, rz = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1));
+  const B = createBatcher(group);
+  const box = (w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0) => B.add(new THREE.BoxGeometry(w, h, d), mat, T(x, y, z, rx, ry, rz));
+  const tbox = (w, h, d, mat, x, y, z, tile = 2) => B.add(labTiledBox(w, h, d, tile), mat, T(x, y, z));
+  const cyl = (rt, rb, h, mat, x, y, z, rx = 0, ry = 0, rz = 0, seg = 10) => B.add(new THREE.CylinderGeometry(rt, rb, h, seg), mat, T(x, y, z, rx, ry, rz));
+  const sph = (r, mat, x, y, z, sx = 1, sy = 1, sz = 1) => { const g = new THREE.SphereGeometry(r, 10, 8); g.scale(sx, sy, sz); B.add(g, mat, T(x, y, z)); };
 
-  const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(width, lowHeight, depth), labMetalMat);
-  lowerBody.position.set(0, lowHeight / 2, 0);
-  group.add(lowerBody);
-
-  const upperBody = new THREE.Mesh(new THREE.BoxGeometry(width * 0.62, backHeight, depth * 0.82), labPanelMat);
-  upperBody.position.set(-width * 0.06, backHeight / 2, -depth * 0.05);
-  group.add(upperBody);
-
-  const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(width + 0.3, 0.35, depth + 0.3), labTrimMat);
-  roofTrim.position.set(0, lowHeight + 0.18, 0);
-  group.add(roofTrim);
-
-  const putAt = (x, y, z, rx = 0, ry = 0, rz = 0) => {
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz));
-    return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1));
+  // ---------- main building ----------
+  const BZ = -22, Y0 = 0.5, FZ = BZ + 12, lowH = 8, offH = 11.5, hbH = 13.5;
+  const lowTop = Y0 + lowH, offTop = Y0 + offH, hbTop = Y0 + hbH, fz = FZ + 0.06;
+  tbox(52.4, 0.5, 24.4, labConcreteMat, 0, 0.25, BZ, 3);
+  tbox(54, 0.14, 4.6, labConcreteMat, 0, 0.07, FZ + 2.3, 3);   // front sidewalk
+  box(54, 0.2, 0.3, labConcreteMat, 0, 0.1, FZ + 4.75);        // curb
+  tbox(36, lowH, 24, labWallMat, -8, Y0 + lowH / 2, BZ, 1.5);  // lab wing
+  tbox(16, offH, 24, labWallMat, 18, Y0 + offH / 2, BZ, 1.5);  // office block
+  tbox(23.6, hbH, 15.6, labBlueMat, -12, Y0 + hbH / 2, BZ - 4, 1.5); // high bay
+  box(36, 0.08, 24, labRoofMat, -8, lowTop + 0.04, BZ);
+  box(16, 0.08, 24, labRoofMat, 18, offTop + 0.04, BZ);
+  box(23.6, 0.08, 15.6, labRoofMat, -12, hbTop + 0.04, BZ - 4);
+  const parapet = (cx, cz, len, alongX, top) => {
+    tbox(alongX ? len : 0.35, 0.7, alongX ? 0.35 : len, labWallMat, cx, top + 0.35, cz, 1.5);
+    box(alongX ? len + 0.1 : 0.5, 0.1, alongX ? 0.5 : len + 0.1, labAlumMat, cx, top + 0.75, cz);
   };
+  parapet(-8, FZ - 0.175, 36, true, lowTop); parapet(-8, BZ - 12 + 0.175, 36, true, lowTop); parapet(-26 + 0.175, BZ, 24, false, lowTop);
+  parapet(18, FZ - 0.175, 16, true, offTop); parapet(18, BZ - 12 + 0.175, 16, true, offTop); parapet(26 - 0.175, BZ, 24, false, offTop);
 
-  const batcher = createBatcher(group);
-  for (let i = 0; i < 2; i++) {
-    const doorX = -width * 0.32 + i * width * 0.4;
-    batcher.add(new THREE.BoxGeometry(6.5, 5.2, 0.15), labDarkMat, putAt(doorX, 2.6, depth / 2 + 0.08));
-    for (let r = 0; r < 5; r++) batcher.add(new THREE.BoxGeometry(6.3, 0.06, 0.05), labTrimMat, putAt(doorX, 0.6 + r * 1.05, depth / 2 + 0.16));
+  // vehicle bays
+  for (const bx of [-20, -10]) {
+    box(6.9, 5.7, 0.2, labTrimMat, bx, Y0 + 2.85, fz);
+    box(6.5, 5.3, 0.14, labDarkMat, bx, Y0 + 2.65, fz + 0.1);
+    for (let r = 0; r < 9; r++) box(6.4, 0.05, 0.06, labTrimMat, bx, Y0 + 0.45 + r * 0.58, fz + 0.19);
+    box(6.9, 0.35, 0.5, labTrimMat, bx, Y0 + 5.85, fz + 0.15);
+    box(0.5, 0.18, 0.2, lampGlowMaterial, bx, Y0 + 6.3, fz + 0.15);
   }
-  batcher.add(new THREE.BoxGeometry(1.4, 3, 0.15), labDarkMat, putAt(width * 0.05, 1.5, depth / 2 + 0.08));
-  batcher.add(new THREE.CylinderGeometry(0.18, 0.18, 0.1, 10), labTrimMat, putAt(width * 0.05 + 0.7, 2.4, depth / 2 + 0.2, Math.PI / 2));
-  batcher.add(new THREE.BoxGeometry(2.4, 2.6, 0.1), labTrimMat, putAt(width * 0.24, 6.6, depth / 2 + 0.08));
-  for (let i = 0; i < 2; i++) {
-    const vx = -width * 0.35 + i * width * 0.15;
-    batcher.add(new THREE.CylinderGeometry(0.55, 0.6, 1.3, 12), labPipeMat, putAt(vx, lowHeight + 0.85, -depth * 0.15));
-    batcher.add(new THREE.CylinderGeometry(0.42, 0.42, 0.3, 12), labDarkMat, putAt(vx, lowHeight + 1.55, -depth * 0.15));
-  }
-  for (const [px, pz] of [[width * 0.12, depth / 2], [width * 0.16, depth / 2]]) {
-    batcher.add(new THREE.CylinderGeometry(0.15, 0.15, 4.5, 8), labPipeMat, putAt(px, lowHeight - 1.5, pz + 0.4));
-    batcher.add(new THREE.CylinderGeometry(0.15, 0.15, 2.0, 8), labPipeMat, putAt(px, lowHeight + 0.3, pz + 0.4, Math.PI / 2));
-  }
-  for (let i = 0; i < 4; i++) batcher.add(new THREE.BoxGeometry(1.0, 2.0, 0.4), labConcreteMat, putAt(width * 0.1 + i * 2.2, 1.0, depth / 2 + 3.0));
-  for (let i = 0; i < 2; i++) batcher.add(new THREE.BoxGeometry(1.4, 1.8, 1.0), labUtilityMat, putAt(width * 0.32 + i * 1.8, 0.9, depth / 2 + 4.4));
-  batcher.flush();
-
-  const towerBaseR = 2.4, towerTopR = 1.1, towerHeight = 24;
-  const tower = new THREE.Mesh(new THREE.CylinderGeometry(towerTopR, towerBaseR, towerHeight, 16), labConcreteMat);
-  tower.position.set(width * 0.42, towerHeight / 2, 0);
-  group.add(tower);
-  const towerNeck = new THREE.Mesh(new THREE.CylinderGeometry(towerTopR * 0.75, towerTopR, 3, 16), labConcreteMat);
-  towerNeck.position.set(width * 0.42, towerHeight + 1.5, 0);
-  group.add(towerNeck);
-  const platform = new THREE.Mesh(new THREE.CylinderGeometry(towerTopR * 1.8, towerTopR * 1.8, 0.4, 16), labTrimMat);
-  platform.position.set(width * 0.42, towerHeight + 3.2, 0);
-  group.add(platform);
-
-  const railBatcher = createBatcher(group);
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    railBatcher.add(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 6), labTrimMat, putAt(width * 0.42 + Math.cos(a) * towerTopR * 1.8, towerHeight + 3.95, Math.sin(a) * towerTopR * 1.8));
-  }
-  railBatcher.flush();
-
-  const dishGroup = new THREE.Group();
-  dishGroup.position.set(width * 0.42, towerHeight + 5.5, 0);
-  dishGroup.rotation.x = -0.75;
-  group.add(dishGroup);
-  const DISH_R = 9, DISH_DEPTH = 2.6;
-  const shellPoints = [];
-  for (let i = 0; i <= 16; i++) shellPoints.push(new THREE.Vector2((DISH_R * i) / 16, DISH_DEPTH * (i / 16) ** 2));
-  dishGroup.add(new THREE.Mesh(new THREE.LatheGeometry(shellPoints, 40), labDishMat));
-  const dishRim = new THREE.Mesh(new THREE.TorusGeometry(DISH_R, 0.18, 8, 48), labTrimMat);
-  dishRim.rotation.x = Math.PI / 2;
-  dishRim.position.y = DISH_DEPTH;
-  dishGroup.add(dishRim);
-  const dishBatcher = createBatcher(dishGroup);
-  for (let i = 0; i < 12; i++) dishBatcher.add(new THREE.BoxGeometry(0.15, 0.1, DISH_R * 0.96), labTrimMat, putAt(0, DISH_DEPTH * 0.5, 0, 0, (i / 12) * Math.PI * 2, 0));
-  const focus = (DISH_R * DISH_R) / (4 * DISH_DEPTH);
+  for (const x of [-24.5, -15, -5.5]) cyl(0.14, 0.14, 1.1, labYellowMat, x, 0.7, FZ + 1.6);
+  box(1.5, 2.6, 0.16, labTrimMat, -3.2, Y0 + 1.3, fz);
+  box(1.1, 2.3, 0.12, labDarkMat, -3.2, Y0 + 1.15, fz + 0.08);
   for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2;
-    const start = new THREE.Vector3(Math.cos(a) * DISH_R, DISH_DEPTH, Math.sin(a) * DISH_R);
-    const dir = new THREE.Vector3(0, focus, 0).sub(start);
-    const len = dir.length();
-    const mid = start.clone().add(dir.clone().multiplyScalar(0.5));
-    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-    dishBatcher.add(new THREE.CylinderGeometry(0.1, 0.1, len, 6), labTrimMat, new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(1, 1, 1)));
+    const wx = -0.2 + i * 2.7;
+    box(2.6, 1.9, 0.14, labAlumMat, wx, Y0 + 4.6, fz + 0.02);
+    box(2.4, 1.7, 0.1, rnd() < 0.3 ? litWindowMaterial : labGlassMat, wx, Y0 + 4.6, fz + 0.09);
+    box(0.06, 1.7, 0.12, labAlumMat, wx, Y0 + 4.6, fz + 0.12);
   }
-  dishBatcher.flush();
-  const feedHorn = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.4, 10), labDarkMat);
-  feedHorn.position.set(0, focus, 0);
-  feedHorn.rotation.x = Math.PI;
-  dishGroup.add(feedHorn);
-
+  // office curtain wall + entrance
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 5; c++) {
+    if (r === 0 && c === 2) continue;
+    const px = 12 + c * 3, py = Y0 + (r === 0 ? 3.0 : 8.7);
+    box(3.0, 3.9, 0.12, labAlumMat, px, py, fz + 0.02);
+    box(2.8, 3.7, 0.1, rnd() < 0.25 ? litWindowMaterial : labGlassMat, px, py, fz + 0.09);
+  }
+  for (let c = 0; c <= 5; c++) box(0.14, offH - 0.4, 0.22, labAlumMat, 10.5 + c * 3, Y0 + offH / 2, fz + 0.1);
+  for (const y of [0.7, 5.75, 11.0]) box(15.2, 0.16, 0.22, labAlumMat, 18, Y0 + y, fz + 0.1);
+  box(3.0, 2.9, 0.14, labAlumMat, 18, Y0 + 1.45, fz + 0.05);
+  for (const dx of [-0.72, 0.72]) box(1.3, 2.6, 0.08, labGlassMat, 18 + dx, Y0 + 1.35, fz + 0.12);
+  box(0.08, 2.6, 0.12, labAlumMat, 18, Y0 + 1.35, fz + 0.14);
+  box(7, 0.28, 3.6, labAlumMat, 18, Y0 + 3.9, FZ + 1.8);
+  for (const x of [15, 21]) cyl(0.1, 0.1, 3.9, labAlumMat, x, Y0 + 2.05, FZ + 3.3);
+  for (const x of [16.5, 18, 19.5]) box(0.5, 0.05, 0.5, lampGlowMaterial, x, Y0 + 3.74, FZ + 2.6);
+  for (const x of [12.2, 23.8]) { box(1.6, 0.6, 1.6, labConcreteMat, x, 0.44, FZ + 1.6); sph(0.85, labFoliageMat, x, 1.1, FZ + 1.6, 1, 0.8, 1); }
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(12.5, 1.5), new THREE.MeshStandardMaterial({ map: createLabSignTexture(), roughness: 0.6 }));
+  sign.position.set(18, Y0 + 10.75, fz + 0.16);
+  group.add(sign);
+  // sides & rear
+  box(0.16, 2.6, 1.5, labTrimMat, -26.06, Y0 + 1.3, BZ + 4);
+  box(0.12, 2.3, 1.1, labDarkMat, -26.1, Y0 + 1.15, BZ + 4);
+  for (const z of [BZ - 11.8, BZ + 11.8]) cyl(0.06, 0.06, lowH, labPipeMat, -26.15, Y0 + lowH / 2, z);
   for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2;
-    const top = new THREE.Vector3(width * 0.42, towerHeight * 0.55, 0);
-    const bottom = new THREE.Vector3(width * 0.42 + Math.cos(a) * towerHeight * 0.55, 0, Math.sin(a) * towerHeight * 0.55);
-    const dir = bottom.clone().sub(top);
-    const len = dir.length();
-    const mid = top.clone().add(dir.clone().multiplyScalar(0.5));
-    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-    const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, len, 4), labTrimMat);
-    wire.position.copy(mid);
-    wire.quaternion.copy(quat);
-    group.add(wire);
+    const lx = -20 + i * 9;
+    box(3.4, 2.4, 0.12, labDarkMat, lx, Y0 + 3.5, BZ - 12.06);
+    for (let s = 0; s < 10; s++) box(3.3, 0.05, 0.16, labTrimMat, lx, Y0 + 2.4 + s * 0.24, BZ - 12.1);
   }
 
-  const fenceRadius = Math.max(width, depth * 2) * 0.95;
-  const fenceBatcher = createBatcher(group);
-  for (let i = 0; i < 44; i++) {
-    const a = (i / 44) * Math.PI * 2;
-    fenceBatcher.add(new THREE.CylinderGeometry(0.07, 0.07, 2.3, 6), labFenceMat, putAt(Math.cos(a) * fenceRadius, 1.15, Math.sin(a) * fenceRadius));
+  // ---------- rooftop ----------
+  const rt = lowTop + 0.08;
+  for (const x of [-20, -13, -6]) {
+    box(3.4, 1.5, 2.2, labPipeMat, x, rt + 0.75, BZ + 8);
+    cyl(0.75, 0.75, 0.06, labDarkMat, x - 0.7, rt + 1.53, BZ + 8, 0, 0, 0, 16);
+    box(1.0, 0.9, 0.05, labDarkMat, x + 0.5, rt + 0.6, BZ + 9.12);
   }
-  fenceBatcher.flush();
+  box(16, 0.5, 0.5, labAlumMat, -13, rt + 0.55, BZ + 6.4);
+  for (const x of [4, 7]) { cyl(0.25, 0.25, 3.2, labUtilityMat, x, rt + 1.6, BZ + 9); cyl(0.05, 0.4, 0.4, labUtilityMat, x, rt + 3.4, BZ + 9); }
+  for (const z of [BZ - 8, BZ - 3, BZ + 2]) for (const x of [2.2, 5.2, 8.2]) {
+    box(2.8, 0.06, 1.9, labSolarMat, x, rt + 0.6, z, 0.4);
+    box(0.06, 0.6, 0.06, labUtilityMat, x - 1.2, rt + 0.3, z + 0.7); box(0.06, 0.6, 0.06, labUtilityMat, x + 1.2, rt + 0.3, z + 0.7);
+  }
+  for (const x of [3, 7]) { box(2.2, 1.3, 2.2, labUtilityMat, x, rt + 0.65, BZ - 10.5); cyl(0.8, 0.8, 0.06, labDarkMat, x, rt + 1.33, BZ - 10.5, 0, 0, 0, 16); }
+  const hr = hbTop + 0.08;
+  cyl(0.05, 0.07, 7, labAlumMat, -6, hr + 3.5, BZ - 4);
+  box(1.4, 0.04, 0.04, labAlumMat, -6, hr + 6.6, BZ - 4);
+  for (const dx of [-0.7, 0.7]) sph(0.11, labAlumMat, -6 + dx, hr + 6.6, BZ - 4, 1, 0.6, 1);
+  box(0.5, 0.25, 0.03, labAlumMat, -6, hr + 7.0, BZ - 4);
+  for (const [x, z] of [[-23, BZ - 11], [-1.2, BZ - 11], [-23, BZ + 2.8], [-1.2, BZ + 2.8]]) cyl(0.03, 0.03, 1.6, labAlumMat, x, hr + 0.8, z, 0, 0, 0, 5);
+  box(1.4, 0.6, 1.4, labUtilityMat, -16, hr + 0.4, BZ - 9);
+  const smallDish = (x, y, z, ry) => {
+    const pts = []; for (let i = 0; i <= 8; i++) pts.push(new THREE.Vector2(1.2 * i / 8, 0.35 * (i / 8) ** 2));
+    B.add(new THREE.LatheGeometry(pts, 20), labDishMat, T(x, y + 1.0, z, -1.0, ry, 0));
+    cyl(0.06, 0.08, 1.0, labUtilityMat, x, y + 0.5, z);
+  };
+  smallDish(-18, hr, BZ - 7, 0.6); smallDish(14, offTop + 0.08, BZ + 3, -0.8);
+  box(2.4, 1.2, 1.8, labPipeMat, 21, offTop + 0.68, BZ - 3); cyl(0.6, 0.6, 0.06, labDarkMat, 21, offTop + 1.31, BZ - 3, 0, 0, 0, 14);
 
-  group.traverse(o => { o.castShadow = false; o.receiveShadow = false; });
+  // ---------- parking lot ----------
+  tbox(90, 0.06, 50, labAsphaltMat, 0, 0.03, 19.5, 8);
+  const rows = [[-5.0, 0.4], [10.4, 15.8], [15.8, 21.2]];
+  for (const s of [-1, 1]) for (const [z0, z1] of rows) {
+    for (let i = 0; i <= 12; i++) box(0.1, 0.01, z1 - z0, labStripeMat, s * (8 + i * 2.8), 0.068, (z0 + z1) / 2);
+    box(33.6, 0.01, 0.1, labStripeMat, s * (8 + 16.8), 0.068, z1 === 0.4 ? 0.4 : z1);
+  }
+  box(2.2, 0.01, 3.6, new THREE.MeshStandardMaterial({ color: 0x1f5fb0, roughness: 0.8 }), 9.4, 0.07, -2.6);
+  const addCar = (x, z, paint, big) => {
+    const L = big ? 4.9 : 4.3, H = big ? 1.0 : 0.65;
+    B.add(new RoundedBoxGeometry(1.8, H, L, 2, 0.12), paint, T(x, 0.3 + H / 2, z));
+    B.add(new RoundedBoxGeometry(1.6, 0.55, L * 0.5, 2, 0.15), paint, T(x, 0.3 + H + 0.22, z - 0.1));
+    box(1.62, 0.36, L * 0.51, labGlassMat, x, 0.3 + H + 0.24, z - 0.1);
+    for (const sx of [-0.88, 0.88]) for (const sz of [-L * 0.32, L * 0.32]) cyl(0.32, 0.32, 0.24, labTireMat, x + sx, 0.32, z + sz, 0, 0, Math.PI / 2, 12);
+  };
+  for (const s of [-1, 1]) for (const [z0, z1] of rows) for (let i = 0; i < 12; i++) {
+    if (rnd() < 0.55) continue;
+    addCar(s * (8 + (i + 0.5) * 2.8), (z0 + z1) / 2, labCarPaints[Math.floor(rnd() * labCarPaints.length)], rnd() < 0.3);
+  }
+  for (const [x, z] of [[-24, 0.4], [24, 0.4], [-24, 22.4], [24, 22.4], [-38, 10.4], [38, 10.4]]) {
+    cyl(0.25, 0.3, 0.5, labConcreteMat, x, 0.25, z);
+    cyl(0.1, 0.14, 9, lampPoleMaterial, x, 4.5, z);
+    box(0.12, 0.12, 1.6, lampPoleMaterial, x, 9.0, z + 0.7);
+    box(0.5, 0.12, 0.9, labDarkMat, x, 8.95, z + 1.4);
+    box(0.42, 0.03, 0.8, lampGlowMaterial, x, 8.87, z + 1.4);
+  }
+  const tree = (x, z, s) => {
+    cyl(0.18 * s, 0.26 * s, 3 * s, labTrunkMat, x, 1.5 * s, z, 0, 0, 0, 6);
+    B.add(new THREE.IcosahedronGeometry(1.9 * s, 1), labFoliageMat, T(x, 4.0 * s, z));
+    B.add(new THREE.IcosahedronGeometry(1.4 * s, 1), labFoliageMat, T(x + 0.5 * s, 5.2 * s, z - 0.3 * s));
+  };
+  for (const [x, z, s] of [[-46, 2, 1], [46, 2, 1.1], [-46, 26, 1.1], [46, 26, 1], [-46, 40, 0.9], [46, 40, 1], [-46, -40, 1.1]]) tree(x, z, s);
+  cyl(0.06, 0.09, 10, labAlumMat, -28.5, 5, FZ + 2.5);
+  sph(0.14, labYellowMat, -28.5, 10.1, FZ + 2.5);
+
+  // ---------- perimeter fence, gate, guard booth ----------
+  const fenceH = 2.4;
+  const fenceRun = (x1, z1, x2, z2) => {
+    const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz), ang = -Math.atan2(dz, dx), mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
+    const g = new THREE.PlaneGeometry(len, fenceH), uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * len / 0.6, uv.getY(i) * fenceH / 0.6);
+    B.add(g, labFenceMeshMat, T(mx, fenceH / 2 + 0.05, mz, 0, ang, 0));
+    const n = Math.max(1, Math.round(len / 3));
+    for (let i = 0; i <= n; i++) cyl(0.045, 0.045, fenceH + 0.3, labFenceMetalMat, x1 + dx * i / n, (fenceH + 0.3) / 2, z1 + dz * i / n, 0, 0, 0, 6);
+    cyl(0.03, 0.03, len, labFenceMetalMat, mx, fenceH + 0.02, mz, 0, ang, Math.PI / 2, 5);
+    for (const y of [fenceH + 0.22, fenceH + 0.34]) cyl(0.008, 0.008, len, labFenceMetalMat, mx, y, mz, 0, ang, Math.PI / 2, 3);
+  };
+  fenceRun(-50, -46, 50, -46); fenceRun(-50, -46, -50, 46); fenceRun(50, -46, 50, 46);
+  fenceRun(-50, 46, -6.5, 46); fenceRun(6.5, 46, 50, 46);
+  for (const x of [-6.5, 6.5]) box(0.3, 3.2, 0.3, labFenceMetalMat, x, 1.6, 46);
+  box(6.5, 0.08, 0.08, labFenceMetalMat, 10.05, 2.3, 46.5); box(6.5, 0.08, 0.08, labFenceMetalMat, 10.05, 0.2, 46.5);
+  for (let i = 0; i <= 5; i++) box(0.06, 2.1, 0.06, labFenceMetalMat, 6.8 + i * 1.3, 1.25, 46.5);
+  { const g = new THREE.PlaneGeometry(6.5, 2.1), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 6.5 / 0.6, uv.getY(i) * 2.1 / 0.6); B.add(g, labFenceMeshMat, T(10.05, 1.25, 46.5)); }
+  box(20, 0.05, 0.1, labFenceMetalMat, 6, 0.03, 46.5);
+  box(4.4, 0.15, 3.8, labConcreteMat, 10.5, 0.075, 38.5);
+  tbox(3.2, 2.7, 2.6, labWallMat, 10.5, 1.5, 38.5, 1.5);
+  box(0.05, 1.1, 2.0, labGlassMat, 8.88, 1.9, 38.5); box(2.4, 1.1, 0.05, labGlassMat, 10.5, 1.9, 39.82);
+  box(4.0, 0.15, 3.4, labAlumMat, 10.5, 2.95, 38.5);
+  box(0.4, 1.1, 0.4, labYellowMat, 4.6, 0.7, 38.5);
+  cyl(0.045, 0.045, 4.4, labStripeMat, 4.6 - Math.sin(0.45) * 2.2, 1.25 + Math.cos(0.45) * 2.2, 38.5, 0, 0, 0.45, 6);
+
+  // ---------- utility yard ----------
+  tbox(16, 0.2, 16, labConcreteMat, 38, 0.1, -36, 3);
+  box(2.4, 1.9, 1.8, labTransformerMat, 33, 1.15, -38);
+  for (const dx of [-0.7, 0, 0.7]) cyl(0.1, 0.14, 0.5, labWallMat, 33 + dx, 2.35, -38);
+  for (let i = 0; i < 6; i++) box(0.06, 1.4, 0.35, labTransformerMat, 34.3, 1.15, -38.7 + i * 0.28);
+  box(5, 0.4, 2.1, labDarkMat, 40, 0.4, -33); box(5, 2.2, 2.1, labGenMat, 40, 1.7, -33);
+  cyl(0.12, 0.12, 2.8, labUtilityMat, 38.5, 4.2, -33); cyl(0.3, 0.3, 1.2, labUtilityMat, 38.5, 3.2, -33);
+  cyl(1.2, 1.2, 6, labPipeMat, 40, 1.7, -41, 0, 0, Math.PI / 2, 16);
+  for (const dx of [-2, 2]) box(0.3, 0.9, 2.2, labConcreteMat, 40 + dx, 0.65, -41);
+  for (const z of [-31, -28.6]) { box(2.2, 1.4, 2.0, labUtilityMat, 34, 0.9, z); cyl(0.8, 0.8, 0.06, labDarkMat, 34, 1.63, z, 0, 0, 0, 16); }
+
+  // ---------- radar tower + rotating dish ----------
+  const TX = 37, TZ = -14, TH = 22;
+  cyl(1.4, 2.6, TH, labConcreteRoundMat, TX, TH / 2, TZ, 0, 0, 0, 24);
+  for (const y of [6, 12, 18]) cyl(2.6 - 1.2 * y / TH + 0.1, 2.6 - 1.2 * y / TH + 0.1, 0.25, labConcreteMat, TX, y, TZ, 0, 0, 0, 24);
+  for (const dz of [-0.25, 0.25]) cyl(0.03, 0.03, 22, labAlumMat, TX + 2.08, 11, TZ + dz, 0, 0, 0.0545, 5);
+  for (let y = 0.6; y < TH - 0.5; y += 0.6) box(0.04, 0.04, 0.5, labAlumMat, TX + 2.68 - 1.2 * y / TH, y, TZ);
+  box(1.2, 2.4, 0.12, labDarkMat, TX - 2.5, 1.2, TZ + 0.6, 0, 0.4, 0);
+  cyl(2.4, 2.4, 0.3, labTrimMat, TX, TH + 0.15, TZ, 0, 0, 0, 24);
+  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; cyl(0.03, 0.03, 1.1, labTrimMat, TX + Math.cos(a) * 2.3, TH + 0.85, TZ + Math.sin(a) * 2.3, 0, 0, 0, 5); }
+  B.add(new THREE.TorusGeometry(2.3, 0.03, 4, 32), labTrimMat, T(TX, TH + 1.4, TZ, Math.PI / 2, 0, 0));
+  cyl(0.04, 0.04, 3, labAlumMat, TX - 1.9, TH + 1.7, TZ, 0, 0, 0, 5);
+  const beaconA = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), towerBeaconMat); beaconA.position.set(TX - 1.9, TH + 3.3, TZ); group.add(beaconA);
+
+  const dishYaw = new THREE.Group(); dishYaw.position.set(TX, TH + 0.3, TZ); group.add(dishYaw);
+  const YB = createBatcher(dishYaw);
+  YB.add(new THREE.CylinderGeometry(0.6, 0.8, 2.2, 14), labTrimMat, T(0, 1.1, 0));
+  for (const dx of [-1.4, 1.4]) YB.add(new THREE.BoxGeometry(0.3, 2.8, 0.6), labTrimMat, T(dx, 3.0, 0));
+  YB.add(new THREE.CylinderGeometry(0.12, 0.12, 3.2, 8), labAlumMat, T(0, 3.8, 0, 0, 0, Math.PI / 2));
+  YB.flush();
+  const dishTilt = new THREE.Group(); dishTilt.position.set(0, 3.8, 0); dishTilt.rotation.x = -0.75; dishYaw.add(dishTilt);
+  const DB = createBatcher(dishTilt), DR = 8, DD = 2.4, pts = [];
+  for (let i = 0; i <= 16; i++) pts.push(new THREE.Vector2(DR * i / 16, DD * (i / 16) ** 2));
+  DB.add(new THREE.LatheGeometry(pts, 48), labDishMat, T(0, 0, 0));
+  DB.add(new THREE.TorusGeometry(DR, 0.16, 8, 48), labTrimMat, T(0, DD, 0, Math.PI / 2, 0, 0));
+  for (const f of [0.33, 0.66]) DB.add(new THREE.TorusGeometry(DR * f, 0.05, 5, 40), labTrimMat, T(0, DD * f * f + 0.03, 0, Math.PI / 2, 0, 0));
+  const focus = DR * DR / (4 * DD);
+  for (let i = 0; i < 4; i++) {
+    const a = i / 4 * Math.PI * 2 + Math.PI / 4;
+    const s0 = new THREE.Vector3(Math.cos(a) * DR, DD, Math.sin(a) * DR), dir = new THREE.Vector3(0, focus, 0).sub(s0), len = dir.length();
+    DB.add(new THREE.CylinderGeometry(0.08, 0.08, len, 6), labTrimMat, new THREE.Matrix4().compose(s0.clone().addScaledVector(dir, 0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()), new THREE.Vector3(1, 1, 1)));
+  }
+  DB.add(new THREE.ConeGeometry(0.5, 1.4, 10), labDarkMat, T(0, focus, 0, Math.PI, 0, 0));
+  DB.add(new THREE.CylinderGeometry(0.4, 0.4, 0.5, 12), labDarkMat, T(0, 0.1, 0));
+  DB.flush();
+  LAB_DISH_YAW = dishYaw;
+
+  // ---------- radome tower ----------
+  const RX = -38, RZ = -26;
+  cyl(2.3, 2.7, 9, labConcreteRoundMat, RX, 4.5, RZ, 0, 0, 0, 24);
+  cyl(3.2, 3.2, 0.4, labTrimMat, RX, 9.2, RZ, 0, 0, 0, 24);
+  for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2; cyl(0.03, 0.03, 1.1, labTrimMat, RX + Math.cos(a) * 3.1, 9.95, RZ + Math.sin(a) * 3.1, 0, 0, 0, 5); }
+  B.add(new THREE.TorusGeometry(3.1, 0.03, 4, 36), labTrimMat, T(RX, 10.5, RZ, Math.PI / 2, 0, 0));
+  B.add(new THREE.SphereGeometry(4.6, 32, 24), labWhiteMat, T(RX, 13.8, RZ));
+  for (let k = 0; k < 8; k++) B.add(new THREE.TorusGeometry(4.63, 0.03, 4, 40), labUtilityMat, T(RX, 13.8, RZ, 0, k * Math.PI / 8, 0));
+  B.add(new THREE.TorusGeometry(4.63, 0.03, 4, 40), labUtilityMat, T(RX, 13.8, RZ, Math.PI / 2, 0, 0));
+  box(1.2, 2.4, 0.12, labDarkMat, RX + 2.6, 1.2, RZ + 0.6, 0, 1.2, 0);
+  const beaconB = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), towerBeaconMat); beaconB.position.set(RX, 18.6, RZ); group.add(beaconB);
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.4), labFlagMat); flag.position.set(-28.5 + 1.3, 9.1, FZ + 2.5); group.add(flag);
+
+  B.flush();
+  group.traverse(o => { o.castShadow = true; o.receiveShadow = true; });
   scene.add(group);
   structures.push({ object: group, type: 'laboratory', destroyed: false });
   return group;
@@ -1575,7 +1674,7 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
   mesh(new THREE.BoxGeometry(0.85,0.6,0.7),houseMetalMaterial,acX,acY,acZ,true);
   mesh(new THREE.BoxGeometry(0.92,0.08,0.76),houseTrimMaterial,acX,acY+0.34,acZ,true);
   mesh(new THREE.CylinderGeometry(0.18,0.18,0.04,12),houseGarageMaterial,acX,acY,acZ-0.36,true).rotation.x=Math.PI/2;
-  building.traverse(object=>{object.castShadow=false;object.receiveShadow=false;});
+  building.traverse(object=>{object.castShadow=true;object.receiveShadow=true;});
   scene.add(building);
   structures.push({object:building,type:'building',destroyed:false});
 }
@@ -1978,10 +2077,42 @@ function triggerThunder() {
   }
   thunderTimer = THREE.MathUtils.randFloat(10, 40) / 1.2;
 }
+const SKY_KEYS = [
+  { h: 0,    z: 0x02040c, m: 0x050a1a, o: 0x0a1230 }, // midnight
+  { h: 4,    z: 0x050818, m: 0x0e1533, o: 0x1b1f45 }, // late night
+  { h: 5,    z: 0x0d1435, m: 0x3b2a5c, o: 0x8a4a6e }, // pre-dawn purple
+  { h: 5.75, z: 0x1f2f66, m: 0xb45a7a, o: 0xff7a45 }, // dawn: pink + orange/red
+  { h: 6.5,  z: 0x3a6fc0, m: 0xe89a9a, o: 0xffc27a }, // sunrise: soft pink, gold
+  { h: 8,    z: 0x3f7fd6, m: 0x8fbdea, o: 0xcfe4f2 }, // morning blue
+  { h: 12,   z: 0x2a6fd0, m: 0x6fb0f0, o: 0xb5d8f5 }, // noon sky blue
+  { h: 16,   z: 0x3670c4, m: 0x7fb0e0, o: 0xd6e2ea }, // afternoon
+  { h: 17.5, z: 0x3a5fa8, m: 0xd9a08a, o: 0xffc36b }, // golden hour
+  { h: 18.25,z: 0x2b3a82, m: 0xd0507a, o: 0xff5a2e }, // sunset: red + pink
+  { h: 19,   z: 0x1a2260, m: 0x7a3a7a, o: 0xd9603f }, // dusk: purple + red-orange
+  { h: 19.75,z: 0x0c1236, m: 0x2e2456, o: 0x6a3a6a }, // twilight
+  { h: 21,   z: 0x040714, m: 0x080e22, o: 0x101838 }, // night
+  { h: 24,   z: 0x02040c, m: 0x050a1a, o: 0x0a1230 }  // wraps to midnight
+];
+const skyZenith = new THREE.Color();
+const skyMid = new THREE.Color();
+const skyHorizon = new THREE.Color();
+const _kA = new THREE.Color(), _kB = new THREE.Color();
+function sampleSkyColors(hour) {
+  let i = 0;
+  while (i < SKY_KEYS.length - 2 && hour >= SKY_KEYS[i + 1].h) i++;
+  const a = SKY_KEYS[i], b = SKY_KEYS[i + 1];
+  const t = THREE.MathUtils.smoothstep(hour, a.h, b.h);
+  skyZenith.copy(_kA.setHex(a.z)).lerp(_kB.setHex(b.z), t);
+  skyMid.copy(_kA.setHex(a.m)).lerp(_kB.setHex(b.m), t);
+  skyHorizon.copy(_kA.setHex(a.o)).lerp(_kB.setHex(b.o), t);
+}
 function updateDayNightCycle(dt){
   dayTimeHours=(dayTimeHours+dt*(24/DAY_LENGTH_SECONDS))%24;
   const angle=((dayTimeHours-6)/24)*Math.PI*2;
   const sunHeight=Math.sin(angle);
+  sun.color.copy(daySunColor).lerp(duskSunColor, enhancedTwilight).lerp(nightSunColor, 1 - dayFactor);
+  const cloudTint = new THREE.Color().copy(skyHorizon).lerp(new THREE.Color(0x68778a), 0.5);
+  cloudTopMaterial.color.lerp(cloudTint, 0.05);
   const dayFactor=THREE.MathUtils.clamp(sunHeight,0,1);
   const SUN_HEIGHT=440;
   const eveningWindow=THREE.MathUtils.smoothstep(dayTimeHours,15.5,16.5)*(1-THREE.MathUtils.smoothstep(dayTimeHours,16.5,18.0));
@@ -1996,7 +2127,7 @@ function updateDayNightCycle(dt){
   const normalSun = new THREE.Color(0xffc15a);
   const normalMoon = new THREE.Color(0xe8ecff);
 
-  sunMesh.material.color.copy(normalSun);
+  sunMesh.material.color.setHex(0xff7a30).lerp(new THREE.Color(0xfff2c0), THREE.MathUtils.clamp(sunHeight * 2.5, 0, 1));
   moonMesh.material.color.copy(normalMoon);
 
   hemiSkyColor.copy(nightHemiSky).lerp(new THREE.Color(originalHemiSky),dayFactor).lerp(duskHemiSky,enhancedTwilight*0.5);
@@ -2006,10 +2137,16 @@ function updateDayNightCycle(dt){
   nightFactor=THREE.MathUtils.clamp(1-dayFactor*1.35,0,1);
   lampGlowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0.6,3.1,nightFactor);
   litWindowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0,1.9,nightFactor);
-  const dawnDuskFogColor=new THREE.Color(0xcf9569);
-  daySkyColor.copy(nightSkyColor).lerp(clearSkyColor,dayFactor).lerp(dawnDuskFogColor,enhancedTwilight*0.35);
-  sunsetSkyUniforms.uDayFactor.value=dayFactor;
-  sunsetSkyUniforms.uTwilight.value=enhancedTwilight;
+
+  sampleSkyColors(dayTimeHours);
+  sunsetSkyUniforms.uZenith.value.copy(skyZenith);
+  sunsetSkyUniforms.uMid.value.copy(skyMid);
+  sunsetSkyUniforms.uHorizon.value.copy(skyHorizon);
+  sunsetSkyUniforms.uSunDir.value.set(Math.cos(angle), sunHeight * 0.8, 0.1).normalize();
+  sunsetSkyUniforms.uGlow.value = enhancedTwilight;
+  sunsetSkyUniforms.uNight.value = 1 - THREE.MathUtils.clamp(sunHeight * 3 + 0.5, 0, 1);
+  daySkyColor.copy(skyHorizon); // fog matches the horizon so distant objects blend into the sky
+
   stars.position.copy(vehicle.position);
   stars.material.opacity=THREE.MathUtils.clamp(1-dayFactor*1.5,0,1);
   moonMesh.visible=true;
@@ -2102,10 +2239,10 @@ function updateWeather(dt) {
 }
 }
 const VEHICLE_TIERS = [
-  { name: 'Sedan', cost: 0, speed: 35, acceleration: 9, deceleration: 15, weight: 1.0, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 2, color: 0x996633, fuelCapacity: 1500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Dow-6', cost: 7500, speed: 15, acceleration: 4, deceleration: 20, weight: 1.5, resistance: 25, turn: 1.5, radarRange: 1000, probeCapacity: 1, color: 0x3377cc, fuelCapacity: 4500, fuelConsumption: 2.0, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  },
-  { name: 'AIV', cost: 30000, speed: 25, acceleration: 7, deceleration: 35, weight: 3, resistance: 100, turn: 2, radarRange: 250, probeCapacity: 4, color: 0x555555, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'TIV', cost: 75000, speed: 20, acceleration: 6, deceleration: 40, weight: 5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 3, color: 0x222222, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  }
+  { name: 'Sedan', cost: 0, speed: 45, acceleration: 15, deceleration: 15, weight: 1.0, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 2, color: 0x996633, fuelCapacity: 1500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Dow-6', cost: 7500, speed: 30, acceleration: 6, deceleration: 50, weight: 1.5, resistance: 25, turn: 1.5, radarRange: 1000, probeCapacity: 1, color: 0x3377cc, fuelCapacity: 4500, fuelConsumption: 2.0, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  },
+  { name: 'AIV', cost: 30000, speed: 40, acceleration: 15, deceleration: 35, weight: 3, resistance: 100, turn: 2, radarRange: 250, probeCapacity: 4, color: 0x555555, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'TIV', cost: 75000, speed: 35, acceleration: 15, deceleration: 40, weight: 5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 3, color: 0x222222, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  }
 ];
 
 const DEV_TIER_INDEX = VEHICLE_TIERS.length;
@@ -3535,7 +3672,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
   const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0x3b3e43,colorBottom: 0x575d63,turbulence: 0.42,twist: 3.2,seed,opacity: 1});  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(25, 8, 82, 56, 48, true), outerFunnelMaterial);
   funnel.position.y = 41;
-  funnel.castShadow = false;
+  funnel.castShadow = true;
   funnel.receiveShadow = false;
   group.add(funnel);
   const dustMaterial = buildDustMaterial(seed + 71);
@@ -3631,7 +3768,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   probeZone.position.y = 0.06;
   group.add(probeZone);
   group.traverse(object => {
-    object.castShadow = false;
+    object.castShadow = true;
     object.receiveShadow = false;
     if (object.material && object.material.userData) {
       const materials = Array.isArray(object.material) ? object.material : [object.material];
@@ -4396,6 +4533,40 @@ function vortexFalloff(distance, coreRadius, outerRadius) {
 function resolveBuildingCollision(){const p=vehicle.position;for(const s of structures){if(s.type!=='building'||s.destroyed)continue;const b=s.object,dx=p.x-b.position.x,dz=p.z-b.position.z,ox=b.userData.collisionHalfWidth+1.35-Math.abs(dx),oz=b.userData.collisionHalfDepth+2.3-Math.abs(dz);if(ox<=0||oz<=0)continue;if(ox<oz)p.x+=Math.sign(dx||1)*ox;else p.z+=Math.sign(dz||1)*oz;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
 function resolveTreeCollision(){for(const t of trees){if(t.userData.flight)continue;const dx=vehicle.position.x-t.position.x,dz=vehicle.position.z-t.position.z,d=Math.hypot(dx,dz),m=1.3+(t.userData.trunkRadius||0.35);if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=t.position.x+nx*m;vehicle.position.z=t.position.z+nz*m;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
 function resolveStreetLampCollision(){for(const l of streetLamps){if(!l.userData.active||!l.visible)continue;const lp=l.getWorldPosition(scratchLampWorldPos),dx=vehicle.position.x-lp.x,dz=vehicle.position.z-lp.z,d=Math.hypot(dx,dz),m=1.3+l.userData.collisionRadius;if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=lp.x+nx*m;vehicle.position.z=lp.z+nz*m;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
+function resolveBypassCurveWall(p){
+  const c=nearestBypassCurve(p.x,p.z);
+  if(!c)return false;
+  const limit=c.hw-1.35;
+  if(c.d>limit&&c.d>0.001){
+    const nx=(p.x-c.cx)/c.d,nz=(p.z-c.cz)/c.d;
+    p.x=c.cx+nx*limit;
+    p.z=c.cz+nz*limit;
+    vehicle.velocity*=0.5;
+    vehicle.externalVelocity.x=0;
+    vehicle.externalVelocity.z=0;
+  }
+  return true;
+}
+function resolveRampRailCollision(p){
+  const hw=BYPASS.width*0.5,reach=1.35+0.31,depth=BYPASS.rampDepth;
+  const slope=Math.hypot(depth,BYPASS.deckY-BYPASS.rampBottomY);
+  const vStart=-depth+2,vEnd=-10*depth/slope; // rails stop ~10m below the deck opening
+  for(const side of BYPASS_SIDES){
+    const {u,v}=bLocal(side,p.x,p.z);
+    if(v<vStart||v>vEnd)continue;
+    const rampY=THREE.MathUtils.lerp(BYPASS.rampBottomY,BYPASS_DECK_SURFACE_Y,(v+depth)/depth);
+    if(Math.abs(p.y-rampY)>2.2)continue;
+    for(const ru of BYPASS_RAMP_US[side]){
+      const l=u-ru,d=Math.abs(l)-hw;
+      if(Math.abs(d)>=reach)continue;
+      const w=bWorld(side,ru+Math.sign(l||1)*(hw+(d>=0?reach:-reach)),v);
+      p.x=w.x;p.z=w.z;
+      vehicle.velocity*=0.5;
+      vehicle.externalVelocity.x=0;
+      vehicle.externalVelocity.z=0;
+    }
+  }
+}
 function resolveBypassCollision(){
   const p=vehicle.position;
   if(p.y<BYPASS.deckY-0.5){
@@ -4411,7 +4582,9 @@ function resolveBypassCollision(){
       vehicle.externalVelocity.z=0;
     }
   }
+  resolveRampRailCollision(p);
   if(p.y<BYPASS.deckY-1.8)return;
+  if(resolveBypassCurveWall(p))return;
   for(const side of BYPASS_SIDES){
     const {u,v}=bLocal(side,p.x,p.z);
     if(Math.abs(u)>BYPASS.runHalf||Math.abs(v)>BYPASS.width*0.5)continue;
@@ -4419,13 +4592,8 @@ function resolveBypassCollision(){
     const limit=BYPASS.width*0.5-1.35;
     if(Math.abs(v)>limit){
       const fixed=bSign(side)*(BYPASS.ringDist+Math.sign(v)*limit);
-      if(bAxis(side)==='x'){
-        p.z=fixed;
-        vehicle.externalVelocity.z=0;
-      }else{
-        p.x=fixed;
-        vehicle.externalVelocity.x=0;
-      }
+      if(bAxis(side)==='x'){p.z=fixed;vehicle.externalVelocity.z=0;}
+      else{p.x=fixed;vehicle.externalVelocity.x=0;}
       vehicle.velocity=0;
     }
     return;
@@ -5424,7 +5592,6 @@ function animate() {
   } else tivPassiveTimer = 0;
   const radar = getRadarDishGroup();
   if (radar && currentTierIndex === 1 && chaserDeploymentState === 'deployed') radar.rotation.y += 0.03;
-  updateSunsetSky(dt)
   updateTIVDeployment(dt);
   updateChaserDeployment(dt);
   networkSystem.update(dt);
@@ -5438,6 +5605,7 @@ function animate() {
   updateVehicleSmoke(dt);
   updateTornado(dt);
   updateWindmills(dt);
+  if (LAB_DISH_YAW) LAB_DISH_YAW.rotation.y += dt * 0.25;
   updateStructures(dt);
   updateBuildingLOD();
   updateStreetLamps(dt);

@@ -1,6 +1,6 @@
 import asyncio
 import socketio
-
+import time
 from ..database import players_collection
 from ..routes.player import get_session_user
 from .game_state import room
@@ -147,11 +147,16 @@ async def player_broadcast_loop():
             await sio.emit("players", room.snapshot())
 
 async def tornado_loop():
+    last = time.monotonic()
     while True:
         await asyncio.sleep(TORNADO_TICK_INTERVAL)
-        tornado_room.tick(TORNADO_TICK_INTERVAL)
-        probe_room.update_exposure(TORNADO_TICK_INTERVAL, tornado_room.tornadoes)
-        await sio.emit("tornadoes", tornado_room.snapshot())
-        await sio.emit("dev_event", tornado_room.dev_event_snapshot())
+        now = time.monotonic()
+        dt = min(now - last, 0.5)
+        last = now
+        tornado_room.tick(dt)
+        probe_room.update_exposure(dt, tornado_room.tornadoes)
+        if room.players:
+            await sio.emit("tornadoes", tornado_room.snapshot())
+            await sio.emit("dev_event", tornado_room.dev_event_snapshot())
 
 broadcast_loop = player_broadcast_loop

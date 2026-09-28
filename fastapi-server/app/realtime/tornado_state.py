@@ -1,20 +1,35 @@
-
 import math
 import random
 import uuid
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 WORLD_HALF_SIZE = 1100
 PERIMETER_MARGIN = 100
 CHECK_INTERVAL = 60
+EMPTY_CHECK_INTERVAL = 10
 MAX_PRIMARY = 3
 EXTRA_SPAWN_CHANCE_1 = 0.50
 EXTRA_SPAWN_CHANCE_2 = 0.10
 DIRECTION_INTERVAL = 20
 DIRECTION_CHANCE = 0.5
-MAX_DIRECTION_CHANGE = math.radians(30)
+MAX_DIRECTION_CHANGE = math.radians(30)  # only used by the EF6 dev event
 SPEED_INTERVAL = 30
+
+# ---- route planning (city is roughly +-350 around the origin) ----
+CITY_HALF = 350
+THROUGH_JITTER = 180            # how far from city centre the path may cross
+END_OVERSHOOT = (60, 180)       # metres past the city edge where the tornado dies
+SPEED_RANGE = (5.5, 7.5)
+SPEED_LIMITS = (4.5, 8.5)
+SPEED_STEP = 1.0
+AVG_SPEED = 6.5                 # used only to size the fade distance
+FADE_SPEED_FACTOR = 0.6         # tornadoes slow down while dying
+MAX_WANDER = math.radians(25)
+WANDER_STEP = math.radians(12)
+WANDER_DECAY_TIME = 30.0        # seconds for the wander to relax back to 0
+MATURE_FALLBACK = 900.0         # safety cap; normally the route ends the mature phase
+FADING_STATES = ("weakening", "lifting", "dissipating")
 
 TORNADO_CLASSES = [
     {"name": "EF1", "chance": 15, "size": 0.5},
@@ -36,6 +51,7 @@ DEV_EVENT_LIFECYCLE = {
     "dissipateDuration": 5.0,
 }
 
+
 def choose_tornado_class() -> dict:
     roll = random.random() * 100
     total = 0.0
@@ -45,31 +61,48 @@ def choose_tornado_class() -> dict:
             return tornado_class
     return TORNADO_CLASSES[0]
 
+
 def smoothstep(t: float) -> float:
     t = max(0.0, min(1.0, t))
     return t * t * (3 - 2 * t)
 
-def spawn_point_and_direction():
+
+def rotate(dx: float, dz: float, angle: float) -> Tuple[float, float]:
+    c, s = math.cos(angle), math.sin(angle)
+    return dx * c - dz * s, dx * s + dz * c
+
+
+def edge_point(side: str, along: float, perimeter: float) -> Tuple[float, float]:
+    if side == "north":
+        return along, -perimeter
+    if side == "south":
+        return along, perimeter
+    if side == "east":
+        return perimeter, along
+    return -perimeter, along
+
+
+def random_edge_spawn() -> Tuple[float, float]:
     perimeter = WORLD_HALF_SIZE - PERIMETER_MARGIN
-    sides = ["north", "south", "east", "west"]
-    spawn_side = random.choice(sides)
-    target_side = random.choice([side for side in sides if side != spawn_side])
+    side = random.choice(["north", "south", "east", "west"])
+    return edge_point(side, random.uniform(-perimeter, perimeter), perimeter)
 
-    def edge_point(side, along):
-        if side == "north":
-            return along, -perimeter
-        if side == "south":
-            return along, perimeter
-        if side == "east":
-            return perimeter, along
-        return -perimeter, along
 
-    sx, sz = edge_point(spawn_side, random.uniform(-perimeter, perimeter))
-    tx, tz = edge_point(target_side, random.uniform(-perimeter, perimeter))
-    dx = tx - sx
-    dz = tz - sz
+def plan_route(sx: float, sz: float) -> Tuple[float, float, float, float]:
+    """Straight line from the spawn point through the city, ending just past
+    the far side. Returns (dir_x, dir_z, end_x, end_z)."""
+    tx = random.uniform(-THROUGH_JITTER, THROUGH_JITTER)
+    tz = random.uniform(-THROUGH_JITTER, THROUGH_JITTER)
+    dx, dz = tx - sx, tz - sz
     length = math.hypot(dx, dz) or 1.0
-    return sx, sz, dx / length, dz / length
+    ux, uz = dx / length, dz / length
+
+    overshoot = CITY_HALF + random.uniform(*END_OVERSHOOT)
+    limit = WORLD_HALF_SIZE - PERIMETER_MARGIN
+    ex = max(-limit, min(limit, tx + ux * overshoot))
+    ez = max(-limit, min(limit, tz + uz * overshoot))
+    return ux, uz, ex, ez
+
 
 @dataclass
 class TornadoState:
@@ -97,6 +130,12 @@ class TornadoState:
     speed_timer: float = 0.0
     is_dev_event: bool = False
     core_hold_time: float = 0.0
+    # route-following (None target = old free-roaming behaviour, used by EF6)
+    target_x: Optional[float] = None
+    target_z: Optional[float] = None
+    fade_distance: float = 0.0
+    remaining_distance: float = 1e9
+    wander: float = 0.0
 
     def to_public_dict(self) -> dict:
         return {
@@ -116,29 +155,43 @@ class TornadoState:
             "isDevEvent": self.is_dev_event,
         }
 
-def make_tornado(forced_class: Optional[dict] = None) -> TornadoState:
-    tornado_class = forced_class or choose_tornado_class()
-    x, z, dir_x, dir_z = spawn_point_and_direction()
+
+def build_tornado(tornado_class: dict, x: float, z: float) -> TornadoState:
     size = tornado_class["size"]
     form_scale = 0.6 if size < 1 else 1.0
+    dir_x, dir_z, end_x, end_z = plan_route(x, z)
+
+    weaken = random.uniform(12, 18)
+    lift = random.uniform(12, 18)
+    dissipate = random.uniform(8, 12)
+    fade_distance = AVG_SPEED * FADE_SPEED_FACTOR * (weaken + lift + dissipate)
 
     return TornadoState(
         id=str(uuid.uuid4()),
         class_name=tornado_class["name"],
         size=size,
-        x=x,
-        z=z,
+        x=float(x),
+        z=float(z),
         dir_x=dir_x,
         dir_z=dir_z,
-        speed=random.uniform(1, 2),
+        speed=random.uniform(*SPEED_RANGE),
         spin_direction=random.choice([-1, 1]),
         form_duration=random.uniform(4, 7) * form_scale,
         touchdown_duration=random.uniform(2, 4),
-        mature_duration=random.uniform(240, 360),
-        weaken_duration=random.uniform(3, 6),
-        lift_duration=random.uniform(4, 7),
-        dissipate_duration=random.uniform(2, 4),
+        mature_duration=MATURE_FALLBACK,
+        weaken_duration=weaken,
+        lift_duration=lift,
+        dissipate_duration=dissipate,
+        target_x=end_x,
+        target_z=end_z,
+        fade_distance=fade_distance,
     )
+
+
+def make_tornado(forced_class: Optional[dict] = None) -> TornadoState:
+    x, z = random_edge_spawn()
+    return build_tornado(forced_class or choose_tornado_class(), x, z)
+
 
 class TornadoRoom:
     def __init__(self) -> None:
@@ -161,20 +214,10 @@ class TornadoRoom:
         return True
 
     def random_spawn_position(self):
-        perimeter = WORLD_HALF_SIZE - PERIMETER_MARGIN
-        side = random.choice(["north", "south", "east", "west"])
-        along = random.uniform(-perimeter, perimeter)
-
-        if side == "north":
-            return along, -perimeter
-        if side == "south":
-            return along, perimeter
-        if side == "east":
-            return perimeter, along
-        return -perimeter, along
+        return random_edge_spawn()
 
     def dev_event_snapshot(self) -> dict:
-        ef6 = next((tornado for tornado in self.tornadoes.values() if tornado.is_dev_event), None)
+        ef6 = next((t for t in self.tornadoes.values() if t.is_dev_event), None)
         return {
             "state": self.dev_event_state,
             "countdown": max(0.0, self.dev_countdown),
@@ -190,7 +233,8 @@ class TornadoRoom:
         if was_active and not is_active:
             self.reset()
         elif not was_active and is_active:
-            self.population_timer = 0.0
+            # first player in: spawn on the next tick instead of waiting a minute
+            self.population_timer = EMPTY_CHECK_INTERVAL
 
     def has_players(self) -> bool:
         return self.active_players > 0
@@ -215,7 +259,11 @@ class TornadoRoom:
 
         elif tornado.state == "mature":
             tornado.touchdown_progress = 1.0
-            if tornado.state_timer >= tornado.mature_duration:
+            reached_route_end = (
+                tornado.target_x is not None
+                and tornado.remaining_distance <= tornado.fade_distance
+            )
+            if reached_route_end or tornado.state_timer >= tornado.mature_duration:
                 tornado.state = "weakening"
                 tornado.state_timer = 0.0
 
@@ -241,6 +289,23 @@ class TornadoRoom:
 
         return False
 
+    def _steer_to_target(self, tornado: TornadoState, dt: float) -> None:
+        dx = tornado.target_x - tornado.x
+        dz = tornado.target_z - tornado.z
+        dist = math.hypot(dx, dz)
+        tornado.remaining_distance = dist
+
+        tornado.wander *= math.exp(-dt / WANDER_DECAY_TIME)
+        tornado.direction_timer += dt
+        if tornado.direction_timer >= DIRECTION_INTERVAL:
+            tornado.direction_timer = 0.0
+            if random.random() < DIRECTION_CHANCE:
+                tornado.wander += random.uniform(-WANDER_STEP, WANDER_STEP)
+                tornado.wander = max(-MAX_WANDER, min(MAX_WANDER, tornado.wander))
+
+        if dist > 1.0:
+            tornado.dir_x, tornado.dir_z = rotate(dx / dist, dz / dist, tornado.wander)
+
     def tick(self, dt: float) -> None:
         if self.dev_event_state == "countdown":
             self.dev_countdown -= dt
@@ -249,8 +314,7 @@ class TornadoRoom:
                 self.dev_event_state = "active"
 
         elif self.dev_event_state == "active":
-            has_dev = any(tornado.is_dev_event for tornado in self.tornadoes.values())
-            if not has_dev:
+            if not any(t.is_dev_event for t in self.tornadoes.values()):
                 self.dev_event_state = "idle"
 
         if not self.has_players():
@@ -259,7 +323,8 @@ class TornadoRoom:
 
         if self.dev_event_state == "idle":
             self.population_timer += dt
-            if self.population_timer >= CHECK_INTERVAL:
+            interval = EMPTY_CHECK_INTERVAL if not self.tornadoes else CHECK_INTERVAL
+            if self.population_timer >= interval:
                 self.population_timer = 0.0
                 count = len(self.tornadoes)
 
@@ -274,29 +339,43 @@ class TornadoRoom:
             tornado = self.tornadoes[tornado_id]
             tornado.age += dt
 
+            has_route = tornado.target_x is not None
+            if has_route:
+                tornado.remaining_distance = math.hypot(
+                    tornado.target_x - tornado.x, tornado.target_z - tornado.z
+                )
+
             if self._step_lifecycle(tornado, dt):
                 del self.tornadoes[tornado_id]
                 continue
 
-            tornado.direction_timer += dt
             tornado.speed_timer += dt
-            tornado.x += tornado.dir_x * tornado.speed * dt
-            tornado.z += tornado.dir_z * tornado.speed * dt
 
-            if tornado.direction_timer >= DIRECTION_INTERVAL:
-                tornado.direction_timer = 0.0
-                if random.random() < DIRECTION_CHANCE:
-                    angle = random.uniform(-MAX_DIRECTION_CHANGE, MAX_DIRECTION_CHANGE)
-                    cos_a = math.cos(angle)
-                    sin_a = math.sin(angle)
-                    dx = tornado.dir_x
-                    dz = tornado.dir_z
-                    tornado.dir_x = dx * cos_a - dz * sin_a
-                    tornado.dir_z = dx * sin_a + dz * cos_a
+            if has_route:
+                self._steer_to_target(tornado, dt)
+                speed = tornado.speed * (FADE_SPEED_FACTOR if tornado.state in FADING_STATES else 1.0)
+            else:
+                # EF6 dev event keeps the original free-roaming behaviour
+                tornado.direction_timer += dt
+                if tornado.direction_timer >= DIRECTION_INTERVAL:
+                    tornado.direction_timer = 0.0
+                    if random.random() < DIRECTION_CHANCE:
+                        angle = random.uniform(-MAX_DIRECTION_CHANGE, MAX_DIRECTION_CHANGE)
+                        tornado.dir_x, tornado.dir_z = rotate(tornado.dir_x, tornado.dir_z, angle)
+                speed = tornado.speed
+
+            tornado.x += tornado.dir_x * speed * dt
+            tornado.z += tornado.dir_z * speed * dt
 
             if tornado.speed_timer >= SPEED_INTERVAL:
                 tornado.speed_timer = 0.0
-                tornado.speed = max(3.0, min(5.0, tornado.speed + random.uniform(-3, 3)))
+                if has_route:
+                    tornado.speed = max(
+                        SPEED_LIMITS[0],
+                        min(SPEED_LIMITS[1], tornado.speed + random.uniform(-SPEED_STEP, SPEED_STEP)),
+                    )
+                else:
+                    tornado.speed = max(3.0, min(5.0, tornado.speed + random.uniform(-3, 3)))
 
             if abs(tornado.x) > WORLD_HALF_SIZE or abs(tornado.z) > WORLD_HALF_SIZE:
                 del self.tornadoes[tornado_id]
@@ -330,32 +409,11 @@ class TornadoRoom:
         if self.dev_event_state != "idle":
             return False
 
-        tornado_class = next((cls for cls in TORNADO_CLASSES if cls["name"] == class_name), None)
+        tornado_class = next((c for c in TORNADO_CLASSES if c["name"] == class_name), None)
         if tornado_class is None:
             return False
 
-        size = tornado_class["size"]
-        form_scale = 0.6 if size < 1 else 1.0
-
-        tornado = TornadoState(
-            id=str(uuid.uuid4()),
-            class_name=tornado_class["name"],
-            size=size,
-            x=float(x),
-            z=float(z),
-            dir_x=0.0,
-            dir_z=1.0,
-            speed=random.uniform(1, 2),
-            spin_direction=random.choice([-1, 1]),
-            form_duration=random.uniform(4, 7) * form_scale,
-            touchdown_duration=random.uniform(2, 4),
-            mature_duration=random.uniform(240, 360),
-            weaken_duration=random.uniform(3, 6),
-            lift_duration=random.uniform(4, 7),
-            dissipate_duration=random.uniform(2, 4),
-            is_dev_event=False,
-        )
-
+        tornado = build_tornado(tornado_class, float(x), float(z))
         self.tornadoes[tornado.id] = tornado
         return True
 
@@ -368,7 +426,7 @@ class TornadoRoom:
         return tornado
 
     def snapshot(self) -> dict:
-        return {tornado_id: tornado.to_public_dict() for tornado_id, tornado in self.tornadoes.items()}
+        return {tid: t.to_public_dict() for tid, t in self.tornadoes.items()}
 
     def reset(self) -> None:
         self.tornadoes.clear()
@@ -377,5 +435,6 @@ class TornadoRoom:
         self.dev_countdown = 0.0
         self._dev_spawn_x = 0.0
         self._dev_spawn_z = 0.0
+
 
 tornado_room = TornadoRoom()
