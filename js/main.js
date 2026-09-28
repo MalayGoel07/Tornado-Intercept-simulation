@@ -1019,22 +1019,19 @@ function isPointOnDirtTrack(x, z, margin = 0) {
   }
   return false;
 }
-const LAB_POSITION = new THREE.Vector3(-groundSize * 0.42, 0, -groundSize * 0.42);
-const VILLAGE_CENTER = new THREE.Vector3(groundSize * 0.36, 0, groundSize * 0.4);
-VILLAGE_CONNECTOR_POINTS=addVillageBypassConnector();
+const LAB_POSITION=new THREE.Vector3(-groundSize*0.42,0,-groundSize*0.42);
+const VILLAGE_CENTER=new THREE.Vector3(groundSize*0.36,0,groundSize*0.4);
 let VILLAGE_CONNECTOR_POINTS=[];
 function addVillageBypassConnector(){
   const start=new THREE.Vector2(BYPASS.runHalf,BYPASS.ringDist-34),end=new THREE.Vector2(VILLAGE_CENTER.x,VILLAGE_CENTER.z),points=[];
   for(let i=0;i<=28;i++){
     const t=i/28,u=1-t,p0=start,p1=new THREE.Vector2(BYPASS.ringDist+35,BYPASS.ringDist-30),p2=new THREE.Vector2(VILLAGE_CENTER.x+100,VILLAGE_CENTER.z-70),p3=end;
-    points.push(new THREE.Vector2(
-      u*u*u*p0.x+3*u*u*t*p1.x+3*u*t*t*p2.x+t*t*t*p3.x,
-      u*u*u*p0.y+3*u*u*t*p1.y+3*u*t*t*p2.y+t*t*t*p3.y
-    ));
+    points.push(new THREE.Vector2(u*u*u*p0.x+3*u*u*t*p1.x+3*u*t*t*p2.x+t*t*t*p3.x,u*u*u*p0.y+3*u*u*t*p1.y+3*u*t*t*p2.y+t*t*t*p3.y));
   }
   addCurvedRoad(points,9);
   return points;
 }
+VILLAGE_CONNECTOR_POINTS=addVillageBypassConnector();
 
 const farmMaterial=new THREE.MeshStandardMaterial({color:0x7b7138,roughness:1});
 const cropMaterial=new THREE.MeshStandardMaterial({color:0x5f7338,roughness:0.95});
