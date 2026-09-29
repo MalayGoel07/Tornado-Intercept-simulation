@@ -103,17 +103,14 @@ sunsetSky.renderOrder = -1000;
 
 scene.add(sunsetSky);
 // ===== FULL SKY STORM CLOUDS =====
-const rainStormUniforms={
-  uTime:{value:0},
-  uAmount:{value:0}
-};
+const rainStormUniforms={ uTime:{value:0}, uAmount:{value:0} };
 
 const rainStormCloudMaterial=new THREE.ShaderMaterial({
   uniforms:rainStormUniforms,
   side:THREE.BackSide,
   transparent:true,
   depthWrite:false,
-  depthTest:false,
+  depthTest:true,      // was false -> clouds drew over everything
   fog:false,
   vertexShader:`
     varying vec3 vDir;
@@ -133,7 +130,6 @@ const rainStormCloudMaterial=new THREE.ShaderMaterial({
       p*=17.0;
       return fract(p.x*p.y*p.z*(p.x+p.y+p.z));
     }
-
     float noise(vec3 p){
       vec3 i=floor(p),f=fract(p);
       f=f*f*(3.0-2.0*f);
@@ -142,57 +138,49 @@ const rainStormCloudMaterial=new THREE.ShaderMaterial({
             mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
         mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),
             mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),
-        f.z
-      );
+        f.z);
     }
-
     float fbm(vec3 p){
       float n=0.0,a=0.5;
-      for(int i=0;i<5;i++){
-        n+=noise(p)*a;
-        p=p*2.0+17.0;
-        a*=0.5;
-      }
+      for(int i=0;i<5;i++){ n+=noise(p)*a; p=p*2.0+17.0; a*=0.5; }
       return n;
     }
 
     void main(){
       vec3 d=normalize(vDir);
-
       float n=fbm(d*5.0+vec3(0.0,uTime*0.012,0.0));
       float detail=fbm(d*12.0+vec3(uTime*0.02,0.0,uTime*0.015));
-      float cloud=smoothstep(0.42,0.68,n*0.78+detail*0.22);
+      float field=n*0.78+detail*0.22;
+
+      // clouds grow out of patches: threshold drops as uAmount rises
+      float lo=mix(0.80,0.42,uAmount);
+      float cloud=smoothstep(lo,lo+0.26,field);
 
       float overhead=smoothstep(-0.15,0.75,d.y);
-      float alpha=cloud*(0.35+overhead*0.65)*uAmount*0.88;
+      float alpha=cloud*(0.35+overhead*0.65)*smoothstep(0.0,0.25,uAmount)*0.88;
 
-      vec3 col=mix(
-        vec3(0.18,0.22,0.27),
-        vec3(0.055,0.075,0.095),
-        cloud
-      );
-
+      vec3 col=mix(vec3(0.18,0.22,0.27),vec3(0.055,0.075,0.095),cloud);
       gl_FragColor=vec4(col,alpha);
     }
   `
 });
 
-const rainStormCloudSky=new THREE.Mesh(
-  new THREE.SphereGeometry(1600,64,32),
-  rainStormCloudMaterial
-);
+// radius MUST be < camera far (1000)
+const rainStormCloudSky=new THREE.Mesh(new THREE.SphereGeometry(900,64,32),rainStormCloudMaterial);
 
 rainStormCloudSky.frustumCulled=false;
 rainStormCloudSky.renderOrder=-999;
 scene.add(rainStormCloudSky);
 
-let rainStormAmount=0;
+let rainStormAmount=0;   // 0..1 cloud cover
 let rainStormTarget=0;
-let rainPending=false;
-let rainPendingTimer=0;
+let rainWanted=false;
 
-const RAIN_CLOUD_FORM_TIME=4;
-const RAIN_CLOUD_FADE_SPEED=0.45;
+const RAIN_CLOUD_FORM_TIME=25;     // seconds for clouds to fully build
+const RAIN_CLOUD_CLEAR_TIME=30;    // seconds for clouds to clear
+const RAIN_START_CLOUD_LEVEL=0.55; // rain begins once clouds are this thick
+const RAIN_RAMP_UP=10;             // seconds rain takes to reach full
+const RAIN_RAMP_DOWN=6;
 
 const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
 const SCREEN_SHAKE_STRENGTH = 1;
@@ -222,7 +210,8 @@ composer.addPass(bloomPass);
 function updateSunsetSky(dt) {
   sunsetSkyUniforms.uTime.value += dt;
   sunsetSky.position.copy(camera.position);
-  sunsetSkyUniforms.uStorm.value=Math.max(rainAmount,rainStormAmount);
+  rainStormCloudSky.position.copy(camera.position);   // <-- the key fix
+  sunsetSkyUniforms.uStorm.value=Math.max(rainAmount,rainStormAmount*0.85);
 }
 function createSurfaceTexture(baseColor, fleckColors, repeatX, repeatY) {
   const canvas = document.createElement('canvas');
@@ -329,6 +318,8 @@ let dayTimeHours = 10;
 let nightFactor = 0;
 const DAY_LENGTH_SECONDS = 600;
 const SUN_ORBIT_RADIUS = 1500;
+const CELESTIAL_RADIUS = 950;
+const _celestialDir = new THREE.Vector3();
 const starGeometry = new THREE.BufferGeometry();
 const STAR_COUNT = 420;
 const starPositions = new Float32Array(STAR_COUNT * 3);
@@ -345,21 +336,20 @@ const starMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 1.4, tran
 const stars = new THREE.Points(starGeometry, starMaterial);
 scene.add(stars);
 const moonMesh=new THREE.Mesh(
-  new THREE.SphereGeometry(24,16,16),
-  new THREE.MeshBasicMaterial({
-    color:0xe8ecff,
-    fog:false
-  })
-);moonMesh.visible = true;
-scene.add(moonMesh);
+  new THREE.SphereGeometry(15,16,16),
+  new THREE.MeshBasicMaterial({color:0xe8ecff,fog:false})
+);
 const sunMesh=new THREE.Mesh(
-  new THREE.SphereGeometry(40,32,32),
-  new THREE.MeshBasicMaterial({
-    color:0xffa347,
-    fog:false
-  })
-);sunMesh.visible = true;
+  new THREE.SphereGeometry(25,32,32),
+  new THREE.MeshBasicMaterial({color:0xffa347,fog:false})
+);
+// where you create them
+sunMesh.renderOrder = moonMesh.renderOrder = -1000;
+sunMesh.material.transparent = moonMesh.material.transparent = true;
+sunMesh.visible = true;
 scene.add(sunMesh);
+moonMesh.visible = true;
+scene.add(moonMesh);
 const groundSize = 2200;
 const groundTexture = createSurfaceTexture('#31472a', ['#1e301d', '#49623b', '#6e7540'], 36, 36);
 const groundMaterial = new THREE.MeshStandardMaterial({ color: 0x6f8562, map: groundTexture, roughness: 0.92, metalness: 0.02 });
@@ -2100,76 +2090,51 @@ rainGroup.add(rain);
 rainGroup.visible = false;
 rainGroup.rotation.z = 0.08;
 scene.add(rainGroup);
-function setRain(enabled){
-  if(enabled){
-    rainPending=true;
-    rainPendingTimer=0;
-    rainStormTarget=1;
-    rainTarget=0;
-  }else{
-    rainPending=false;
-    rainPendingTimer=0;
-    rainTarget=0;
-    rainStormTarget=0;
-    rainAudio.pause();
-    rainAudio.currentTime=0;
-  }
+
+
+function moveToward(cur,target,maxStep){
+  return Math.abs(target-cur)<=maxStep?target:cur+Math.sign(target-cur)*maxStep;
+}
+
+let rainDuration = 0;
+function setRain(enabled, duration = 150){
+  rainWanted = enabled;
+  rainStormTarget = enabled ? 1 : 0;
+  rainDuration = enabled ? duration : 0;
+  if(!enabled) rainTarget = 0;
 }
 
 let rainUpdateAccumulator=0;
 const RAIN_UPDATE_INTERVAL=1/60;
 
 function updateRain(dt){
-  // ===== STORM CLOUD FORMATION =====
-  if(rainPending){
-    rainPendingTimer+=dt;
-
-    if(rainPendingTimer>=RAIN_CLOUD_FORM_TIME){
-      rainPending=false;
-      rainTarget=1;
-
-      if(audioUnlocked&&rainAudio.paused){
-        rainAudio.play().catch(()=>{});
-      }
-    }
+  if(rainWanted && rainDuration > 0){
+    rainDuration -= dt;
+    if(rainDuration <= 0) setRain(false);
   }
-
-  // ===== FULL SKY CLOUD FADE =====
-  rainStormAmount=THREE.MathUtils.lerp(
-    rainStormAmount,
-    rainStormTarget,
-    Math.min(1,dt*RAIN_CLOUD_FADE_SPEED)
-  );
-
+  const cloudRate=(rainStormTarget>rainStormAmount)?1/RAIN_CLOUD_FORM_TIME:1/RAIN_CLOUD_CLEAR_TIME;
+  rainStormAmount=moveToward(rainStormAmount,rainStormTarget,cloudRate*dt);
   rainStormUniforms.uTime.value+=dt;
-  rainStormUniforms.uAmount.value=rainStormAmount;
+  rainStormUniforms.uAmount.value=THREE.MathUtils.smoothstep(rainStormAmount,0,1);
 
-  // Existing sky becomes storm-dark while clouds form
-  sunsetSkyUniforms.uStorm.value=Math.max(
-    rainAmount,
-    rainStormAmount
-  );
-
-  // ===== RAIN FADE =====
-  rainAmount=THREE.MathUtils.lerp(
-    rainAmount,
-    rainTarget,
-    Math.min(1,dt*1.5)
-  );
+  // rain only starts once clouds are thick enough
+  rainTarget=(rainWanted&&rainStormAmount>=RAIN_START_CLOUD_LEVEL)?1:0;
+  const rainRate=rainTarget>rainAmount?1/RAIN_RAMP_UP:1/RAIN_RAMP_DOWN;
+  rainAmount=moveToward(rainAmount,rainTarget,rainRate*dt);
 
   rainGroup.visible=rainAmount>0.01;
   rainMaterial.opacity=0.08+rainAmount*0.58;
 
-  if(rainAmount<=0.01){
+  // audio fades with the rain
+  if(rainAmount>0.01){
+    if(audioUnlocked&&rainAudio.paused)rainAudio.play().catch(()=>{});
+    rainAudio.volume=0.2*rainAmount;
+  }else if(!rainAudio.paused){
     rainAudio.pause();
     rainAudio.currentTime=0;
   }
 
-  rainGroup.position.set(
-    vehicle.position.x,
-    0,
-    vehicle.position.z
-  );
+  rainGroup.position.set(vehicle.position.x,0,vehicle.position.z);
 
   // ===== RAIN PARTICLES =====
   rainUpdateAccumulator+=dt;
@@ -2324,10 +2289,16 @@ function updateDayNightCycle(dt){
   daySkyColor.copy(skyHorizon);
   stars.position.copy(vehicle.position);
   stars.material.opacity=THREE.MathUtils.clamp(1-dayFactor*1.5,0,1);
-  moonMesh.visible=true;
-  moonMesh.position.set(vehicle.position.x-Math.cos(angle)*SUN_ORBIT_RADIUS,vehicle.position.y-sunHeight*110,vehicle.position.z-40);
-  sunMesh.visible=true;
-  sunMesh.position.copy(sun.position);
+
+  // same direction the sky shader uses for its sun glow, so they line up
+  _celestialDir.set(Math.cos(angle), sunHeight*0.8, 0.1).normalize();
+
+  sunMesh.position.copy(camera.position).addScaledVector(_celestialDir, CELESTIAL_RADIUS);
+  sunMesh.visible = _celestialDir.y > -0.05;
+
+  moonMesh.position.copy(camera.position).addScaledVector(_celestialDir, -CELESTIAL_RADIUS);
+  moonMesh.visible = -_celestialDir.y > -0.05;
+
   const timeGlyphEl=document.querySelector('#timeSkipButton .actionGlyph');
   if(timeGlyphEl)timeGlyphEl.textContent=dayFactor>0.06?'☀️':'🌙';
   const clockEl=document.getElementById('clockValue');
@@ -2420,10 +2391,14 @@ function updateWeather(dt) {
   } else {
     tornadoAudio.volume = THREE.MathUtils.lerp(tornadoAudio.volume,0, Math.min(1, dt * 4));
   }
+  const vis = 1 - rainStormAmount*0.7;
+  sunMesh.material.transparent = moonMesh.material.transparent = true;
+  sunMesh.material.opacity = moonMesh.material.opacity = vis;
   updateSunsetSky(dt);  
-  scene.fog.color.lerpColors(daySkyColor,stormSkyColor,rainAmount);
-  scene.fog.near = THREE.MathUtils.lerp(70, 48, rainAmount);
-  scene.fog.far = THREE.MathUtils.lerp(320, 210, rainAmount);
+  const stormBlend=Math.max(rainAmount,rainStormAmount*0.7);
+  scene.fog.color.lerpColors(daySkyColor,stormSkyColor,stormBlend);
+  scene.fog.near = THREE.MathUtils.lerp(70, 48, stormBlend);
+  scene.fog.far  = THREE.MathUtils.lerp(320, 210, stormBlend);
   updateWetGround(dt);
   roofMaterial.roughness = THREE.MathUtils.lerp(1, 0.55, rainAmount);
   bodyMat.roughness = THREE.MathUtils.lerp(0.38, 0.2, rainAmount);
@@ -3945,7 +3920,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     reportVoice.volume=0.4;
     setTimeout(()=>{reportVoice.play().catch(()=>{});},9000);
   }
-  setRain(Math.random()<0.5);
+ if(Math.random()<0.5) setRain(true);
 
   const group=new THREE.Group();
   const orbitAngle=Math.random()*Math.PI*2;
