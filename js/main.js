@@ -407,7 +407,10 @@ function updateStreetLampGroundLighting(dt) {
   streetLampLightingTimer += dt;
   if (streetLampLightingTimer < STREETLAMP_LIGHTING_INTERVAL) return;
   streetLampLightingTimer = 0;
-  if (nightFactor <= 0.02) { for (const spot of streetLampLightPool) spot.visible = false; return; }
+  if (nightFactor <= 0.02) {
+    for (const spot of streetLampLightPool) spot.intensity = 0;
+    return;
+  }
   const playerPosition = vehicleGroup.position;
   streetLampLightCandidates.length = 0;
   for (const lamp of streetLamps) {
@@ -421,13 +424,15 @@ function updateStreetLampGroundLighting(dt) {
   for (let i = 0; i < streetLampLightPool.length; i++) {
     const spot = streetLampLightPool[i];
     const candidate = streetLampLightCandidates[i];
-    if (!candidate) { spot.visible = false; continue; }
+    if (!candidate) {
+      spot.intensity = 0;
+      continue;
+    }
     candidate.lamp.userData.bulb.getWorldPosition(scratchLampWorldPos);
     spot.position.copy(scratchLampWorldPos);
     spot.target.position.set(scratchLampWorldPos.x, 0, scratchLampWorldPos.z);
     spot.target.updateMatrixWorld();
     spot.intensity = 40 * nightFactor;
-    spot.visible = true;
   }
 }
 function createBatcher(target) {
@@ -774,6 +779,15 @@ function nearestBypassCurve(x, z) {
   }
   return best && best.d <= best.hw ? best : null;
 }
+function isNearBypassCurve(x, z, margin = 0) {
+  if (Math.min(Math.abs(x), Math.abs(z)) < BYPASS.runHalf - 8 - margin) return false;
+  for (const s of BYPASS_CURVE_SEGMENTS) {
+    const dx = s.bx - s.ax, dz = s.bz - s.az;
+    const t = THREE.MathUtils.clamp(((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    if (Math.hypot(x - (s.ax + dx * t), z - (s.az + dz * t)) <= s.halfWidth + margin) return true;
+  }
+  return false;
+}
 function getBypassSurfaceY(x, z, currentY = ROAD_SURFACE_Y) {
   const hw = BYPASS.width * 0.5;
   for (const side of BYPASS_SIDES) {
@@ -1018,7 +1032,7 @@ function nearBypass(x, z, m) {
     if (Math.abs(u) <= BYPASS.runHalf + m && Math.abs(v) <= hw + m) return true;
     for (const ru of BYPASS_RAMP_US[side]) if (Math.abs(u - ru) <= hw + m && v >= -BYPASS.rampDepth - m && v <= m) return true;
   }
-  return false;
+  return isNearBypassCurve(x, z, m);
 }
 function farmPlotBlocked(cx, cz, along, across, axis) {
   const hx = (axis === 'x' ? along : across) / 2, hz = (axis === 'x' ? across : along) / 2;
@@ -1155,7 +1169,7 @@ function addVillage(center, houseCount = 12) {
       const angle = (i / houseCount) * Math.PI * 2 + THREE.MathUtils.randFloat(-0.35, 0.35);
       const radius = THREE.MathUtils.randFloat(40, 140);
       const candidate = new THREE.Vector3(center.x + Math.cos(angle) * radius, 0, center.z + Math.sin(angle) * radius);
-      const tooClose = placed.some(p => candidate.distanceTo(p) < 22) || isPointOnRoad(candidate.x, candidate.z, 10);
+      const tooClose = placed.some(p => candidate.distanceTo(p) < 22) || isPointOnRoad(candidate.x, candidate.z, 16);
       if (!tooClose) { position = candidate; rotation = Math.random() * Math.PI * 2; break; }
     }
     if (!position) continue;
@@ -1545,7 +1559,7 @@ function addPerimeterBranches(radius, depth = 240, width = 7) {
     }
   }
 }
-addPerimeterBranches(PERIMETER_RADIUS, 240, 7);
+addPerimeterBranches(PERIMETER_RADIUS, PERIMETER_RADIUS - BYPASS.ringDist - BYPASS.width / 2 - 12, 7);
 
 function isPointOnRoad(x, z, safetyMargin = 0) {
   const halfLength = ROAD_LAYOUT.length / 2 + safetyMargin;
@@ -1555,7 +1569,7 @@ function isPointOnRoad(x, z, safetyMargin = 0) {
     if (Math.abs(z - offset) <= halfWidth && Math.abs(x) <= halfLength) return true;
     if (Math.abs(x - offset) <= halfWidth && Math.abs(z) <= halfLength) return true;
   }
-  if(isInBypassFootprint(x,z))return true;
+  if (isInBypassFootprint(x, z) || isNearBypassCurve(x, z, safetyMargin)) return true;
   if (isPointOnRingRoad(x, z, safetyMargin)) return true;
   if(isPointOnDirtTrack(x, z, safetyMargin))return true;
   return false;
@@ -3559,7 +3573,7 @@ function buildFunnelMaterial(opts) {
       float heightMask = smoothstep(uBottomFrac, uBottomFrac + 0.13, vHeight);
       float edgeBreak = mix(1.0, vNoise, 0.6);
       if (edgeBreak < 0.3) discard;
-      float diffuse = max(dot(vNormalW, normalize(uSunDir)), 0.0) * 0.8 + 0.2;
+      float diffuse = max(dot(vNormalW, normalize(uSunDir)), 0.0) * 0.4 + 0.6;
       float fresnel = pow(1.0 - max(dot(vNormalW, vViewDir), 0.0), 2.0);
       vec3 base = mix(uColorBottom, uColorTop, vHeight);
       vec3 lit = base * diffuse * uSunColor;
@@ -3573,7 +3587,7 @@ function buildFunnelMaterial(opts) {
 function buildDustMaterial(seed) {
   const uniforms = {
     uTime: { value: 0 },
-    uColor: { value: new THREE.Color(0x8f7d63) },
+    uColor: { value: new THREE.Color(0xd8d2c4) },
     uSeed: { value: seed },
     uRadiusScale: { value: 0.2 },
     uOpacity: { value: 0.55 },
@@ -3632,7 +3646,7 @@ function buildWallCloudMaterial(seed) {
   const uniforms = {
     uTime: { value: 0 },
     uSeed: { value: seed },
-    uColor: { value: new THREE.Color(0x3c4553) },
+    uColor: { value: new THREE.Color(0xb0b8c2) },
     uOpacity: { value: 0.7 }
   };
   return new THREE.ShaderMaterial({
@@ -3712,13 +3726,13 @@ function createTornadoSubVortices(tornadoClass, parentGroup) {
   const subFunnelGeometry = new THREE.CylinderGeometry(3.2, 0.9, 80, 28, 28, true);
   for (let i = 0; i < count; i++) {
     const seed = Math.random() * 500;
-    const funnelMaterial = buildFunnelMaterial({colorTop: 0x3b3e43,colorBottom: 0x575d63,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});    
+    const funnelMaterial = buildFunnelMaterial({colorTop: 0xe8edf2, colorBottom: 0xcfd6dd,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});    
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
     funnel.position.y = 40;
     funnel.castShadow = false;
     funnel.receiveShadow = false;
     parentGroup.add(funnel);
-    const dustMaterial = new THREE.MeshBasicMaterial({ color: 0x5d5a55, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+    const dustMaterial = new THREE.MeshBasicMaterial({ color: 0xb8b4ac, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
     const dust = new THREE.Mesh(new THREE.RingGeometry(0.3, THREE.MathUtils.randFloat(0.9, 1.6), 28), dustMaterial);
     dust.rotation.x = -Math.PI / 2;
     parentGroup.add(dust);
@@ -3773,8 +3787,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   scene.add(group);
   const seed = Math.random() * 500;
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
-  const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0x3b3e43,colorBottom: 0x575d63,turbulence: 0.42,twist: 3.2,seed,opacity: 1});  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(25, 8, 82, 56, 48, true), outerFunnelMaterial);
-  funnel.position.y = 41;
+  const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0xe8edf2,colorBottom: 0xcfd6dd,turbulence: 0.42,twist: 3.2,seed,opacity: 1});  funnel.position.y = 41;
   funnel.castShadow = true;
   funnel.receiveShadow = false;
   group.add(funnel);
@@ -3794,13 +3807,12 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const tornadoCloudGeometry = new THREE.SphereGeometry(5, 16, 10);
   const isTinySubtornado = parent && tornadoClass.name === 'EF0.5';
 
-  const cloudShellMaterials = [
-    new THREE.MeshStandardMaterial({ color: 0x3f4750, roughness: 1, metalness: 0, transparent: true, opacity: 0.85, depthWrite: false }),
-    new THREE.MeshStandardMaterial({ color: 0x545e68, roughness: 1, metalness: 0, transparent: true, opacity: 0.7,  depthWrite: false }),
-    new THREE.MeshStandardMaterial({ color: 0x6d7883, roughness: 1, metalness: 0, transparent: true, opacity: 0.55, depthWrite: false }),
-    new THREE.MeshStandardMaterial({ color: 0x8a94a0, roughness: 1, metalness: 0, transparent: true, opacity: 0.4,  depthWrite: false }),
-    new THREE.MeshStandardMaterial({ color: 0xa3aab3, roughness: 1, metalness: 0, transparent: true, opacity: 0.25, depthWrite: false })
-  ];
+  const shellColors = [0xb8c0c8, 0xc8cfd6, 0xd8dde2, 0xe6eaee, 0xf2f4f6];
+  const shellOpacity = [0.85, 0.7, 0.55, 0.4, 0.25];
+  const cloudShellMaterials = shellColors.map((c, i) => new THREE.MeshStandardMaterial({
+    color: c, emissive: c, emissiveIntensity: 0.35,
+    roughness: 1, metalness: 0, transparent: true, opacity: shellOpacity[i], depthWrite: false
+  }));
   const shellCount = cloudShellMaterials.length;
 
   // FIXED constant, no tornadoClass.size multiplier here — the group's own
@@ -4129,106 +4141,7 @@ Math.random = _originalMathRandom;
 Math.random = createSeededRandom(WORLD_SEED + 1);
 while(trees.length<TREE_CAP&&addTree()){}
 Math.random = _originalMathRandom;
-const GRASS_MAX = 8000, GRASS_CELL = 4, GRASS_RANGE = 50, GRASS_REBUILD = 8;
-const grassUniforms = { uTime: { value: 0 }, uWind: { value: 0.32 }, uTorn: { value: new THREE.Vector4(0, 0, 1, 0) } };
-function buildGrassTuftGeometry() {
-  const pos = [], nor = [], col = [];
-  for (let k = 0; k < 7; k++) {
-    const a = k * 2.399963, r = 0.05 + 0.09 * ((k * 5) % 7) / 7;
-    const bx = Math.cos(a) * r, bz = Math.sin(a) * r;
-    const h = 0.32 + 0.34 * (((k * 37) % 11) / 11), w = 0.07;
-    const tx = -Math.sin(a), tz = Math.cos(a), lean = 0.10 + 0.10 * (k % 3);
-    const A = [bx - tx * w / 2, 0, bz - tz * w / 2], B = [bx + tx * w / 2, 0, bz + tz * w / 2];
-    const T = [bx + Math.cos(a) * lean, h, bz + Math.sin(a) * lean];
-    for (const tri of [[A, B, T], [B, A, T]]) for (const v of tri) {
-      pos.push(v[0], v[1], v[2]); nor.push(0, 1, 0);
-      const t = v[1] / h;
-      col.push(0.10 + 0.28 * t, 0.17 + 0.35 * t, 0.06 + 0.12 * t);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return g;
-}
-const grassMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-grassMaterial.onBeforeCompile = (shader) => {
-  Object.assign(shader.uniforms, grassUniforms);
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;\nuniform vec4 uTorn;')
-    .replace('#include <begin_vertex>', `#include <begin_vertex>
-vec4 gWorld = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-float gBend = transformed.y * transformed.y * 2.2;
-float gPh = uTime * 1.7 + gWorld.x * 0.31 + gWorld.z * 0.23;
-transformed.x += (sin(gPh) + 0.5 * sin(gPh * 2.3 + 1.3)) * uWind * gBend;
-transformed.z += cos(gPh * 0.8) * uWind * gBend * 0.6;
-vec2 gTd = uTorn.xy - gWorld.xz;
-float gTl = length(gTd);
-float gTk = uTorn.w * clamp(1.0 - gTl / uTorn.z, 0.0, 1.0);
-transformed.xz += (gTd / max(gTl, 0.001)) * gTk * gBend * 2.5;
-transformed.y -= gTk * gBend * 0.4;`);
-};
-grassMaterial.customProgramCacheKey = () => 'grassSway';
-const grassMesh = new THREE.InstancedMesh(buildGrassTuftGeometry(), grassMaterial, GRASS_MAX);
-grassMesh.frustumCulled = false;
-grassMesh.count = 0;
-grassMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-scene.add(grassMesh);
-let grassCenterX = 1e9, grassCenterZ = 1e9;
-const _gm = new THREE.Matrix4(), _gq = new THREE.Quaternion(), _gp = new THREE.Vector3(), _gs = new THREE.Vector3(), _gc = new THREE.Color();
-function gHash(a, b, c) {
-  let h = (a * 374761393 + b * 668265263 + c * 1274126177) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-function rebuildGrass(cx, cz) {
-  const ix0 = Math.round(cx / GRASS_CELL), iz0 = Math.round(cz / GRASS_CELL);
-  const maxD = GRASS_RANGE * GRASS_CELL, half = groundSize / 2 - 6;
-  const cellMargin = 0.7 + GRASS_CELL * 0.71;
-  let n = 0;
-  outer: for (let iz = iz0 - GRASS_RANGE; iz <= iz0 + GRASS_RANGE; iz++) for (let ix = ix0 - GRASS_RANGE; ix <= ix0 + GRASS_RANGE; ix++) {
-    const ccx = (ix + 0.5) * GRASS_CELL, ccz = (iz + 0.5) * GRASS_CELL;
-    if (Math.hypot(ccx - cx, ccz - cz) > maxD + GRASS_CELL) continue;
-    const nearRoad = isPointOnRoad(ccx, ccz, cellMargin);
-    const nearFarm = FARM_PLOTS.some(f => Math.hypot(f.center.x - ccx, f.center.y - ccz) < Math.hypot(f.width, f.depth) / 2 + GRASS_CELL * 1.5);
-    const cnt = 3 + Math.floor(gHash(ix, iz, 0) * 6);
-    for (let k = 0; k < cnt; k++) {
-      const x = (ix + gHash(ix, iz, k * 3 + 1)) * GRASS_CELL, z = (iz + gHash(ix, iz, k * 3 + 2)) * GRASS_CELL;
-      const d = Math.hypot(x - cx, z - cz);
-      if (d > maxD || Math.abs(x) > half || Math.abs(z) > half) continue;
-      if (nearRoad && isPointOnRoad(x, z, 0.7)) continue;
-      if (nearFarm && FARM_PLOTS.some(f => Math.hypot(f.center.x - x, f.center.y - z) < Math.hypot(f.width, f.depth) / 2)) continue;
-      const fade = 1 - THREE.MathUtils.smoothstep(d, maxD * 0.7, maxD);
-      const s = (0.7 + 0.9 * gHash(ix, iz, k * 3 + 3)) * fade;
-      if (s < 0.05) continue;
-      _gm.compose(_gp.set(x, 0.02, z), _gq.identity(), _gs.set(s, s * (0.8 + 0.5 * gHash(ix, iz, k + 50)), s));
-      grassMesh.setMatrixAt(n, _gm);
-      const v = 0.7 + 0.3 * gHash(ix, iz, k + 90);
-      grassMesh.setColorAt(n, _gc.setRGB(v * (0.9 + 0.2 * gHash(ix, iz, k + 130)), v, v * (0.8 + 0.2 * gHash(ix, iz, k + 170))));
-      if (++n >= GRASS_MAX) break outer;
-    }
-  }
-  grassMesh.count = n;
-  grassMesh.instanceMatrix.needsUpdate = true;
-  if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
-}
-function updateGrass(dt) {
-  grassUniforms.uTime.value += dt;
-  grassUniforms.uWind.value = 0.32 + rainAmount * 0.25;
-  let best = null, bd = 1e9;
-  for (const t of tornadoes) {
-    const d = Math.hypot(t.group.position.x - vehicle.position.x, t.group.position.z - vehicle.position.z);
-    if (d < bd) { bd = d; best = t; }
-  }
-  if (best) grassUniforms.uTorn.value.set(best.group.position.x, best.group.position.z, best.outerRadius * 2.2, best.lifecycleStrength * Math.min(1.6, 0.4 + best.class.size * 0.4));
-  else grassUniforms.uTorn.value.w = 0;
-  const dx = vehicle.position.x - grassCenterX, dz = vehicle.position.z - grassCenterZ;
-  if (dx * dx + dz * dz > GRASS_REBUILD * GRASS_REBUILD) {
-    grassCenterX = vehicle.position.x; grassCenterZ = vehicle.position.z;
-    rebuildGrass(grassCenterX, grassCenterZ);
-  }
-}
+
 let probeCooldown = 0;
 const PROBE_COOLDOWN_TIME = 10.0;
 const PROBE_LIFETIME = 60;
@@ -4754,6 +4667,7 @@ function vortexFalloff(distance, coreRadius, outerRadius) {
   if (distance <= coreRadius) return distance / Math.max(coreRadius, 0.001);
   return coreRadius / Math.max(distance, 0.001);
 }
+const isOnBypassDeck = () => vehicle.position.y > BYPASS.deckY - 3;
 function resolveBuildingCollision(){const p=vehicle.position;for(const s of structures){if(s.type!=='building'||s.destroyed)continue;const b=s.object,dx=p.x-b.position.x,dz=p.z-b.position.z,ox=b.userData.collisionHalfWidth+1.35-Math.abs(dx),oz=b.userData.collisionHalfDepth+2.3-Math.abs(dz);if(ox<=0||oz<=0)continue;if(ox<oz)p.x+=Math.sign(dx||1)*ox;else p.z+=Math.sign(dz||1)*oz;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
 function resolveTreeCollision(){for(const t of trees){if(t.userData.flight)continue;const dx=vehicle.position.x-t.position.x,dz=vehicle.position.z-t.position.z,d=Math.hypot(dx,dz),m=1.3+(t.userData.trunkRadius||0.35);if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=t.position.x+nx*m;vehicle.position.z=t.position.z+nz*m;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
 function resolveStreetLampCollision(){for(const l of streetLamps){if(!l.userData.active||!l.visible)continue;const lp=l.getWorldPosition(scratchLampWorldPos),dx=vehicle.position.x-lp.x,dz=vehicle.position.z-lp.z,d=Math.hypot(dx,dz),m=1.3+l.userData.collisionRadius;if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=lp.x+nx*m;vehicle.position.z=lp.z+nz*m;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
@@ -4923,11 +4837,13 @@ for (const side of BYPASS_SIDES) {
     vehicle.position.y=drivingSurfaceY;
     if(vehicle.externalVelocity.y<0)vehicle.externalVelocity.y=0;
   }
-  resolveBuildingCollision();
-  resolveTreeCollision();
-  resolveStreetLampCollision();
+  if (!isOnBypassDeck()) {
+    resolveBuildingCollision();
+    resolveTreeCollision();
+    resolveStreetLampCollision();
+    resolveWaterTankCollision();
+  }
   resolveBypassCollision();
-  resolveWaterTankCollision();
   tornadoes.forEach((tornado) => {
     const offset = vehicle.position.clone().sub(tornado.group.position);
     offset.y = 0;
@@ -5836,7 +5752,6 @@ function animate() {
   updateStreetLampGroundLighting(dt);
   updateLargeDebris(dt);
   updateVegetation(dt);
-  updateGrass(dt);
   updateRain(dt);
   updateDayNightCycle(dt);
   updateWeather(dt);

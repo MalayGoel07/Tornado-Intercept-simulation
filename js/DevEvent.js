@@ -165,15 +165,19 @@ const _devColorScratch = new THREE.Color();
 let _devColorTime = 0;
 
 function collectAndCloneMaterials(root) {
+  const cache = new Map();
   root.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
     const wasArray = Array.isArray(obj.material);
-    const materials = wasArray ? obj.material : [obj.material];
-    const cloned = materials.map((mat) => {
-      const clone = mat.clone();
-      const hasEmissiveGlow = !!clone.emissive && !clone.emissive.equals(new THREE.Color(0x000000));
-      _devColorMaterials.push({ material: clone, hasEmissiveGlow });
-      return clone;
+    const mats = wasArray ? obj.material : [obj.material];
+    const cloned = mats.map((mat) => {
+      let c = cache.get(mat);
+      if (!c) {
+        c = mat.clone();
+        cache.set(mat, c);
+        _devColorMaterials.push({ material: c, hasEmissiveGlow: !!c.emissive && c.emissive.getHex() !== 0 });
+      }
+      return c;
     });
     obj.material = wasArray ? cloned : cloned[0];
   });
@@ -270,12 +274,14 @@ export function addDevTag(group) {
   tag.name = 'devTag';
   group.add(tag);
 }
+let _localDevBuilt = false;
 export function buildDevInterceptor(group) {
-  _devColorMaterials.length = 0;
+  const isLocal = !_localDevBuilt;
+  _localDevBuilt = true;
   const bodyGroup = buildTIV(group);
   addHeavyStaticArmor(bodyGroup);
   group.scale.set(1.5, 1.5, 1.5);
-  collectAndCloneMaterials(group);
+  if (isLocal) collectAndCloneMaterials(group);
   return group;
 }
 
@@ -772,71 +778,26 @@ export function createDevEventSystem(deps) {
   // WEATHER OVERRIDE
   // ------------------------------------------------------------
 
-  function applyWeatherOverride() {
-
-    if (
-      state !== 'active'
-      &&
-      state !== 'countdown'
-    ) {
-      return;
+  const _fogTarget = new THREE.Color(0x05070d);
+let _cloudMats = null;
+function applyWeatherOverride() {
+  if (state !== 'active' && state !== 'countdown') return;
+  if (cloudLayer) {
+    if (!_cloudMats) {
+      _cloudMats = new Set();
+      cloudLayer.traverse(o => { if (o.material && o.material.opacity !== undefined) _cloudMats.add(o.material); });
     }
-
-
-    if (cloudLayer) {
-
-      for (
-        const cloud
-        of cloudLayer.children
-      ) {
-
-        cloud.traverse(
-          (obj) => {
-
-            if (
-              obj.material
-              &&
-              obj.material.opacity !== undefined
-            ) {
-
-              obj.material.userData.__devBaseOpacity =
-                obj.material.userData.__devBaseOpacity
-                ?? obj.material.opacity;
-
-              obj.material.opacity =
-                Math.min(
-                  1,
-                  obj.material.userData.__devBaseOpacity
-                  * 1.9
-                );
-            }
-
-          }
-        );
-      }
-    }
-
-
-    if (scene.fog) {
-
-      scene.fog.color.lerp(
-        new THREE.Color(0x05070d),
-        0.6
-      );
-
-      scene.fog.near =
-        Math.min(
-          scene.fog.near,
-          32
-        );
-
-      scene.fog.far =
-        Math.min(
-          scene.fog.far,
-          150
-        );
+    for (const m of _cloudMats) {
+      m.userData.__devBaseOpacity = m.userData.__devBaseOpacity ?? m.opacity;
+      m.opacity = Math.min(1, m.userData.__devBaseOpacity * 1.9);
     }
   }
+  if (scene.fog) {
+    scene.fog.color.lerp(_fogTarget, 0.6);
+    scene.fog.near = Math.min(scene.fog.near, 32);
+    scene.fog.far = Math.min(scene.fog.far, 150);
+  }
+}
 
 
   function clearWeatherOverride() {
