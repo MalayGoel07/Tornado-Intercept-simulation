@@ -102,6 +102,97 @@ sunsetSky.frustumCulled = false;
 sunsetSky.renderOrder = -1000;
 
 scene.add(sunsetSky);
+// ===== FULL SKY STORM CLOUDS =====
+const rainStormUniforms={
+  uTime:{value:0},
+  uAmount:{value:0}
+};
+
+const rainStormCloudMaterial=new THREE.ShaderMaterial({
+  uniforms:rainStormUniforms,
+  side:THREE.BackSide,
+  transparent:true,
+  depthWrite:false,
+  depthTest:false,
+  fog:false,
+  vertexShader:`
+    varying vec3 vDir;
+    void main(){
+      vec4 wp=modelMatrix*vec4(position,1.0);
+      vDir=normalize(wp.xyz-cameraPosition);
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+    }
+  `,
+  fragmentShader:`
+    uniform float uTime;
+    uniform float uAmount;
+    varying vec3 vDir;
+
+    float hash(vec3 p){
+      p=fract(p*0.3183099+.1);
+      p*=17.0;
+      return fract(p.x*p.y*p.z*(p.x+p.y+p.z));
+    }
+
+    float noise(vec3 p){
+      vec3 i=floor(p),f=fract(p);
+      f=f*f*(3.0-2.0*f);
+      return mix(
+        mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),
+            mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+        mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),
+            mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),
+        f.z
+      );
+    }
+
+    float fbm(vec3 p){
+      float n=0.0,a=0.5;
+      for(int i=0;i<5;i++){
+        n+=noise(p)*a;
+        p=p*2.0+17.0;
+        a*=0.5;
+      }
+      return n;
+    }
+
+    void main(){
+      vec3 d=normalize(vDir);
+
+      float n=fbm(d*5.0+vec3(0.0,uTime*0.012,0.0));
+      float detail=fbm(d*12.0+vec3(uTime*0.02,0.0,uTime*0.015));
+      float cloud=smoothstep(0.42,0.68,n*0.78+detail*0.22);
+
+      float overhead=smoothstep(-0.15,0.75,d.y);
+      float alpha=cloud*(0.35+overhead*0.65)*uAmount*0.88;
+
+      vec3 col=mix(
+        vec3(0.18,0.22,0.27),
+        vec3(0.055,0.075,0.095),
+        cloud
+      );
+
+      gl_FragColor=vec4(col,alpha);
+    }
+  `
+});
+
+const rainStormCloudSky=new THREE.Mesh(
+  new THREE.SphereGeometry(590,64,32),
+  rainStormCloudMaterial
+);
+
+rainStormCloudSky.frustumCulled=false;
+rainStormCloudSky.renderOrder=-999;
+scene.add(rainStormCloudSky);
+
+let rainStormAmount=0;
+let rainStormTarget=0;
+let rainPending=false;
+let rainPendingTimer=0;
+
+const RAIN_CLOUD_FORM_TIME=4;
+const RAIN_CLOUD_FADE_SPEED=0.45;
 
 const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
 const SCREEN_SHAKE_STRENGTH = 1;
@@ -131,7 +222,7 @@ composer.addPass(bloomPass);
 function updateSunsetSky(dt) {
   sunsetSkyUniforms.uTime.value += dt;
   sunsetSky.position.copy(camera.position);
-  sunsetSkyUniforms.uStorm.value = rainAmount;
+  sunsetSkyUniforms.uStorm.value=Math.max(rainAmount,rainStormAmount);
 }
 function createSurfaceTexture(baseColor, fleckColors, repeatX, repeatY) {
   const canvas = document.createElement('canvas');
@@ -1974,111 +2065,6 @@ for(let i=0;i<32;i++){
 }
 scene.add(cloudLayer);
 
-// ===== LOCAL RAIN STORM CLOUD =====
-const rainCloudGroup = new THREE.Group();
-rainCloudGroup.visible = false;
-scene.add(rainCloudGroup);
-
-const rainCloudTopMaterial = cloudTopMaterial.clone();
-const rainCloudMidMaterial = cloudMidMaterial.clone();
-const rainCloudBottomMaterial = cloudBottomMaterial.clone();
-
-rainCloudTopMaterial.transparent = true;
-rainCloudMidMaterial.transparent = true;
-rainCloudBottomMaterial.transparent = true;
-
-rainCloudTopMaterial.opacity = 0;
-rainCloudMidMaterial.opacity = 0;
-rainCloudBottomMaterial.opacity = 0;
-
-let rainCloudAmount = 0;
-let rainCloudTarget = 0;
-
-let rainPending = false;
-let rainPendingTimer = 0;
-
-const RAIN_CLOUD_FORM_TIME = 4.0;
-
-function buildRainStormCloud() {
-  rainCloudGroup.clear();
-
-  const width = 42;
-  const depth = 32;
-
-  // Main dark cloud body
-  for (let i = 0; i < 18; i++) {
-    const puff = new THREE.Mesh(
-      cloudPuffGeometry,
-      i < 5
-        ? rainCloudBottomMaterial
-        : i < 12
-          ? rainCloudMidMaterial
-          : rainCloudTopMaterial
-    );
-
-    const angle = Math.random() * Math.PI * 2;
-    const radius = Math.sqrt(Math.random());
-
-    const x = Math.cos(angle) * radius * width * 0.5;
-    const z = Math.sin(angle) * radius * depth * 0.5;
-
-    puff.position.set(
-      x + THREE.MathUtils.randFloatSpread(5),
-      THREE.MathUtils.randFloat(-2, 5),
-      z + THREE.MathUtils.randFloatSpread(4)
-    );
-
-    const edge = Math.min(
-      Math.abs(x) / (width * 0.5),
-      Math.abs(z) / (depth * 0.5)
-    );
-
-    const s =
-      THREE.MathUtils.randFloat(2.0, 4.5) *
-      (1 - edge * 0.2);
-
-    puff.scale.set(
-      s * THREE.MathUtils.randFloat(1.3, 1.8),
-      s * THREE.MathUtils.randFloat(0.55, 1.0),
-      s * THREE.MathUtils.randFloat(1.1, 1.6)
-    );
-
-    puff.rotation.set(
-      THREE.MathUtils.randFloat(-0.15, 0.15),
-      Math.random() * Math.PI,
-      THREE.MathUtils.randFloat(-0.15, 0.15)
-    );
-
-    rainCloudGroup.add(puff);
-  }
-
-  // Higher wispy parts
-  for (let i = 0; i < 5; i++) {
-    const wisp = new THREE.Mesh(
-      cloudPuffGeometry,
-      rainCloudTopMaterial
-    );
-
-    wisp.position.set(
-      THREE.MathUtils.randFloatSpread(width * 0.75),
-      THREE.MathUtils.randFloat(4, 9),
-      THREE.MathUtils.randFloatSpread(depth * 0.65)
-    );
-
-    wisp.scale.set(
-      THREE.MathUtils.randFloat(2.5, 5),
-      THREE.MathUtils.randFloat(0.25, 0.55),
-      THREE.MathUtils.randFloat(1.2, 2.5)
-    );
-
-    wisp.rotation.y = Math.random() * Math.PI;
-
-    rainCloudGroup.add(wisp);
-  }
-}
-
-buildRainStormCloud();
-
 const lightningLight = new THREE.PointLight(0xdceeff, 0, 90, 2);
 scene.add(lightningLight);
 const lightningStrikes = [];
@@ -2114,74 +2100,69 @@ rainGroup.add(rain);
 rainGroup.visible = false;
 rainGroup.rotation.z = 0.08;
 scene.add(rainGroup);
-function setRain(enabled) {
-  if (enabled) {
-    rainPending = true;
-    rainPendingTimer = 0;
-    rainCloudTarget = 1;
-    rainTarget = 0;
-    rainCloudGroup.visible = true;
-  } else {
-    rainPending = false;
-    rainPendingTimer = 0;
-    rainTarget = 0;
-    rainCloudTarget = 0;
+function setRain(enabled){
+  if(enabled){
+    rainPending=true;
+    rainPendingTimer=0;
+    rainStormTarget=1;
+    rainTarget=0;
+  }else{
+    rainPending=false;
+    rainPendingTimer=0;
+    rainTarget=0;
+    rainStormTarget=0;
     rainAudio.pause();
-    rainAudio.currentTime = 0;
+    rainAudio.currentTime=0;
   }
 }
 
-let rainUpdateAccumulator = 0;
-const RAIN_UPDATE_INTERVAL = 1 / 60;
+let rainUpdateAccumulator=0;
+const RAIN_UPDATE_INTERVAL=1/60;
 
-function updateRain(dt) {
-  // Form storm cloud first, then start rain after 4 seconds
-  if (rainPending) {
-    rainPendingTimer += dt;
+function updateRain(dt){
+  // ===== STORM CLOUD FORMATION =====
+  if(rainPending){
+    rainPendingTimer+=dt;
 
-    if (rainPendingTimer >= RAIN_CLOUD_FORM_TIME) {
-      rainPending = false;
-      rainTarget = 1;
+    if(rainPendingTimer>=RAIN_CLOUD_FORM_TIME){
+      rainPending=false;
+      rainTarget=1;
 
-      if (audioUnlocked && rainAudio.paused) {
-        rainAudio.play().catch(() => {});
+      if(audioUnlocked&&rainAudio.paused){
+        rainAudio.play().catch(()=>{});
       }
     }
   }
 
-  // Rain fade
-  rainAmount = THREE.MathUtils.lerp(
+  // ===== FULL SKY CLOUD FADE =====
+  rainStormAmount=THREE.MathUtils.lerp(
+    rainStormAmount,
+    rainStormTarget,
+    Math.min(1,dt*RAIN_CLOUD_FADE_SPEED)
+  );
+
+  rainStormUniforms.uTime.value+=dt;
+  rainStormUniforms.uAmount.value=rainStormAmount;
+
+  // Existing sky becomes storm-dark while clouds form
+  sunsetSkyUniforms.uStorm.value=Math.max(
+    rainAmount,
+    rainStormAmount
+  );
+
+  // ===== RAIN FADE =====
+  rainAmount=THREE.MathUtils.lerp(
     rainAmount,
     rainTarget,
-    Math.min(1, dt * 1.5)
+    Math.min(1,dt*1.5)
   );
 
-  rainGroup.visible = rainAmount > 0.01;
-  rainMaterial.opacity = 0.08 + rainAmount * 0.58;
+  rainGroup.visible=rainAmount>0.01;
+  rainMaterial.opacity=0.08+rainAmount*0.58;
 
-  // Cloud fade
-  rainCloudAmount = THREE.MathUtils.lerp(
-    rainCloudAmount,
-    rainCloudTarget,
-    Math.min(1, dt * 0.7)
-  );
-
-  rainCloudTopMaterial.opacity = 0.48 * rainCloudAmount;
-  rainCloudMidMaterial.opacity = 0.58 * rainCloudAmount;
-  rainCloudBottomMaterial.opacity = 0.72 * rainCloudAmount;
-
-  rainCloudGroup.visible = rainCloudAmount > 0.01 || rainCloudTarget > 0;
-
-  // Keep storm cloud above the player/rain area
-  rainCloudGroup.position.set(
-    vehicle.position.x,
-    65,
-    vehicle.position.z
-  );
-
-  if (rainAmount <= 0.01) {
+  if(rainAmount<=0.01){
     rainAudio.pause();
-    rainAudio.currentTime = 0;
+    rainAudio.currentTime=0;
   }
 
   rainGroup.position.set(
@@ -2190,44 +2171,44 @@ function updateRain(dt) {
     vehicle.position.z
   );
 
-  // Existing rain particle update
-  rainUpdateAccumulator += dt;
-  if (rainUpdateAccumulator < RAIN_UPDATE_INTERVAL) return;
+  // ===== RAIN PARTICLES =====
+  rainUpdateAccumulator+=dt;
+  if(rainUpdateAccumulator<RAIN_UPDATE_INTERVAL)return;
 
-  const updateDt = rainUpdateAccumulator;
-  rainUpdateAccumulator = 0;
+  const updateDt=rainUpdateAccumulator;
+  rainUpdateAccumulator=0;
 
-  for (let i = 0; i < rainCount; i++) {
-    const x = i * 3;
-    const y = x + 1;
-    const z = x + 2;
+  for(let i=0;i<rainCount;i++){
+    const x=i*3;
+    const y=x+1;
+    const z=x+2;
 
-    rainPositions[y] -= rainSpeeds[i] * updateDt;
+    rainPositions[y]-=rainSpeeds[i]*updateDt;
 
-    if (rainPositions[y] <= 0) {
-      rainPositions[x] = THREE.MathUtils.randFloatSpread(70);
-      rainPositions[y] = THREE.MathUtils.randFloat(35, 55);
-      rainPositions[z] = THREE.MathUtils.randFloatSpread(70);
+    if(rainPositions[y]<=0){
+      rainPositions[x]=THREE.MathUtils.randFloatSpread(70);
+      rainPositions[y]=THREE.MathUtils.randFloat(35,55);
+      rainPositions[z]=THREE.MathUtils.randFloatSpread(70);
     }
 
-    const streakLength = THREE.MathUtils.clamp(
-      rainSpeeds[i] * 0.045,
+    const streakLength=THREE.MathUtils.clamp(
+      rainSpeeds[i]*0.045,
       0.9,
       1.8
     );
 
     rainDrop.position.set(
       rainPositions[x],
-      rainPositions[y] - streakLength / 2,
+      rainPositions[y]-streakLength/2,
       rainPositions[z]
     );
 
-    rainDrop.scale.set(1, streakLength, 1);
+    rainDrop.scale.set(1,streakLength,1);
     rainDrop.updateMatrix();
-    rain.setMatrixAt(i, rainDrop.matrix);
+    rain.setMatrixAt(i,rainDrop.matrix);
   }
 
-  rain.instanceMatrix.needsUpdate = true;
+  rain.instanceMatrix.needsUpdate=true;
 }
 function createLightningBolt(origin, size) {
   const points = [];
