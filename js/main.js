@@ -178,7 +178,7 @@ const rainStormCloudMaterial=new THREE.ShaderMaterial({
 });
 
 const rainStormCloudSky=new THREE.Mesh(
-  new THREE.SphereGeometry(590,64,32),
+  new THREE.SphereGeometry(1600,64,32),
   rainStormCloudMaterial
 );
 
