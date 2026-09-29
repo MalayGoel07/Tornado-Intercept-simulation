@@ -27,8 +27,7 @@ const stormSkyColor = new THREE.Color(0x07101d);
 
 // Keep a dark fallback background behind the sky shader.
 scene.background = new THREE.Color(0x17233f);
-
-scene.fog = new THREE.Fog(clearSkyColor, 70, 320);
+scene.fog = new THREE.Fog(clearSkyColor, 200, 1600);
 
 const sunsetSkyUniforms = {
   uTime: { value: 0 },
@@ -3726,7 +3725,7 @@ function createTornadoSubVortices(tornadoClass, parentGroup) {
   const subFunnelGeometry = new THREE.CylinderGeometry(3.2, 0.9, 80, 28, 28, true);
   for (let i = 0; i < count; i++) {
     const seed = Math.random() * 500;
-    const funnelMaterial = buildFunnelMaterial({colorTop: 0xe8edf2, colorBottom: 0xcfd6dd,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});    
+    const funnelMaterial = buildFunnelMaterial({colorTop: 0xbac2c8, colorBottom: 0xa6adb1,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});    
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
     funnel.position.y = 40;
     funnel.castShadow = false;
@@ -3787,8 +3786,8 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   scene.add(group);
   const seed = Math.random() * 500;
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
-  const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0xe8edf2,colorBottom: 0xcfd6dd,turbulence: 0.42,twist: 3.2,seed,opacity: 1});  
-  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 15, 82, 56, 48, true),outerFunnelMaterial);
+  const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0xbac2c8,colorBottom: 0xa6adb1,turbulence: 0.42,twist: 3.2,seed,opacity: 1});  
+  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(15,4.2,82, 56, 48, true),outerFunnelMaterial);
   funnel.position.y = 41;
   funnel.castShadow = true;
   funnel.receiveShadow = false;
