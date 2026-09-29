@@ -172,6 +172,111 @@ let audioUnlocked = sessionStorage.getItem("gameStarted") === "true";
 let rainAmount = 0;
 let rainTarget = 0;
 
+// ===== LOCAL RAIN STORM CLOUD =====
+const rainCloudGroup = new THREE.Group();
+rainCloudGroup.visible = false;
+scene.add(rainCloudGroup);
+
+const rainCloudTopMaterial = cloudTopMaterial.clone();
+const rainCloudMidMaterial = cloudMidMaterial.clone();
+const rainCloudBottomMaterial = cloudBottomMaterial.clone();
+
+rainCloudTopMaterial.transparent = true;
+rainCloudMidMaterial.transparent = true;
+rainCloudBottomMaterial.transparent = true;
+
+rainCloudTopMaterial.opacity = 0;
+rainCloudMidMaterial.opacity = 0;
+rainCloudBottomMaterial.opacity = 0;
+
+let rainCloudAmount = 0;
+let rainCloudTarget = 0;
+
+let rainPending = false;
+let rainPendingTimer = 0;
+
+const RAIN_CLOUD_FORM_TIME = 4.0;
+
+function buildRainStormCloud() {
+  rainCloudGroup.clear();
+
+  const width = 42;
+  const depth = 32;
+
+  // Main dark cloud body
+  for (let i = 0; i < 18; i++) {
+    const puff = new THREE.Mesh(
+      cloudPuffGeometry,
+      i < 5
+        ? rainCloudBottomMaterial
+        : i < 12
+          ? rainCloudMidMaterial
+          : rainCloudTopMaterial
+    );
+
+    const angle = Math.random() * Math.PI * 2;
+    const radius = Math.sqrt(Math.random());
+
+    const x = Math.cos(angle) * radius * width * 0.5;
+    const z = Math.sin(angle) * radius * depth * 0.5;
+
+    puff.position.set(
+      x + THREE.MathUtils.randFloatSpread(5),
+      THREE.MathUtils.randFloat(-2, 5),
+      z + THREE.MathUtils.randFloatSpread(4)
+    );
+
+    const edge = Math.min(
+      Math.abs(x) / (width * 0.5),
+      Math.abs(z) / (depth * 0.5)
+    );
+
+    const s =
+      THREE.MathUtils.randFloat(2.0, 4.5) *
+      (1 - edge * 0.2);
+
+    puff.scale.set(
+      s * THREE.MathUtils.randFloat(1.3, 1.8),
+      s * THREE.MathUtils.randFloat(0.55, 1.0),
+      s * THREE.MathUtils.randFloat(1.1, 1.6)
+    );
+
+    puff.rotation.set(
+      THREE.MathUtils.randFloat(-0.15, 0.15),
+      Math.random() * Math.PI,
+      THREE.MathUtils.randFloat(-0.15, 0.15)
+    );
+
+    rainCloudGroup.add(puff);
+  }
+
+  // Higher wispy parts
+  for (let i = 0; i < 5; i++) {
+    const wisp = new THREE.Mesh(
+      cloudPuffGeometry,
+      rainCloudTopMaterial
+    );
+
+    wisp.position.set(
+      THREE.MathUtils.randFloatSpread(width * 0.75),
+      THREE.MathUtils.randFloat(4, 9),
+      THREE.MathUtils.randFloatSpread(depth * 0.65)
+    );
+
+    wisp.scale.set(
+      THREE.MathUtils.randFloat(2.5, 5),
+      THREE.MathUtils.randFloat(0.25, 0.55),
+      THREE.MathUtils.randFloat(1.2, 2.5)
+    );
+
+    wisp.rotation.y = Math.random() * Math.PI;
+
+    rainCloudGroup.add(wisp);
+  }
+}
+
+buildRainStormCloud();
+
 const ignitionSound = new Audio('../audio/car_ignition.wav');
 ignitionSound.volume = 0.7;
 const drivingSound = new Audio('../audio/car_driving.wav');
@@ -2010,35 +2115,61 @@ rainGroup.rotation.z = 0.08;
 scene.add(rainGroup);
 function setRain(enabled) {
   rainTarget = enabled ? 1 : 0;
-  if (enabled) { if (audioUnlocked && rainAudio.paused) rainAudio.play().catch(() => {}); }
-  else { rainAudio.pause(); rainAudio.currentTime = 0; }
+  if (enabled) {
+    if (audioUnlocked && rainAudio.paused) rainAudio.play().catch(() => {});
+  } else {
+    rainAudio.pause();
+    rainAudio.currentTime = 0;
+  }
 }
+
 let rainUpdateAccumulator = 0;
 const RAIN_UPDATE_INTERVAL = 1 / 60;
+
 function updateRain(dt) {
   rainAmount = THREE.MathUtils.lerp(rainAmount, rainTarget, Math.min(1, dt * 1.5));
   rainGroup.visible = rainAmount > 0.01;
   rainMaterial.opacity = 0.08 + rainAmount * 0.58;
-  if (rainAmount <= 0.01) { rainAudio.pause(); rainAudio.currentTime = 0; }
+
+  if (rainAmount <= 0.01) {
+    rainAudio.pause();
+    rainAudio.currentTime = 0;
+  }
+
   rainGroup.position.set(vehicle.position.x, 0, vehicle.position.z);
+
   rainUpdateAccumulator += dt;
   if (rainUpdateAccumulator < RAIN_UPDATE_INTERVAL) return;
+
   const updateDt = rainUpdateAccumulator;
   rainUpdateAccumulator = 0;
+
   for (let i = 0; i < rainCount; i++) {
-    const yIndex = i * 3 + 1;
-    rainPositions[yIndex] -= rainSpeeds[i] * updateDt;
-    if (rainPositions[yIndex] <= 0) {
-      rainPositions[i * 3] = THREE.MathUtils.randFloatSpread(70);
-      rainPositions[yIndex] = THREE.MathUtils.randFloat(35, 55);
-      rainPositions[i * 3 + 2] = THREE.MathUtils.randFloatSpread(70);
+    const x = i * 3;
+    const y = x + 1;
+    const z = x + 2;
+
+    rainPositions[y] -= rainSpeeds[i] * updateDt;
+
+    if (rainPositions[y] <= 0) {
+      rainPositions[x] = THREE.MathUtils.randFloatSpread(70);
+      rainPositions[y] = THREE.MathUtils.randFloat(35, 55);
+      rainPositions[z] = THREE.MathUtils.randFloatSpread(70);
     }
+
     const streakLength = THREE.MathUtils.clamp(rainSpeeds[i] * 0.045, 0.9, 1.8);
-    rainDrop.position.set(rainPositions[i * 3], rainPositions[yIndex] - streakLength / 2, rainPositions[i * 3 + 2]);
+
+    rainDrop.position.set(
+      rainPositions[x],
+      rainPositions[y] - streakLength / 2,
+      rainPositions[z]
+    );
+
     rainDrop.scale.set(1, streakLength, 1);
     rainDrop.updateMatrix();
     rain.setMatrixAt(i, rainDrop.matrix);
   }
+
   rain.instanceMatrix.needsUpdate = true;
 }
 function createLightningBolt(origin, size) {
@@ -3777,6 +3908,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     setTimeout(()=>{reportVoice.play().catch(()=>{});},9000);
   }
   setRain(Math.random()<0.5);
+
   const group=new THREE.Group();
   const orbitAngle=Math.random()*Math.PI*2;
   const orbitRadius=parent?parent.dangerRadius*THREE.MathUtils.randFloat(0.55,0.85):0;
