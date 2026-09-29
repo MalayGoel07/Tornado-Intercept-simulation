@@ -4129,7 +4129,7 @@ Math.random = _originalMathRandom;
 Math.random = createSeededRandom(WORLD_SEED + 1);
 while(trees.length<TREE_CAP&&addTree()){}
 Math.random = _originalMathRandom;
-const GRASS_MAX = 8000, GRASS_CELL = 4, GRASS_RANGE = 16, GRASS_REBUILD = 8;
+const GRASS_MAX = 8000, GRASS_CELL = 4, GRASS_RANGE = 50, GRASS_REBUILD = 8;
 const grassUniforms = { uTime: { value: 0 }, uWind: { value: 0.32 }, uTorn: { value: new THREE.Vector4(0, 0, 1, 0) } };
 function buildGrassTuftGeometry() {
   const pos = [], nor = [], col = [];
