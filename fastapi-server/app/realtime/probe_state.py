@@ -6,8 +6,23 @@ from typing import Dict, List, Optional
 PROBE_RADIUS_BASE = 28
 
 # Mirrors the .reward field on TORNADO_CLASSES in main.js.
-TORNADO_CLASS_REWARD = {"EF1": 100, "EF2": 400, "EF3": 800, "EF4": 2000, "EF5": 4000}
-CLASS_RANK = {"EF1": 1, "EF2": 2, "EF3": 3, "EF4": 4, "EF5": 5}
+TORNADO_CLASS_REWARD = {
+    "EF1": 100,
+    "EF2": 400,
+    "EF3": 800,
+    "EF4": 2000,
+    "EF5": 4000,
+    "EF6": 25000,
+}
+
+CLASS_RANK = {
+    "EF1": 1,
+    "EF2": 2,
+    "EF3": 3,
+    "EF4": 4,
+    "EF5": 5,
+    "EF6": 6,
+}
 
 # Mirrors PROBE_SPECS[...].dataValue in probeResearch.js.
 PROBE_DATA_VALUE = {"dot1": 0.90, "dot5": 1.00, "twistX": 1.10, "radar": 2.0}

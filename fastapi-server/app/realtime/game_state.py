@@ -16,11 +16,11 @@ MAX_REJECTS_BEFORE_SNAP = 4
 # Mirrors VEHICLE_TIERS[i].speed in main.js. Keep these two in sync manually
 # for now — if you add a vehicle tier, add it here too.
 VEHICLE_MAX_SPEEDS = {
-    0: 35,   # Sedan
-    1: 15,   # Dow-6
-    2: 25,   # AIV
-    3: 20,   # TIV
-    4: 80,   # dev vehicle — generous, not meant to be tight
+    0: 45,   # Sedan
+    1: 30,   # Dow-6
+    2: 40,   # AIV
+    3: 35,   # TIV
+    4: 100,   # dev vehicle — generous, not meant to be tight
 }
 
 @dataclass

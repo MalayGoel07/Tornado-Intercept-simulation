@@ -286,9 +286,9 @@ export function buildDevInterceptor(group) {
 }
 
 export function buildEF6Class(devTierIndex = 4) {
-  const damageByTier = [100, 100, 75, 50];
-  const nearbyDamageByTier = [50, 35, 25, 15];
-  const coreDecelerationByTier = [45, 32, 20, 12];
+  const damageByTier = [100, 100, 50, 25];
+  const nearbyDamageByTier = [50, 30, 20, 10];
+  const coreDecelerationByTier = [45, 32, 20, 10];
   const repelByTier = [420, 340, 240, 170];
   damageByTier[devTierIndex] = 0;
   nearbyDamageByTier[devTierIndex] = 0;
