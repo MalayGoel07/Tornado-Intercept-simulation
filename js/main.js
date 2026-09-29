@@ -2015,46 +2015,8 @@ function updateStructures(dt) {
   houseRespawnTimer = 0;
   while (structures.filter((structure) => (structure.type === 'building' && !structure.destroyed)).length < HOUSE_CAP && addRandomHouse()) {}
 }
-const cloudLayer=new THREE.Group();
-const cloudTopMaterial=new THREE.MeshStandardMaterial({color:0x68778a,roughness:1,transparent:true,opacity:0.48,depthWrite:false});
-const cloudMidMaterial=new THREE.MeshStandardMaterial({color:0x465466,roughness:1,transparent:true,opacity:0.58,depthWrite:false});
-const cloudBottomMaterial=new THREE.MeshStandardMaterial({color:0x273241,roughness:1,transparent:true,opacity:0.72,depthWrite:false});
-const cloudPuffGeometry=new THREE.SphereGeometry(5,14,10);
-for(let i=0;i<32;i++){
-  const cloud=new THREE.Group();
-  const width=THREE.MathUtils.randFloat(28,55);
-  const depth=THREE.MathUtils.randFloat(18,38);
-  const puffCount=THREE.MathUtils.randInt(10,20);
-  for(let j=0;j<puffCount;j++){
-    const puff=new THREE.Mesh(cloudPuffGeometry,j<puffCount*0.28?cloudBottomMaterial:j<puffCount*0.65?cloudMidMaterial:cloudTopMaterial);
-    const angle=Math.random()*Math.PI*2;
-    const radius=Math.sqrt(Math.random());
-    const x=Math.cos(angle)*radius*width*0.5;
-    const z=Math.sin(angle)*radius*depth*0.5;
-    puff.position.set(x+THREE.MathUtils.randFloatSpread(5),THREE.MathUtils.randFloat(-2.5,7),z+THREE.MathUtils.randFloatSpread(4));
-    const edge=Math.min(Math.abs(x)/(width*0.5),Math.abs(z)/(depth*0.5));
-    const s=THREE.MathUtils.randFloat(1.5,3.8)*(1-edge*0.25);
-    puff.scale.set(s*THREE.MathUtils.randFloat(1.2,1.8),s*THREE.MathUtils.randFloat(0.55,1.15),s*THREE.MathUtils.randFloat(1.0,1.6));
-    puff.rotation.set(THREE.MathUtils.randFloat(-0.15,0.15),Math.random()*Math.PI,THREE.MathUtils.randFloat(-0.15,0.15));
-    cloud.add(puff);
-  }
-  const wisps=THREE.MathUtils.randInt(3,7);
-  for(let j=0;j<wisps;j++){
-    const wisp=new THREE.Mesh(cloudPuffGeometry,cloudTopMaterial);
-    wisp.position.set(THREE.MathUtils.randFloatSpread(width*0.8),THREE.MathUtils.randFloat(4,10),THREE.MathUtils.randFloatSpread(depth*0.7));
-    wisp.scale.set(THREE.MathUtils.randFloat(2,5),THREE.MathUtils.randFloat(0.25,0.6),THREE.MathUtils.randFloat(1,2.5));
-    wisp.rotation.y=Math.random()*Math.PI;
-    cloud.add(wisp);
-  }
-  const cloudSpread=groundSize*0.48;
-  cloud.position.set(THREE.MathUtils.randFloat(-cloudSpread,cloudSpread),THREE.MathUtils.randFloat(120,155),THREE.MathUtils.randFloat(-cloudSpread,cloudSpread));
-  cloud.rotation.y=Math.random()*Math.PI;
-  cloud.scale.setScalar(THREE.MathUtils.randFloat(0.8,1.5));
-  cloud.userData.speed=THREE.MathUtils.randFloat(0.8,1.8);
-  cloudLayer.add(cloud);
-}
+const cloudLayer = new THREE.Group();
 scene.add(cloudLayer);
-
 const lightningLight = new THREE.PointLight(0xdceeff, 0, 90, 2);
 scene.add(lightningLight);
 const lightningStrikes = [];
@@ -2262,8 +2224,6 @@ function updateDayNightCycle(dt){
   const twilightFactor=THREE.MathUtils.clamp(1-Math.abs(sunHeight)*1.6,0,1);
   const enhancedTwilight=THREE.MathUtils.clamp(twilightFactor+eveningWindow*0.55,0,1);
   sun.color.copy(daySunColor).lerp(duskSunColor,enhancedTwilight).lerp(nightSunColor,1-dayFactor);
-  const cloudTint=new THREE.Color().copy(skyHorizon).lerp(new THREE.Color(0x68778a),0.5);
-  cloudTopMaterial.color.lerp(cloudTint,0.05);
   const SUN_HEIGHT=440;
   sun.position.set(vehicle.position.x+Math.cos(angle)*SUN_ORBIT_RADIUS,vehicle.position.y+sunHeight*SUN_HEIGHT,vehicle.position.z+40);
   sun.target.position.copy(vehicle.position);
@@ -3870,7 +3830,7 @@ function createTornadoSubVortices(tornadoClass, parentGroup) {
   const subFunnelGeometry = new THREE.CylinderGeometry(3.2, 0.9, 80, 28, 28, true);
   for (let i = 0; i < count; i++) {
     const seed = Math.random() * 500;
-    const funnelMaterial = buildFunnelMaterial({colorTop: 0xbac2c8, colorBottom: 0xa6adb1,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});    
+    const funnelMaterial = buildFunnelMaterial({colorTop: 0x959b9f, colorBottom: 0x858a8e,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});    
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
     funnel.position.y = 40;
     funnel.castShadow = false;
@@ -3932,7 +3892,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   scene.add(group);
   const seed = Math.random() * 500;
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
-  const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0xbac2c8,colorBottom: 0xa6adb1,turbulence: 0.42,twist: 3.2,seed,opacity: 1});  
+  const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0x959b9f,colorBottom: 0x858a8e,turbulence: 0.42,twist: 3.2,seed,opacity: 1});  
   const funnel = new THREE.Mesh(new THREE.CylinderGeometry(15,4.2,82, 56, 48, true),outerFunnelMaterial);
   funnel.position.y = 41;
   funnel.castShadow = true;
