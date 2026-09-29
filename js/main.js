@@ -2158,6 +2158,71 @@ function updateDayNightCycle(dt){
     clockEl.textContent=`${displayHour}:${m<10?'0':''}${m}${ampm}`;
   }
 }
+let groundWetness = 0;
+const wetUniforms = { uWet: { value: 0 } };
+function applyWetShader(material, o = {}) {
+  const darken = (o.darken ?? 0.28).toFixed(3), rough = (o.rough ?? 0.05).toFixed(3), metal = (o.metal ?? 0.55).toFixed(3);
+  const scale = o.scale ?? 0.045;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWet = wetUniforms.uWet;
+    shader.uniforms.uPuddleScale = { value: scale };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vWetXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWetXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec2 vWetXZ;
+uniform float uWet;
+uniform float uPuddleScale;
+float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float wNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(wHash(i), wHash(i+vec2(1.0,0.0)), f.x), mix(wHash(i+vec2(0.0,1.0)), wHash(i+vec2(1.0,1.0)), f.x), f.y); }
+float puddleMask(vec2 p){ float n = wNoise(p*uPuddleScale)*0.65 + wNoise(p*uPuddleScale*2.7)*0.35;
+  return smoothstep(0.5, 0.68, n) * smoothstep(0.0, 0.6, uWet); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+float wetPud = puddleMask(vWetXZ);
+diffuseColor.rgb *= 1.0 - uWet * 0.18 - wetPud * ${darken};`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, ${rough}, wetPud);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+metalnessFactor = mix(metalnessFactor, ${metal}, wetPud);`);
+  };
+  material.customProgramCacheKey = () => 'wet' + darken + rough + metal + scale;
+  material.needsUpdate = true;
+}
+applyWetShader(roadMaterial, { darken: 0.3, rough: 0.05, metal: 0.55, scale: 0.06 });
+applyWetShader(groundMaterial, { darken: 0.35, rough: 0.08, metal: 0.3, scale: 0.02 });
+
+const wetEnvScene = new THREE.Scene();
+const wetEnvSky = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 12), sunsetSkyMaterial); // shares the live sky uniforms
+wetEnvSky.frustumCulled = false;
+wetEnvScene.add(wetEnvSky);
+const wetPMREM = new THREE.PMREMGenerator(renderer);
+let wetEnvTarget = null, wetEnvTimer = 99;
+function updateWetGround(dt) {
+  if (rainAmount > groundWetness) groundWetness = Math.min(rainAmount, groundWetness + dt * 0.3);
+  else groundWetness = Math.max(rainAmount, groundWetness - dt * 0.012);
+  const w = groundWetness;
+  wetUniforms.uWet.value = w;
+  groundMaterial.roughness = THREE.MathUtils.lerp(0.92, 0.62, w);
+  groundMaterial.metalness = THREE.MathUtils.lerp(0.02, 0.08, w);
+  roadMaterial.roughness = THREE.MathUtils.lerp(0.95, 0.34, w);
+  roadMaterial.metalness = THREE.MathUtils.lerp(0, 0.12, w);
+  const k = THREE.MathUtils.smoothstep(w, 0.05, 0.6);
+  roadMaterial.envMapIntensity = k * 1.7;
+  groundMaterial.envMapIntensity = k * 0.45;
+  if (w <= 0.05) return;
+  wetEnvTimer += dt;
+  if (wetEnvTarget && wetEnvTimer < 6) return;
+  wetEnvTimer = 0;
+  const next = wetPMREM.fromScene(wetEnvScene, 0, 1, 100);
+  const first = !wetEnvTarget;
+  if (wetEnvTarget) wetEnvTarget.dispose();
+  wetEnvTarget = next;
+  roadMaterial.envMap = next.texture;
+  groundMaterial.envMap = next.texture;
+  if (first) { roadMaterial.needsUpdate = true; groundMaterial.needsUpdate = true; }
+}
 function updateWeather(dt) {
   const gravity = new THREE.Vector3(0, -18.8, 0);
   thunderTimer -= dt;
@@ -2177,10 +2242,7 @@ function updateWeather(dt) {
   scene.fog.color.lerpColors(daySkyColor,stormSkyColor,rainAmount);
   scene.fog.near = THREE.MathUtils.lerp(70, 48, rainAmount);
   scene.fog.far = THREE.MathUtils.lerp(320, 210, rainAmount);
-  groundMaterial.roughness = THREE.MathUtils.lerp(0.92, 0.58, rainAmount);
-  groundMaterial.metalness = THREE.MathUtils.lerp(0.02, 0.12, rainAmount);
-  roadMaterial.roughness = THREE.MathUtils.lerp(0.95, 0.42, rainAmount);
-  roadMaterial.metalness = THREE.MathUtils.lerp(0, 0.16, rainAmount);
+  updateWetGround(dt);
   roofMaterial.roughness = THREE.MathUtils.lerp(1, 0.55, rainAmount);
   bodyMat.roughness = THREE.MathUtils.lerp(0.38, 0.2, rainAmount);
   lightningLight.intensity = Math.max(0, lightningLight.intensity - dt * 38);
@@ -2386,20 +2448,68 @@ function addVehiclePart(group, geometry, material, position, rotation = null) {
   group.add(part);
   return part;
 }
-function addWheel(group,x,y,z,radius,width){
-  const parts=[[new THREE.CylinderGeometry(radius,radius,width,24,2),tireSidewallMat],[new THREE.CylinderGeometry(radius*0.56,radius*0.56,width+0.03,20),rimMat],[new THREE.CylinderGeometry(radius*0.18,radius*0.18,width+0.05,16),darkMetalMat]];
-  for(const [geo,mat] of parts){
-    const m=new THREE.Mesh(geo,mat);
-    m.rotation.z=Math.PI/2;
-    m.position.set(x,y,z);
-    m.userData.suspensionBaseY=y;
-    m.userData.suspensionRadius=radius;
-    m.userData.suspensionOffset=0;
-    group.add(m);
-    if(group===vehicleStyleGroups[3])tivWheels.push(m);
-    // Remote vehicle builders reuse these detailed wheel builders, but their
-    // wheels must not enter the LOCAL suspension list.
-    if(!group.userData.remoteVehicle)suspensionWheels.push(m);
+const wheelTreadMat = new THREE.MeshStandardMaterial({ color: 0x23272b, roughness: 1 });
+const wheelDetailCache = new Map();
+function getWheelDetailGeometries(radius, width) {
+  const key = radius.toFixed(3) + '_' + width.toFixed(3);
+  let d = wheelDetailCache.get(key);
+  if (d) return d;
+  const treads = [], spokes = [];
+  const N = 16;
+  for (let i = 0; i < N; i++) {
+    const g = new THREE.BoxGeometry(width * 1.03, radius * 0.06, radius * 0.15);
+    g.applyMatrix4(new THREE.Matrix4().makeRotationX(i / N * Math.PI * 2).multiply(new THREE.Matrix4().makeTranslation(0, radius, 0)));
+    treads.push(g);
+  }
+  for (let k = 0; k < 5; k++) {
+    const g = new THREE.BoxGeometry(width + 0.06, radius * 0.09, radius * 0.9);
+    g.applyMatrix4(new THREE.Matrix4().makeRotationX(k * Math.PI / 5));
+    spokes.push(g);
+  }
+  d = { treads: mergeGeometries(treads), spokes: mergeGeometries(spokes) };
+  treads.forEach(g => g.dispose()); spokes.forEach(g => g.dispose());
+  wheelDetailCache.set(key, d);
+  return d;
+}
+function addWheel(group, x, y, z, radius, width) {
+  const steer = new THREE.Group();
+  steer.position.set(x, y, z);
+  const spin = new THREE.Group();
+  steer.add(spin);
+  const parts = [
+    [new THREE.CylinderGeometry(radius, radius, width, 24, 2), tireSidewallMat],
+    [new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, width + 0.03, 20), rimMat],
+    [new THREE.CylinderGeometry(radius * 0.18, radius * 0.18, width + 0.05, 16), darkMetalMat]
+  ];
+  for (const [geo, mat] of parts) {
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.z = Math.PI / 2;
+    spin.add(m);
+  }
+  const detail = getWheelDetailGeometries(radius, width);
+  spin.add(new THREE.Mesh(detail.treads, wheelTreadMat));
+  spin.add(new THREE.Mesh(detail.spokes, darkMetalMat));
+  steer.userData.suspensionBaseY = y;
+  steer.userData.suspensionRadius = radius;
+  steer.userData.spin = spin;
+  steer.userData.isFront = z < 0;                       // front of every vehicle is -z
+  steer.userData.spinRadius = radius * group.scale.y;   // group is scaled 0.8 in the builders
+  group.add(steer);
+  if (group === vehicleStyleGroups[3]) tivWheels.push(steer);
+  if (!group.userData.remoteVehicle) suspensionWheels.push(steer);
+}
+let wheelSteerVisual = 0;
+function updateWheelRotation(dt) {
+  if (!suspensionWheels.length) return;
+  const kbTurn = (keys['KeyA'] || keys['ArrowLeft']) ? 1 : (keys['KeyD'] || keys['ArrowRight']) ? -1 : 0;
+  const turnInput = kbTurn || -virtualInput.turn;
+  const maxSteer = THREE.MathUtils.lerp(0.55, 0.22, THREE.MathUtils.clamp(Math.abs(vehicle.velocity) / 30, 0, 1));
+  wheelSteerVisual += (turnInput * maxSteer - wheelSteerVisual) * (1 - Math.exp(-12 * dt));
+  for (const w of suspensionWheels) {
+    const ud = w.userData;
+    if (!ud.spin) continue;
+    ud.spin.rotation.x = (ud.spin.rotation.x - vehicle.velocity * dt / ud.spinRadius) % (Math.PI * 2);
+    if (ud.isFront) w.rotation.y = wheelSteerVisual;
   }
 }
 function updateRoadTireSuspension(dt){
@@ -3897,7 +4007,28 @@ function removeVegetation(list, index) {
   vegetationGroup.remove(vegetation);
   list.splice(index, 1);
 }
+let windTime = 0;
+function swayTree(tree) {
+  const ud = tree.userData;
+  if (ud.baseYaw === undefined) { ud.baseYaw = tree.rotation.y; tree.rotation.order = 'XZY'; }
+  const px = tree.position.x, pz = tree.position.z;
+  const ph = px * 0.11 + pz * 0.07;
+  const amp = 0.010 + rainAmount * 0.012;
+  let lx = (Math.sin(windTime * 1.15 + ph) + 0.6 * Math.sin(windTime * 2.7 + ph * 1.9)) * amp;
+  let lz = (Math.cos(windTime * 0.95 + ph * 1.3) + 0.5 * Math.sin(windTime * 2.3 + ph)) * amp * 0.8;
+  for (const t of tornadoes) {
+    const dx = t.group.position.x - px, dz = t.group.position.z - pz, d = Math.hypot(dx, dz);
+    const range = t.outerRadius * 2.2;
+    if (d >= range || d < 0.01) continue;
+    const k = Math.pow(1 - d / range, 1.6) * t.lifecycleStrength * Math.min(1.5, 0.3 + t.class.size * 0.35);
+    const lean = Math.min(0.6, 0.5 * k * (0.7 + 0.3 * Math.sin(windTime * 7 + ph * 3)));
+    lx += (dx / d) * lean - (dz / d) * t.spinDirection * lean * 0.3;
+    lz += (dz / d) * lean + (dx / d) * t.spinDirection * lean * 0.3;
+  }
+  tree.rotation.set(lz, ud.baseYaw, -lx);
+}
 function updateVegetation(dt){
+  windTime += dt;
   const playerPosition=vehicleGroup.position;
   for(let i=trees.length-1;i>=0;i--){
     const tree=trees[i];
@@ -3917,6 +4048,7 @@ function updateVegetation(dt){
       if(flight.life<=0)removeVegetation(trees,i);
       continue;
     }
+    if(tree.visible)swayTree(tree);
     const tornado=tornadoes.find(candidate=>{const dx=tree.position.x-candidate.group.position.x;const dz=tree.position.z-candidate.group.position.z;return dx*dx+dz*dz<=candidate.dangerRadius*candidate.dangerRadius;});
     if(tornado){
       const offset=tree.position.clone().sub(tornado.group.position);
@@ -3997,7 +4129,106 @@ Math.random = _originalMathRandom;
 Math.random = createSeededRandom(WORLD_SEED + 1);
 while(trees.length<TREE_CAP&&addTree()){}
 Math.random = _originalMathRandom;
-
+const GRASS_MAX = 8000, GRASS_CELL = 4, GRASS_RANGE = 16, GRASS_REBUILD = 8;
+const grassUniforms = { uTime: { value: 0 }, uWind: { value: 0.32 }, uTorn: { value: new THREE.Vector4(0, 0, 1, 0) } };
+function buildGrassTuftGeometry() {
+  const pos = [], nor = [], col = [];
+  for (let k = 0; k < 7; k++) {
+    const a = k * 2.399963, r = 0.05 + 0.09 * ((k * 5) % 7) / 7;
+    const bx = Math.cos(a) * r, bz = Math.sin(a) * r;
+    const h = 0.32 + 0.34 * (((k * 37) % 11) / 11), w = 0.07;
+    const tx = -Math.sin(a), tz = Math.cos(a), lean = 0.10 + 0.10 * (k % 3);
+    const A = [bx - tx * w / 2, 0, bz - tz * w / 2], B = [bx + tx * w / 2, 0, bz + tz * w / 2];
+    const T = [bx + Math.cos(a) * lean, h, bz + Math.sin(a) * lean];
+    for (const tri of [[A, B, T], [B, A, T]]) for (const v of tri) {
+      pos.push(v[0], v[1], v[2]); nor.push(0, 1, 0);
+      const t = v[1] / h;
+      col.push(0.10 + 0.28 * t, 0.17 + 0.35 * t, 0.06 + 0.12 * t);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+const grassMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+grassMaterial.onBeforeCompile = (shader) => {
+  Object.assign(shader.uniforms, grassUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;\nuniform vec4 uTorn;')
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+vec4 gWorld = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+float gBend = transformed.y * transformed.y * 2.2;
+float gPh = uTime * 1.7 + gWorld.x * 0.31 + gWorld.z * 0.23;
+transformed.x += (sin(gPh) + 0.5 * sin(gPh * 2.3 + 1.3)) * uWind * gBend;
+transformed.z += cos(gPh * 0.8) * uWind * gBend * 0.6;
+vec2 gTd = uTorn.xy - gWorld.xz;
+float gTl = length(gTd);
+float gTk = uTorn.w * clamp(1.0 - gTl / uTorn.z, 0.0, 1.0);
+transformed.xz += (gTd / max(gTl, 0.001)) * gTk * gBend * 2.5;
+transformed.y -= gTk * gBend * 0.4;`);
+};
+grassMaterial.customProgramCacheKey = () => 'grassSway';
+const grassMesh = new THREE.InstancedMesh(buildGrassTuftGeometry(), grassMaterial, GRASS_MAX);
+grassMesh.frustumCulled = false;
+grassMesh.count = 0;
+grassMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+scene.add(grassMesh);
+let grassCenterX = 1e9, grassCenterZ = 1e9;
+const _gm = new THREE.Matrix4(), _gq = new THREE.Quaternion(), _gp = new THREE.Vector3(), _gs = new THREE.Vector3(), _gc = new THREE.Color();
+function gHash(a, b, c) {
+  let h = (a * 374761393 + b * 668265263 + c * 1274126177) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function rebuildGrass(cx, cz) {
+  const ix0 = Math.round(cx / GRASS_CELL), iz0 = Math.round(cz / GRASS_CELL);
+  const maxD = GRASS_RANGE * GRASS_CELL, half = groundSize / 2 - 6;
+  const cellMargin = 0.7 + GRASS_CELL * 0.71;
+  let n = 0;
+  outer: for (let iz = iz0 - GRASS_RANGE; iz <= iz0 + GRASS_RANGE; iz++) for (let ix = ix0 - GRASS_RANGE; ix <= ix0 + GRASS_RANGE; ix++) {
+    const ccx = (ix + 0.5) * GRASS_CELL, ccz = (iz + 0.5) * GRASS_CELL;
+    if (Math.hypot(ccx - cx, ccz - cz) > maxD + GRASS_CELL) continue;
+    const nearRoad = isPointOnRoad(ccx, ccz, cellMargin);
+    const nearFarm = FARM_PLOTS.some(f => Math.hypot(f.center.x - ccx, f.center.y - ccz) < Math.hypot(f.width, f.depth) / 2 + GRASS_CELL * 1.5);
+    const cnt = 3 + Math.floor(gHash(ix, iz, 0) * 6);
+    for (let k = 0; k < cnt; k++) {
+      const x = (ix + gHash(ix, iz, k * 3 + 1)) * GRASS_CELL, z = (iz + gHash(ix, iz, k * 3 + 2)) * GRASS_CELL;
+      const d = Math.hypot(x - cx, z - cz);
+      if (d > maxD || Math.abs(x) > half || Math.abs(z) > half) continue;
+      if (nearRoad && isPointOnRoad(x, z, 0.7)) continue;
+      if (nearFarm && FARM_PLOTS.some(f => Math.hypot(f.center.x - x, f.center.y - z) < Math.hypot(f.width, f.depth) / 2)) continue;
+      const fade = 1 - THREE.MathUtils.smoothstep(d, maxD * 0.7, maxD);
+      const s = (0.7 + 0.9 * gHash(ix, iz, k * 3 + 3)) * fade;
+      if (s < 0.05) continue;
+      _gm.compose(_gp.set(x, 0.02, z), _gq.identity(), _gs.set(s, s * (0.8 + 0.5 * gHash(ix, iz, k + 50)), s));
+      grassMesh.setMatrixAt(n, _gm);
+      const v = 0.7 + 0.3 * gHash(ix, iz, k + 90);
+      grassMesh.setColorAt(n, _gc.setRGB(v * (0.9 + 0.2 * gHash(ix, iz, k + 130)), v, v * (0.8 + 0.2 * gHash(ix, iz, k + 170))));
+      if (++n >= GRASS_MAX) break outer;
+    }
+  }
+  grassMesh.count = n;
+  grassMesh.instanceMatrix.needsUpdate = true;
+  if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+}
+function updateGrass(dt) {
+  grassUniforms.uTime.value += dt;
+  grassUniforms.uWind.value = 0.32 + rainAmount * 0.25;
+  let best = null, bd = 1e9;
+  for (const t of tornadoes) {
+    const d = Math.hypot(t.group.position.x - vehicle.position.x, t.group.position.z - vehicle.position.z);
+    if (d < bd) { bd = d; best = t; }
+  }
+  if (best) grassUniforms.uTorn.value.set(best.group.position.x, best.group.position.z, best.outerRadius * 2.2, best.lifecycleStrength * Math.min(1.6, 0.4 + best.class.size * 0.4));
+  else grassUniforms.uTorn.value.w = 0;
+  const dx = vehicle.position.x - grassCenterX, dz = vehicle.position.z - grassCenterZ;
+  if (dx * dx + dz * dz > GRASS_REBUILD * GRASS_REBUILD) {
+    grassCenterX = vehicle.position.x; grassCenterZ = vehicle.position.z;
+    rebuildGrass(grassCenterX, grassCenterZ);
+  }
+}
 let probeCooldown = 0;
 const PROBE_COOLDOWN_TIME = 10.0;
 const PROBE_LIFETIME = 60;
@@ -5605,6 +5836,7 @@ function animate() {
   updateStreetLampGroundLighting(dt);
   updateLargeDebris(dt);
   updateVegetation(dt);
+  updateGrass(dt);
   updateRain(dt);
   updateDayNightCycle(dt);
   updateWeather(dt);
