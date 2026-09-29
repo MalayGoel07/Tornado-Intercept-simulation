@@ -3788,6 +3788,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const seed = Math.random() * 500;
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
   const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0xe8edf2,colorBottom: 0xcfd6dd,turbulence: 0.42,twist: 3.2,seed,opacity: 1});  funnel.position.y = 41;
+  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 15, 82, 56, 48, true),outerFunnelMaterial);
   funnel.castShadow = true;
   funnel.receiveShadow = false;
   group.add(funnel);
