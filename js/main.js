@@ -37,7 +37,8 @@ const sunsetSkyUniforms = {
   uHorizon: { value: new THREE.Color(0xb5d8f5) },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) },
   uGlow: { value: 0 },
-  uNight: { value: 0 }
+  uNight: { value: 0 },
+  uFlash:{value:0}
 };
 
 const sunsetSkyMaterial = new THREE.ShaderMaterial({
@@ -103,8 +104,7 @@ sunsetSky.renderOrder = -1000;
 
 scene.add(sunsetSky);
 // ===== FULL SKY STORM CLOUDS =====
-const rainStormUniforms={ uTime:{value:0}, uAmount:{value:0} };
-
+const rainStormUniforms={ uTime:{value:0}, uAmount:{value:0}, uFlash:{value:0} };
 const rainStormCloudMaterial=new THREE.ShaderMaterial({
   uniforms:rainStormUniforms,
   side:THREE.BackSide,
@@ -123,6 +123,7 @@ const rainStormCloudMaterial=new THREE.ShaderMaterial({
   fragmentShader:`
     uniform float uTime;
     uniform float uAmount;
+    uniform float uFlash;
     varying vec3 vDir;
 
     float hash(vec3 p){
@@ -160,6 +161,9 @@ const rainStormCloudMaterial=new THREE.ShaderMaterial({
       float alpha=cloud*(0.35+overhead*0.65)*smoothstep(0.0,0.25,uAmount)*0.88;
 
       vec3 col=mix(vec3(0.18,0.22,0.27),vec3(0.055,0.075,0.095),cloud);
+      float lit=uFlash*(0.25+0.75*cloud)*(0.4+overhead*0.6);
+      col+=vec3(0.55,0.68,1.0)*lit*1.6;
+      alpha=clamp(alpha+lit*0.5*smoothstep(0.0,0.25,uAmount),0.0,1.0);
       gl_FragColor=vec4(col,alpha);
     }
   `
@@ -296,7 +300,7 @@ sun.shadow.bias = -0.0002;
 sun.shadow.normalBias = 0.02;
 scene.add(sun);
 scene.add(sun.target);
-
+const _sunOff = new THREE.Vector3();
 const rimLight = new THREE.DirectionalLight(0x6ca9ff, 1);
 rimLight.position.set(-70, 35, -80);
 scene.add(rimLight);
@@ -464,7 +468,7 @@ function addStreetLamp(road, position, side, isHorizontal) {
   bulb.position.set(0, 7.34, -side * 1.68);
   lamp.add(bulb);
   road.add(lamp);
-  lamp.userData = { active: true, collisionRadius: 0.42, road, bulb };
+  lamp.userData={active:true,collisionRadius:0.42,road,bulb,wx:road.position.x+position.x,wz:road.position.z+position.z};
   streetLamps.push(lamp);
 }
 const STREETLAMP_LIGHT_POOL_SIZE = 10;
@@ -495,8 +499,8 @@ function updateStreetLampGroundLighting(dt) {
   streetLampLightCandidates.length = 0;
   for (const lamp of streetLamps) {
     if (!lamp.userData.active || lamp.userData.flight || !lamp.visible) continue;
-    const dx = lamp.position.x - playerPosition.x;
-    const dz = lamp.position.z - playerPosition.z;
+    const dx = lamp.userData.wx - playerPosition.x;
+    const dz = lamp.userData.wz - playerPosition.z;
     const distSq = dx * dx + dz * dz;
     if (distSq <= STREETLAMP_LIGHT_RADIUS_SQ) streetLampLightCandidates.push({ lamp, distSq });
   }
@@ -515,7 +519,7 @@ function updateStreetLampGroundLighting(dt) {
     spot.intensity = 40 * nightFactor;
   }
 }
-function createBatcher(target) {
+function createBatcher(target, shadow=false) {
   const buckets = new Map();
   return {
     add(geometry, material, matrix) {
@@ -526,16 +530,17 @@ function createBatcher(target) {
       buckets.get(material).push(g);
     },
     flush() {
+      const out = [];
       for (const [material, list] of buckets) {
         const merged = mergeGeometries(list, false);
         list.forEach(g => g.dispose());
         if (!merged) continue;
         const mesh = new THREE.Mesh(merged, material);
-        mesh.castShadow = false;
-        mesh.receiveShadow = false;
-        target.add(mesh);
+        mesh.castShadow = shadow; mesh.receiveShadow = shadow;
+        target.add(mesh); out.push(mesh);
       }
       buckets.clear();
+      return out;
     }
   };
 }
@@ -1654,121 +1659,90 @@ function isPointOnRoad(x, z, safetyMargin = 0) {
   if(isPointOnDirtTrack(x, z, safetyMargin))return true;
   return false;
 }
+function bMat(x,y,z,rx=0,ry=0,rz=0){return new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz)),new THREE.Vector3(1,1,1));}
 function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivewayLength=0){
   const building=new THREE.Group();
-  const lodDetails=[];
-  const lodFarDetails=[];
-  building.userData.lodDetails=lodDetails;
-  building.userData.lodFarDetails=lodFarDetails;
-  building.position.copy(position);
-  building.rotation.y=rotation;
-  const swapsAxes=Math.abs(Math.sin(rotation))>0.5;
-  building.userData.collisionHalfWidth=(swapsAxes?depth:width)/2;
-  building.userData.collisionHalfDepth=(swapsAxes?width:depth)/2;
+  building.position.copy(position); building.rotation.y=rotation;
+  const swaps=Math.abs(Math.sin(rotation))>0.5;
+  building.userData.collisionHalfWidth=(swaps?depth:width)/2;
+  building.userData.collisionHalfDepth=(swaps?width:depth)/2;
   building.userData.dimensions={width,depth,height,materialIndex};
-  const wallMaterial=buildingMaterials[materialIndex%buildingMaterials.length];
-  const twoStory=height>7;
-  const mesh=(geo,mat,x,y,z,far=null)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);building.add(m);if(far===true)lodFarDetails.push(m);else if(far===false)lodDetails.push(m);return m;};
+  const wallMaterial=buildingMaterials[materialIndex%buildingMaterials.length], twoStory=height>7;
+  const core=createBatcher(building,true), mid=createBatcher(building), near=createBatcher(building);
+  const P=(b,geo,mat,x,y,z,rx=0,ry=0,rz=0)=>b.add(geo,mat,bMat(x,y,z,rx,ry,rz));
+  const B=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
   if(drivewayLength>0){
-    mesh(new THREE.BoxGeometry(2.8,0.045,drivewayLength),drivewayMaterial,0,0.025,depth/2+drivewayLength/2,true);
-    for(let i=0;i<3;i++)mesh(new THREE.BoxGeometry(2.82,0.01,0.03),houseGarageMaterial,0,0.05,depth/2+drivewayLength*((i+1)/4),true);
-    mesh(new THREE.CylinderGeometry(0.035,0.045,0.95,8),mailboxPostMaterial,-1.7,0.475,depth/2+drivewayLength-0.3,true);
-    mesh(new RoundedBoxGeometry(0.16,0.18,0.36,2,0.05),mailboxMaterial,-1.7,0.98,depth/2+drivewayLength-0.3,true);
+    P(mid,B(2.8,0.045,drivewayLength),drivewayMaterial,0,0.025,depth/2+drivewayLength/2);
+    for(let i=0;i<3;i++)P(mid,B(2.82,0.01,0.03),houseGarageMaterial,0,0.05,depth/2+drivewayLength*((i+1)/4));
+    P(mid,new THREE.CylinderGeometry(0.035,0.045,0.95,8),mailboxPostMaterial,-1.7,0.475,depth/2+drivewayLength-0.3);
+    P(mid,new RoundedBoxGeometry(0.16,0.18,0.36,2,0.05),mailboxMaterial,-1.7,0.98,depth/2+drivewayLength-0.3);
   }
-  mesh(new THREE.BoxGeometry(width,height,depth,3,3,3),wallMaterial,0,height/2,0);
-  mesh(new THREE.BoxGeometry(width+0.05,0.1,depth+0.05),houseTrimMaterial,0,height*0.52,0,true).visible=twoStory;
-  mesh(new THREE.BoxGeometry(width+0.18,0.35,depth+0.18),foundationMaterial,0,0.18,0,true);
-  mesh(new THREE.BoxGeometry(width+0.12,0.12,depth+0.12),houseTrimMaterial,0,0.38,0,true);
+  P(core,new THREE.BoxGeometry(width,height,depth,3,3,3),wallMaterial,0,height/2,0);
+  if(twoStory)P(mid,B(width+0.05,0.1,depth+0.05),houseTrimMaterial,0,height*0.52,0);
+  P(mid,B(width+0.18,0.35,depth+0.18),foundationMaterial,0,0.18,0);
+  P(mid,B(width+0.12,0.12,depth+0.12),houseTrimMaterial,0,0.38,0);
   const ventCount=Math.max(2,Math.round(width/5));
-  for(let i=0;i<ventCount;i++)mesh(new THREE.BoxGeometry(0.35,0.14,0.02),ventMaterial,((i+0.5)/ventCount-0.5)*width*0.85,0.28,depth/2+0.1,true);
-  const roofHeight=THREE.MathUtils.clamp(height*0.22,1.5,2.4);
-  const roofAngle=Math.atan2(roofHeight,width*0.5);
-  const roofPanelGeometry=new THREE.BoxGeometry(width*0.59,0.22,depth+0.72);
-  mesh(roofPanelGeometry,houseRoofMaterial,-width*0.245,height+roofHeight*0.5,0).rotation.z=roofAngle;
-  mesh(roofPanelGeometry,houseRoofMaterial,width*0.245,height+roofHeight*0.5,0).rotation.z=-roofAngle;
-  for(const side of [-1,1]){
-    const eaveDrop=width*0.295*Math.tan(roofAngle);
-    mesh(new THREE.BoxGeometry(0.09,0.09,depth+0.78),gutterMaterial,side*width*0.497,height-eaveDrop+0.02,0,true);
-  }
-  const roofFront=mesh(new THREE.BoxGeometry(width*0.95,0.12,0.18),houseTrimMaterial,0,height+0.12,depth/2+0.38,true);
-  const roofBack=roofFront.clone();
-  roofBack.position.z=-depth/2-0.38;
-  building.add(roofBack);
-  lodFarDetails.push(roofBack);
-  mesh(new THREE.BoxGeometry(width*0.1,0.2,depth+0.9),houseMetalMaterial,0,height+roofHeight,0);
-  mesh(new THREE.BoxGeometry(width*0.13,0.1,depth+0.96),houseTrimMaterial,0,height+roofHeight+0.1,0,true);
-  for(const zSide of [-1,1]){
-    const gableVent=mesh(new THREE.CylinderGeometry(0.28,0.28,0.06,6),ventMaterial,0,height+roofHeight*0.55,zSide*(depth/2+0.34),false);
-    gableVent.rotation.x=Math.PI/2;
-    gableVent.rotation.z=Math.PI/6;
-  }
-  const windowWidth=Math.min(1.35,width*0.19);
-  const windowHeight=Math.min(1.25,height*0.2);
-  function addWindow(x,y,z,rotationY=0){
-    const wg=new THREE.Group();
-    const add=(geo,mat,px,py,pz)=>{const m=new THREE.Mesh(geo,mat);m.position.set(px,py,pz);wg.add(m);return m;};
-    add(new THREE.BoxGeometry(windowWidth,windowHeight,0.07),Math.random()<LIT_WINDOW_CHANCE?litWindowMaterial:houseGlassMaterial,0,0,0.025);
-    const ft=0.09;
-    add(new THREE.BoxGeometry(windowWidth+0.16,ft,0.11),houseTrimMaterial,0,windowHeight/2+0.05,0);
-    add(new THREE.BoxGeometry(windowWidth+0.16,ft,0.11),houseTrimMaterial,0,-windowHeight/2-0.05,0);
-    add(new THREE.BoxGeometry(windowWidth+0.3,0.06,0.16),houseTrimMaterial,0,-windowHeight/2-0.13,0.03);
-    add(new THREE.BoxGeometry(ft,windowHeight+0.16,0.11),houseTrimMaterial,-windowWidth/2-0.05,0,0);
-    add(new THREE.BoxGeometry(ft,windowHeight+0.16,0.11),houseTrimMaterial,windowWidth/2+0.05,0,0);
-    add(new THREE.BoxGeometry(0.055,windowHeight,0.12),houseTrimMaterial,0,0,0);
-    add(new THREE.BoxGeometry(windowWidth,0.055,0.12),houseTrimMaterial,0,0,0);
-    for(const side of [-1,1])add(new THREE.BoxGeometry(windowWidth*0.42,windowHeight+0.16,0.05),shutterMaterial,side*(windowWidth/2+0.05+windowWidth*0.24),0,-0.01);
-    wg.position.set(x,y,z);
-    wg.rotation.y=rotationY;
-    building.add(wg);
-    lodDetails.push(wg);
-  }
-  const frontWindowCount=width>12?3:2;
-  const floorY=twoStory?[height*0.32,height*0.74]:[height*0.58];
-  for(const fy of floorY)for(let i=0;i<frontWindowCount;i++)addWindow(((i+1)/(frontWindowCount+1)-0.5)*width*0.72,fy,depth/2+0.055,0);
+  for(let i=0;i<ventCount;i++)P(mid,B(0.35,0.14,0.02),ventMaterial,((i+0.5)/ventCount-0.5)*width*0.85,0.28,depth/2+0.1);
+  const roofHeight=THREE.MathUtils.clamp(height*0.22,1.5,2.4), roofAngle=Math.atan2(roofHeight,width*0.5);
+  const roofGeo=B(width*0.59,0.22,depth+0.72);
+  P(core,roofGeo,houseRoofMaterial,-width*0.245,height+roofHeight*0.5,0,0,0,roofAngle);
+  P(core,roofGeo,houseRoofMaterial,width*0.245,height+roofHeight*0.5,0,0,0,-roofAngle);
+  for(const s of [-1,1])P(mid,B(0.09,0.09,depth+0.78),gutterMaterial,s*width*0.497,height-width*0.295*Math.tan(roofAngle)+0.02,0);
+  for(const z of [depth/2+0.38,-depth/2-0.38])P(mid,B(width*0.95,0.12,0.18),houseTrimMaterial,0,height+0.12,z);
+  P(core,B(width*0.1,0.2,depth+0.9),houseMetalMaterial,0,height+roofHeight,0);
+  P(mid,B(width*0.13,0.1,depth+0.96),houseTrimMaterial,0,height+roofHeight+0.1,0);
+  for(const zs of [-1,1])P(near,new THREE.CylinderGeometry(0.28,0.28,0.06,6),ventMaterial,0,height+roofHeight*0.55,zs*(depth/2+0.34),Math.PI/2,0,Math.PI/6);
+  const ww=Math.min(1.35,width*0.19), wh=Math.min(1.25,height*0.2);
+  const addWindow=(x,y,z,ry=0)=>{
+    const M=bMat(x,y,z,0,ry,0), w=(geo,mat,px,py,pz)=>near.add(geo,mat,M.clone().multiply(bMat(px,py,pz))), ft=0.09;
+    w(B(ww,wh,0.07),Math.random()<LIT_WINDOW_CHANCE?litWindowMaterial:houseGlassMaterial,0,0,0.025);
+    w(B(ww+0.16,ft,0.11),houseTrimMaterial,0,wh/2+0.05,0); w(B(ww+0.16,ft,0.11),houseTrimMaterial,0,-wh/2-0.05,0);
+    w(B(ww+0.3,0.06,0.16),houseTrimMaterial,0,-wh/2-0.13,0.03);
+    w(B(ft,wh+0.16,0.11),houseTrimMaterial,-ww/2-0.05,0,0); w(B(ft,wh+0.16,0.11),houseTrimMaterial,ww/2+0.05,0,0);
+    w(B(0.055,wh,0.12),houseTrimMaterial,0,0,0); w(B(ww,0.055,0.12),houseTrimMaterial,0,0,0);
+    for(const s of [-1,1])w(B(ww*0.42,wh+0.16,0.05),shutterMaterial,s*(ww/2+0.05+ww*0.24),0,-0.01);
+  };
+  const fwc=width>12?3:2, floorY=twoStory?[height*0.32,height*0.74]:[height*0.58];
+  for(const fy of floorY)for(let i=0;i<fwc;i++)addWindow(((i+1)/(fwc+1)-0.5)*width*0.72,fy,depth/2+0.055,0);
   if(width>11)for(const fy of floorY){addWindow(-width*0.25,fy,-depth/2-0.055,Math.PI);addWindow(width*0.25,fy,-depth/2-0.055,Math.PI);}
   if(depth>7){
-    const sideWindowCount=Math.max(2,Math.floor(depth/5));
-    for(const fy of floorY)for(let i=0;i<sideWindowCount;i++){
-      const z=((i+1)/(sideWindowCount+1)-0.5)*depth*0.72;
-      addWindow(-width/2-0.055,fy,z,Math.PI/2);
-      addWindow(width/2+0.055,fy,z,-Math.PI/2);
-    }
+    const n=Math.max(2,Math.floor(depth/5));
+    for(const fy of floorY)for(let i=0;i<n;i++){const z=((i+1)/(n+1)-0.5)*depth*0.72;addWindow(-width/2-0.055,fy,z,Math.PI/2);addWindow(width/2+0.055,fy,z,-Math.PI/2);}
   }
-  const doorWidth=Math.min(1.15,width*0.15);
-  const doorHeight=Math.min(2.25,height*0.4);
-  mesh(new THREE.BoxGeometry(doorWidth,doorHeight,0.12),doorMaterial,0,doorHeight/2+0.35,depth/2+0.07,false);
-  mesh(new THREE.BoxGeometry(doorWidth*0.3,doorHeight*0.35,0.03),houseGlassMaterial,0,doorHeight*0.72+0.35,depth/2+0.135,false);
-  mesh(new THREE.BoxGeometry(doorWidth+0.25,0.14,0.16),houseTrimMaterial,0,doorHeight+0.42,depth/2+0.09,false);
-  mesh(new THREE.BoxGeometry(0.13,doorHeight,0.16),houseTrimMaterial,-doorWidth/2-0.06,doorHeight/2+0.35,depth/2+0.09,false);
-  mesh(new THREE.BoxGeometry(0.13,doorHeight,0.16),houseTrimMaterial,doorWidth/2+0.06,doorHeight/2+0.35,depth/2+0.09,false);
-  mesh(new THREE.SphereGeometry(0.055,8,6),houseMetalMaterial,doorWidth*0.27,doorHeight*0.48+0.35,depth/2+0.15,true);
-  const porchWidth=Math.min(width*0.42,5.5);
-  mesh(new THREE.BoxGeometry(porchWidth,0.18,1.65),houseWoodMaterial,0,0.1,depth/2+0.85,true);
-  mesh(new THREE.BoxGeometry(porchWidth+0.25,0.14,1.8),houseRoofMaterial,0,3,depth/2+0.85,true);
-  const porchRailHeight=0.85;
-  for(const x of [-porchWidth/2+0.35,-porchWidth/6,porchWidth/6,porchWidth/2-0.35])mesh(new THREE.BoxGeometry(0.06,porchRailHeight,0.06),houseTrimMaterial,x,porchRailHeight/2+0.19,depth/2+1.6,true);
-  mesh(new THREE.BoxGeometry(porchWidth-0.5,0.06,0.06),houseTrimMaterial,0,porchRailHeight+0.19,depth/2+1.6,true);
-  for(const x of [-porchWidth/2+0.25,porchWidth/2-0.25])mesh(new THREE.BoxGeometry(0.18,1.7,0.18),houseTrimMaterial,x,0.95,depth/2+1.42,true);
-  mesh(new THREE.BoxGeometry(Math.min(1.7,porchWidth*0.45),0.18,0.55),houseTrimMaterial,0,0.1,depth/2+1.9,true);
+  const dw=Math.min(1.15,width*0.15), dh=Math.min(2.25,height*0.4);
+  P(near,B(dw,dh,0.12),doorMaterial,0,dh/2+0.35,depth/2+0.07);
+  P(near,B(dw*0.3,dh*0.35,0.03),houseGlassMaterial,0,dh*0.72+0.35,depth/2+0.135);
+  P(near,B(dw+0.25,0.14,0.16),houseTrimMaterial,0,dh+0.42,depth/2+0.09);
+  P(near,B(0.13,dh,0.16),houseTrimMaterial,-dw/2-0.06,dh/2+0.35,depth/2+0.09);
+  P(near,B(0.13,dh,0.16),houseTrimMaterial,dw/2+0.06,dh/2+0.35,depth/2+0.09);
+  P(mid,new THREE.SphereGeometry(0.055,8,6),houseMetalMaterial,dw*0.27,dh*0.48+0.35,depth/2+0.15);
+  const pw=Math.min(width*0.42,5.5), rh=0.85;
+  P(mid,B(pw,0.18,1.65),houseWoodMaterial,0,0.1,depth/2+0.85);
+  P(mid,B(pw+0.25,0.14,1.8),houseRoofMaterial,0,3,depth/2+0.85);
+  for(const x of [-pw/2+0.35,-pw/6,pw/6,pw/2-0.35])P(mid,B(0.06,rh,0.06),houseTrimMaterial,x,rh/2+0.19,depth/2+1.6);
+  P(mid,B(pw-0.5,0.06,0.06),houseTrimMaterial,0,rh+0.19,depth/2+1.6);
+  for(const x of [-pw/2+0.25,pw/2-0.25])P(mid,B(0.18,1.7,0.18),houseTrimMaterial,x,0.95,depth/2+1.42);
+  P(mid,B(Math.min(1.7,pw*0.45),0.18,0.55),houseTrimMaterial,0,0.1,depth/2+1.9);
   if(width>11){
-    const garageWidth=width*0.32;
-    const garageHeight=3;
-    mesh(new THREE.BoxGeometry(garageWidth,garageHeight,0.13),houseGarageMaterial,width*0.27,garageHeight/2+0.12,depth/2+0.08,false);
-    for(let i=0;i<5;i++)mesh(new THREE.BoxGeometry(garageWidth*0.88,0.045,0.15),houseMetalMaterial,width*0.27,0.35+i*(garageHeight/5),depth/2+0.16,false);
-    mesh(new THREE.BoxGeometry(garageWidth+0.16,0.12,0.17),houseTrimMaterial,width*0.27,garageHeight+0.2,depth/2+0.08,true);
-    mesh(new THREE.BoxGeometry(0.12,0.16,0.08),lampGlowMaterial,width*0.27-garageWidth/2-0.15,garageHeight*0.75+0.12,depth/2+0.1,true);
+    const gw=width*0.32, gh=3;
+    P(near,B(gw,gh,0.13),houseGarageMaterial,width*0.27,gh/2+0.12,depth/2+0.08);
+    for(let i=0;i<5;i++)P(near,B(gw*0.88,0.045,0.15),houseMetalMaterial,width*0.27,0.35+i*(gh/5),depth/2+0.16);
+    P(mid,B(gw+0.16,0.12,0.17),houseTrimMaterial,width*0.27,gh+0.2,depth/2+0.08);
+    P(mid,B(0.12,0.16,0.08),lampGlowMaterial,width*0.27-gw/2-0.15,gh*0.75+0.12,depth/2+0.1);
   }
   if(height>6){
     const cx=width*0.22,cy=height+roofHeight*0.65,cz=-depth*0.12;
-    mesh(new THREE.BoxGeometry(0.65,1.5,0.65),houseTrimMaterial,cx,cy,cz,false);
-    mesh(new THREE.BoxGeometry(0.82,0.12,0.82),houseMetalMaterial,cx,cy+0.78,cz,true);
-    mesh(new THREE.BoxGeometry(0.58,0.1,0.58),houseTrimMaterial,cx,cy+0.86,cz,true);
+    P(near,B(0.65,1.5,0.65),houseTrimMaterial,cx,cy,cz);
+    P(mid,B(0.82,0.12,0.82),houseMetalMaterial,cx,cy+0.78,cz);
+    P(mid,B(0.58,0.1,0.58),houseTrimMaterial,cx,cy+0.86,cz);
   }
-  const acX=-width*0.28,acY=0.9,acZ=-depth/2-0.38;
-  mesh(new THREE.BoxGeometry(0.85,0.6,0.7),houseMetalMaterial,acX,acY,acZ,true);
-  mesh(new THREE.BoxGeometry(0.92,0.08,0.76),houseTrimMaterial,acX,acY+0.34,acZ,true);
-  mesh(new THREE.CylinderGeometry(0.18,0.18,0.04,12),houseGarageMaterial,acX,acY,acZ-0.36,true).rotation.x=Math.PI/2;
-  building.traverse(object=>{object.castShadow=true;object.receiveShadow=true;});
+  const acX=-width*0.28,acZ=-depth/2-0.38;
+  P(mid,B(0.85,0.6,0.7),houseMetalMaterial,acX,0.9,acZ);
+  P(mid,B(0.92,0.08,0.76),houseTrimMaterial,acX,1.24,acZ);
+  P(mid,new THREE.CylinderGeometry(0.18,0.18,0.04,12),houseGarageMaterial,acX,0.9,acZ-0.36,Math.PI/2);
+  core.flush();
+  building.userData.lodFarDetails=mid.flush();
+  building.userData.lodDetails=near.flush();
   scene.add(building);
   structures.push({object:building,type:'building',destroyed:false});
 }
@@ -1855,7 +1829,7 @@ function createHouseDebris(building, tornado) {
   windOffset.y = 0;
   const radialDirection = windOffset.lengthSq() > 0.001 ? windOffset.normalize() : new THREE.Vector3(1, 0, 0);
   const tangentialDirection = new THREE.Vector3(-radialDirection.z, 0, radialDirection.x).multiplyScalar(tornado.spinDirection);
-  const windStrength = { EF3: 10, EF4: 17, EF5: 25 }[tornado.class.name] || 8;
+  const windStrength = { EF3: 10, EF4: 17, EF5: 25 ,EF6: 40}[tornado.class.name] || 8;
   const worldRotation = building.getWorldQuaternion(new THREE.Quaternion());
   function addFragment(localPosition, dimensions, material, life = THREE.MathUtils.randFloat(5, 9)) {
     const fragment = new THREE.Mesh(new THREE.BoxGeometry(dimensions.x, dimensions.y, dimensions.z), material.clone());
@@ -1952,28 +1926,22 @@ function breakStreetLamp(lamp, tornado) {
   };
 }
 function updateStreetLamps(dt){
-  const playerPosition=vehicleGroup.position;
+  const p=vehicleGroup.position;
   for(const lamp of streetLamps){
-    if(lamp.userData.flight){
-      const flight=lamp.userData.flight;
-      flight.life-=dt;
-      lamp.position.addScaledVector(flight.velocity,dt);
-      flight.velocity.y-=8*dt;
-      lamp.rotation.x+=flight.spin.x*dt;
-      lamp.rotation.y+=flight.spin.y*dt;
-      lamp.rotation.z+=flight.spin.z*dt;
-      if(flight.life<=0){lamp.userData.flight=null;lamp.visible=false;}
+    const ud=lamp.userData, f=ud.flight;
+    if(f){
+      f.life-=dt; lamp.position.addScaledVector(f.velocity,dt); f.velocity.y-=8*dt;
+      lamp.rotation.x+=f.spin.x*dt; lamp.rotation.y+=f.spin.y*dt; lamp.rotation.z+=f.spin.z*dt;
+      if(f.life<=0){ud.flight=null;lamp.visible=false;}
       continue;
     }
-    if(!lamp.userData.active)continue;
-    if(!lamp.userData.road||lamp.userData.road.parent!==scene){lamp.userData.active=false;continue;}
-    const dx=lamp.position.x-playerPosition.x;
-    const dz=lamp.position.z-playerPosition.z;
+    if(!ud.active)continue;
+    if(!ud.road||ud.road.parent!==scene){ud.active=false;continue;}
+    const dx=ud.wx-p.x,dz=ud.wz-p.z;
     lamp.visible=dx*dx+dz*dz<=STREETLIGHT_RENDER_DISTANCE_SQ;
     if(!lamp.visible)continue;
-    const lampPosition=lamp.getWorldPosition(scratchLampWorldPos);
-    const tornado=tornadoes.find(candidate=>{const tx=lampPosition.x-candidate.group.position.x;const tz=lampPosition.z-candidate.group.position.z;return tx*tx+tz*tz<=candidate.dangerRadius*candidate.dangerRadius;});
-    if(tornado)breakStreetLamp(lamp,tornado);
+    const t=tornadoHitting(ud.wx,ud.wz);
+    if(t)breakStreetLamp(lamp,t);
   }
 }
 function updateStructures(dt) {
@@ -1987,6 +1955,7 @@ function updateStructures(dt) {
         structure.destroyed = true;
         scene.remove(structure.object);
         createHouseDebris(structure.object, structure.sourceTornado);
+        structure.object.traverse(o=>{if(o.geometry)o.geometry.dispose();});
       }
       continue;
     }
@@ -2024,29 +1993,46 @@ const groundDebris = [];
 let lightningFlash = 0;
 let hemiFlash = 0;
 let thunderTimer = THREE.MathUtils.randFloat(10, 40) / 1.2;
+
 const rainGroup = new THREE.Group();
-const rainCount = 200;
-const rainPositions = new Float32Array(rainCount * 3);
-const rainSpeeds = new Float32Array(rainCount);
+const RAIN_COUNT = 3000, RAIN_AREA = 90, RAIN_HEIGHT = 60;
 let devVehicleAccess=false;
-for (let i = 0; i < rainCount; i++) {
-  rainPositions[i * 3] = THREE.MathUtils.randFloatSpread(70);
-  rainPositions[i * 3 + 1] = THREE.MathUtils.randFloat(2, 52);
-  rainPositions[i * 3 + 2] = THREE.MathUtils.randFloatSpread(70);
-  rainSpeeds[i] = THREE.MathUtils.randFloat(28, 38);
+const rainUniforms = {
+  uTime:{value:0}, uOpacity:{value:0}, uArea:{value:RAIN_AREA}, uHeight:{value:RAIN_HEIGHT},
+  uOrigin:{value:new THREE.Vector3()}, uColor:{value:new THREE.Color(0x9cc7e8)}
+};
+const rainMaterial = new THREE.ShaderMaterial({
+  uniforms: rainUniforms, transparent:true, depthWrite:false,
+  vertexShader:`
+    attribute vec3 aOffset; attribute vec2 aSpeedLen;
+    uniform float uTime,uArea,uHeight; uniform vec3 uOrigin;
+    varying float vFade;
+    void main(){
+      float y = mod(aOffset.y - aSpeedLen.x*uTime, uHeight);
+      vec2 xz = mod(aOffset.xz - uOrigin.xz + uArea*0.5, uArea) - uArea*0.5;
+      vec3 p = position; p.y *= aSpeedLen.y;
+      p += vec3(xz.x, y, xz.y);
+      vFade = smoothstep(0.0,5.0,y) * smoothstep(uHeight,uHeight-10.0,y);
+      gl_Position = projectionMatrix*modelViewMatrix*vec4(p,1.0);
+    }`,
+  fragmentShader:`uniform vec3 uColor; uniform float uOpacity; varying float vFade;
+    void main(){ gl_FragColor = vec4(uColor, uOpacity*vFade); }`
+});
+const rainBase = new THREE.BoxGeometry(0.018,1,0.018); rainBase.translate(0,0.5,0);
+const rainGeo = new THREE.InstancedBufferGeometry();
+rainGeo.index = rainBase.index;
+rainGeo.setAttribute('position', rainBase.attributes.position);
+rainGeo.instanceCount = RAIN_COUNT;
+{
+  const off = new Float32Array(RAIN_COUNT*3), sl = new Float32Array(RAIN_COUNT*2);
+  for (let i=0;i<RAIN_COUNT;i++){
+    off[i*3]=Math.random()*RAIN_AREA; off[i*3+1]=Math.random()*RAIN_HEIGHT; off[i*3+2]=Math.random()*RAIN_AREA;
+    sl[i*2]=THREE.MathUtils.randFloat(28,38); sl[i*2+1]=THREE.MathUtils.randFloat(0.9,1.8);
+  }
+  rainGeo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(off,3));
+  rainGeo.setAttribute('aSpeedLen', new THREE.InstancedBufferAttribute(sl,2));
 }
-const rainGeometry = new THREE.BoxGeometry(0.035, 1, 0.035);
-const rainMaterial = new THREE.MeshBasicMaterial({ color: 0x9cc7e8, transparent: true, opacity: 0.62, depthWrite: false });
-const rain = new THREE.InstancedMesh(rainGeometry, rainMaterial, rainCount);
-const rainDrop = new THREE.Object3D();
-for (let i = 0; i < rainCount; i++) {
-  const streakLength = THREE.MathUtils.clamp(rainSpeeds[i] * 0.045, 0.9, 1.8);
-  rainDrop.position.set(rainPositions[i * 3], rainPositions[i * 3 + 1] - streakLength / 2, rainPositions[i * 3 + 2]);
-  rainDrop.scale.set(1, streakLength, 1);
-  rainDrop.updateMatrix();
-  rain.setMatrixAt(i, rainDrop.matrix);
-}
-rain.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+const rain = new THREE.Mesh(rainGeo, rainMaterial);
 rain.frustumCulled = false;
 rainGroup.add(rain);
 rainGroup.visible = false;
@@ -2065,9 +2051,21 @@ function setRain(enabled, duration = 150){
   rainDuration = enabled ? duration : 0;
   if(!enabled) rainTarget = 0;
 }
-
-let rainUpdateAccumulator=0;
-const RAIN_UPDATE_INTERVAL=1/60;
+let lastWeatherVersion=-1;
+function syncServerWeather(){
+  if(!networkSystem.isConnected())return;
+  if(devEventSystem.isActive()){lastWeatherVersion=-1;return;}
+  const w=networkSystem.getRemoteWeather();
+  if(w&&w.version!==lastWeatherVersion){
+    lastWeatherVersion=w.version;
+    if(w.raining){
+      setRain(true,Math.max(5,w.duration-w.elapsed));
+      if(w.elapsed>2)rainStormAmount=Math.max(rainStormAmount,Math.min(1,w.elapsed/RAIN_CLOUD_FORM_TIME));
+    }else setRain(false);
+  }
+  if(rainStormAmount>0.3)for(const s of networkSystem.drainThunder())spawnLightning(s.x,s.z,s.size);
+  else networkSystem.drainThunder();
+}
 
 function updateRain(dt){
   if(rainWanted && rainDuration > 0){
@@ -2085,7 +2083,9 @@ function updateRain(dt){
   rainAmount=moveToward(rainAmount,rainTarget,rainRate*dt);
 
   rainGroup.visible=rainAmount>0.01;
-  rainMaterial.opacity=0.08+rainAmount*0.58;
+  rainUniforms.uOpacity.value=0.08+rainAmount*0.5;
+  rainUniforms.uTime.value+=dt;
+  rainUniforms.uOrigin.value.copy(vehicle.position);
 
   // audio fades with the rain
   if(rainAmount>0.01){
@@ -2095,47 +2095,59 @@ function updateRain(dt){
     rainAudio.pause();
     rainAudio.currentTime=0;
   }
-
   rainGroup.position.set(vehicle.position.x,0,vehicle.position.z);
-
-  // ===== RAIN PARTICLES =====
-  rainUpdateAccumulator+=dt;
-  if(rainUpdateAccumulator<RAIN_UPDATE_INTERVAL)return;
-
-  const updateDt=rainUpdateAccumulator;
-  rainUpdateAccumulator=0;
-
-  for(let i=0;i<rainCount;i++){
-    const x=i*3;
-    const y=x+1;
-    const z=x+2;
-
-    rainPositions[y]-=rainSpeeds[i]*updateDt;
-
-    if(rainPositions[y]<=0){
-      rainPositions[x]=THREE.MathUtils.randFloatSpread(70);
-      rainPositions[y]=THREE.MathUtils.randFloat(35,55);
-      rainPositions[z]=THREE.MathUtils.randFloatSpread(70);
+}
+const SPLASH_MAX=80, splashes=Array.from({length:SPLASH_MAX},()=>({x:0,y:0,z:0,age:9,life:0.4}));
+const splashGeo=new THREE.RingGeometry(0.6,1,16); splashGeo.rotateX(-Math.PI/2);
+const splashMesh=new THREE.InstancedMesh(splashGeo,new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}),SPLASH_MAX);
+splashMesh.frustumCulled=false; splashMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(splashMesh);
+let splashCursor=0,splashAcc=0;
+const _sM=new THREE.Matrix4(),_sC=new THREE.Color(),_sQ=new THREE.Quaternion(),_sP=new THREE.Vector3(),_sS=new THREE.Vector3();
+function updateSplashes(dt){
+  splashMesh.visible=rainAmount>0.01;
+  if(!splashMesh.visible)return;
+  if(vehicle.position.y<3){
+    splashAcc+=dt*60*rainAmount;
+    while(splashAcc>=1){
+      splashAcc--;
+      const s=splashes[splashCursor++%SPLASH_MAX],a=Math.random()*6.283,r=Math.sqrt(Math.random())*28;
+      s.x=vehicle.position.x+Math.cos(a)*r; s.z=vehicle.position.z+Math.sin(a)*r; s.y=0.12; s.age=0; s.life=0.3+Math.random()*0.2;
     }
-
-    const streakLength=THREE.MathUtils.clamp(
-      rainSpeeds[i]*0.045,
-      0.9,
-      1.8
-    );
-
-    rainDrop.position.set(
-      rainPositions[x],
-      rainPositions[y]-streakLength/2,
-      rainPositions[z]
-    );
-
-    rainDrop.scale.set(1,streakLength,1);
-    rainDrop.updateMatrix();
-    rain.setMatrixAt(i,rainDrop.matrix);
   }
+  for(let i=0;i<SPLASH_MAX;i++){
+    const s=splashes[i]; s.age+=dt;
+    const t=Math.min(1,s.age/s.life), alive=s.age<s.life;
+    _sS.setScalar(alive?0.12+t*0.8:0.0001);
+    _sM.compose(_sP.set(s.x,s.y,s.z),_sQ,_sS);
+    splashMesh.setMatrixAt(i,_sM);
+    splashMesh.setColorAt(i,_sC.setScalar(alive?0.6*(1-t):0));
+  }
+  splashMesh.instanceMatrix.needsUpdate=true; splashMesh.instanceColor.needsUpdate=true;
+}
 
-  rain.instanceMatrix.needsUpdate=true;
+const dropCv=document.createElement('canvas');
+dropCv.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:1';
+document.body.appendChild(dropCv);
+const dropCtx=dropCv.getContext('2d'), drops=[]; let dropAcc=0,dropActive=false;
+const resizeDropCv=()=>{dropCv.width=innerWidth;dropCv.height=innerHeight;}; resizeDropCv(); addEventListener('resize',resizeDropCv);
+function updateLensDrops(dt){
+  const on=rainAmount>0.5&&cameraPitch<0.6;
+  if(!on&&!drops.length){ if(dropActive){dropCtx.clearRect(0,0,dropCv.width,dropCv.height);dropActive=false;} return; }
+  dropActive=true;
+  if(on){
+    dropAcc+=dt*(2+Math.abs(vehicle.velocity)*0.08)*rainAmount;
+    while(dropAcc>=1&&drops.length<50){dropAcc--;drops.push({x:Math.random()*dropCv.width,y:Math.random()*dropCv.height*0.8,r:2+Math.random()*5,life:2.5+Math.random()*3,vy:0});}
+    dropAcc%=1;
+  }
+  dropCtx.clearRect(0,0,dropCv.width,dropCv.height);
+  for(let i=drops.length-1;i>=0;i--){
+    const d=drops[i]; d.life-=dt;
+    if(d.life<=0){drops.splice(i,1);continue;}
+    if(d.r>4.5){d.vy+=dt*40*(d.r/7);d.y+=d.vy*dt;}
+    const a=Math.min(1,d.life)*0.55, g=dropCtx.createRadialGradient(d.x-d.r*0.3,d.y-d.r*0.3,0,d.x,d.y,d.r);
+    g.addColorStop(0,`rgba(255,255,255,${a})`);g.addColorStop(0.6,`rgba(170,200,230,${a*0.35})`);g.addColorStop(1,'rgba(120,150,190,0)');
+    dropCtx.fillStyle=g;dropCtx.beginPath();dropCtx.ellipse(d.x,d.y,d.r,d.r*1.25,0,0,7);dropCtx.fill();
+  }
 }
 function createLightningBolt(origin, size) {
   const points = [];
@@ -2164,27 +2176,33 @@ function createGroundDebris(position, size) {
     groundDebris.push({ mesh: debris, life: 1.4 });
   }
 }
-function triggerThunder() {
-  const size = THREE.MathUtils.randFloat(5, 9);
-  const angle = Math.random() * Math.PI * 2;
-  const distance = THREE.MathUtils.randFloat(12, 32);
-  const groundPoint = new THREE.Vector3(vehicle.position.x + Math.cos(angle) * distance, 0, vehicle.position.z + Math.sin(angle) * distance);
-  const boltOrigin = groundPoint.clone().add(new THREE.Vector3(0, size * 5, 0));
-  createLightningBolt(boltOrigin, size);
-  lightningLight.position.copy(groundPoint).add(new THREE.Vector3(0, 8, 0));
-  lightningLight.intensity = THREE.MathUtils.randFloat(9, 18);
-  lightningFlash = 1;
-  hemiLight.color.setHex(0xffffff);
-  hemiLight.groundColor.setHex(0xb0d0ff);
-  hemiLight.intensity = 4;
-  hemiFlash = 1;
-  createGroundDebris(groundPoint, size / 5);
-  if (audioUnlocked) {
-    const thunderAudio = new Audio(thunderAudioSources[Math.floor(Math.random() * thunderAudioSources.length)]);
-    thunderAudio.volume = THREE.MathUtils.randFloat(0.55, 0.85);
-    thunderAudio.play().catch(() => {});
+function spawnLightning(gx, gz, size){
+  const dist=Math.hypot(gx-vehicle.position.x,gz-vehicle.position.z);
+  const near=THREE.MathUtils.clamp(1-dist/700,0,1);
+  if(dist<650){
+    const s=size*THREE.MathUtils.clamp(dist/60,1,6);
+    createLightningBolt(new THREE.Vector3(gx,s*5,gz),s);
   }
-  thunderTimer = THREE.MathUtils.randFloat(10, 40) / 1.2;
+  if(dist<120){
+    lightningLight.position.set(gx,8,gz);
+    lightningLight.intensity=THREE.MathUtils.randFloat(9,18);
+    hemiLight.color.setHex(0xffffff); hemiLight.groundColor.setHex(0xb0d0ff); hemiLight.intensity=4; hemiFlash=1;
+    createGroundDebris(new THREE.Vector3(gx,0,gz),size/5);
+  }
+  lightningFlash=Math.max(lightningFlash,0.25+0.75*near);
+  setTimeout(()=>{lightningFlash=Math.max(lightningFlash,0.7*(0.25+0.75*near));},90);
+  if(audioUnlocked){
+    setTimeout(()=>{
+      const a=new Audio(thunderAudioSources[Math.floor(Math.random()*thunderAudioSources.length)]);
+      a.volume=THREE.MathUtils.lerp(0.85,0.12,THREE.MathUtils.clamp(dist/800,0,1));
+      a.play().catch(()=>{});
+    },dist/343*1000);
+  }
+}
+function triggerThunder(){
+  const a=Math.random()*Math.PI*2,d=THREE.MathUtils.randFloat(12,32);
+  spawnLightning(vehicle.position.x+Math.cos(a)*d,vehicle.position.z+Math.sin(a)*d,THREE.MathUtils.randFloat(5,9));
+  thunderTimer=THREE.MathUtils.randFloat(10,40)/1.2;
 }
 const SKY_KEYS = [
   { h: 0,    z: 0x02040c, m: 0x050a1a, o: 0x0a1230 }, // midnight
@@ -2225,8 +2243,8 @@ function updateDayNightCycle(dt){
   const enhancedTwilight=THREE.MathUtils.clamp(twilightFactor+eveningWindow*0.55,0,1);
   sun.color.copy(daySunColor).lerp(duskSunColor,enhancedTwilight).lerp(nightSunColor,1-dayFactor);
   const SUN_HEIGHT=440;
-  sun.position.set(vehicle.position.x+Math.cos(angle)*SUN_ORBIT_RADIUS,vehicle.position.y+sunHeight*SUN_HEIGHT,vehicle.position.z+40);
-  sun.target.position.copy(vehicle.position);
+  _sunOff.set(Math.cos(angle)*SUN_ORBIT_RADIUS, sunHeight*SUN_HEIGHT, 40).setLength(150);
+  sun.position.copy(vehicle.position).add(_sunOff);  sun.target.position.copy(vehicle.position);
   sun.target.updateMatrixWorld();
   sun.intensity=THREE.MathUtils.lerp(0.05,2.2,dayFactor);
   const normalMoon=new THREE.Color(0xe8ecff);
@@ -2337,12 +2355,9 @@ function updateWetGround(dt) {
   if (first) { roadMaterial.needsUpdate = true; groundMaterial.needsUpdate = true; }
 }
 function updateWeather(dt) {
-  const gravity = new THREE.Vector3(0, -18.8, 0);
-  thunderTimer -= dt;
-  if (thunderTimer <= 0) triggerThunder();
-  const nearestTornado = tornadoes.reduce((nearest, tornado) => {
-  const distance = vehicle.position.distanceTo(tornado.group.position);
-  return !nearest || distance < nearest.distance? { tornado, distance }: nearest;}, null);
+  if(!networkSystem.isConnected()&&rainStormAmount>0.5)
+    {thunderTimer-=dt;if(thunderTimer<=0)triggerThunder();}  
+  const nearestTornado=getNearestTornado();
   if (nearestTornado && audioUnlocked) {
     if (tornadoAudio.paused) {tornadoAudio.play().catch(() => {});}
     const tornadoAudioRange = getTornadoAudioRange(nearestTornado.tornado);
@@ -2364,6 +2379,8 @@ function updateWeather(dt) {
   bodyMat.roughness = THREE.MathUtils.lerp(0.38, 0.2, rainAmount);
   lightningLight.intensity = Math.max(0, lightningLight.intensity - dt * 38);
   lightningFlash = Math.max(0, lightningFlash - dt * 4.5);
+  rainStormUniforms.uFlash.value=lightningFlash; 
+  sunsetSkyUniforms.uFlash.value=lightningFlash;
   hemiFlash = Math.max(0, hemiFlash - dt * 8);
   if (hemiFlash <= 0) {
     hemiLight.color.copy(hemiSkyColor);
@@ -2387,7 +2404,7 @@ function updateWeather(dt) {
     piece.life -= dt;
     const velocity = piece.mesh.userData.velocity;
     const spin = piece.mesh.userData.spin;
-    velocity.addScaledVector(gravity, dt);
+    velocity.addScaledVector(_gravity, dt);
     piece.mesh.position.addScaledVector(velocity, dt);
     piece.mesh.rotation.x += spin.x * dt;
     piece.mesh.rotation.y += spin.y * dt;
@@ -3178,6 +3195,7 @@ function stopDrivingAudio() {
 }
 vehicleGroup.position.set(0, 0, 20);
 vehicleGroup.rotation.y = Math.PI;
+vehicleGroup.rotation.order='YXZ';
 const vehicleSpawnPoint = vehicleGroup.position.clone();
 const vehicle = { position: vehicleGroup.position, heading: 0, velocity: 0, externalVelocity: new THREE.Vector3(), maxHealth: 100, health: 100, lastCoreLaunchTornado: null };
 const networkSystem = createNetworkSystem({
@@ -3326,8 +3344,7 @@ function emitVehicleSmoke() {
   const exhaustSide = currentTierIndex % 2 === 0 ? -1 : 1;
   const rearPosition = new THREE.Vector3(exhaustSide * 0.65, settings.yOffset, settings.rearOffset);
   vehicleGroup.localToWorld(rearPosition);
-  const forwardDirection = new THREE.Vector3(Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
-  const backwardDirection = forwardDirection.clone().multiplyScalar(-1);
+const forwardDirection=_tFwd.set(Math.sin(vehicle.heading),0,Math.cos(vehicle.heading));  const backwardDirection = forwardDirection.clone().multiplyScalar(-1);
   const speedFactor = THREE.MathUtils.clamp(Math.abs(vehicle.velocity) / 20, 0.35, 1.8);
   const velocity = backwardDirection.multiplyScalar(THREE.MathUtils.randFloat(0.4, 1.2) * speedFactor);
   velocity.x += THREE.MathUtils.randFloatSpread(settings.spread);
@@ -3337,6 +3354,8 @@ function emitVehicleSmoke() {
   const life = THREE.MathUtils.randFloat(settings.life * 0.75, settings.life * 1.25);
   createVehicleSmokeParticle(rearPosition,velocity,size,life);
 }
+let bodyPitch=0,bodyPitchV=0,bodyRoll=0,bodyRollV=0;
+function spring(x,v,target,k,c,dt){v+=((target-x)*k-v*c)*dt;return [x+v*dt,v];}
 function updateVehicleSmoke(dt) {
   const speed = Math.abs(vehicle.velocity);
   if (speed > 0.5) {
@@ -3437,7 +3456,7 @@ scene.add(vehicleGroup);
 applyVehicleTier(0);
 const TORNADO_DANGER_RADIUS = 40;
 const TORNADO_PROBE_RADIUS = 28;
-const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.9, 0.85];
+const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.9, 0.85,0.2];
 const damageRadiusByTier = [1, 1, 0.75, 0.5, 0.5];
 const nearbyRadiusByTier = [1.5, 1.5, 1.0, 1.0, 1.0];
 const TORNADO_CHECK_INTERVAL = 60;
@@ -3458,20 +3477,20 @@ const TORNADO_OUTER_ZONE_WIDTH = 10;
 const VORTEX_TANGENTIAL_SCALE = 2.8;
 const VORTEX_RADIAL_SUCTION_SCALE = 2.0;
 const VORTEX_OUTER_SUCTION_SCALE = 1.2;
-const VORTEX_SUCTION_BY_CLASS = { EF3: 1.5, EF4: 2, EF5: 3 };
+const VORTEX_SUCTION_BY_CLASS = { EF3: 1.5, EF4: 2, EF5: 3 ,EF6: 6};
 const VORTEX_DRAG_SCALE = 1.5;
 const VORTEX_EJECTION_SCALE = 1.5;
 const VORTEX_LIFT_SCALE = 40;
-const VORTEX_LIFT_BY_CLASS_AND_TIER = { EF3: [18, 3, 0, 0], EF4: [45, 12, 2, 0], EF5: [90, 35, 8, 1] };
+const VORTEX_LIFT_BY_CLASS_AND_TIER = { EF3: [18, 3, 0, 0], EF4: [45, 12, 2, 0], EF5: [90, 35, 8, 1] , EF6: [100, 75, 25, 5]};
 const VEHICLE_GRAVITY = 18.8;
 const CORE_LAUNCH_UPWARD_SPEED = 14;
-const CORE_LAUNCH_SPEED_BY_CLASS = {EF3:5, EF4: 18, EF5: 28 };
+const CORE_LAUNCH_SPEED_BY_CLASS = {EF3:5, EF4: 18, EF5: 28 ,EF6: 45};
 const CORE_LAUNCH_DELAY = 1.25;
 const PROBE_ZONE_DRAG_SCALE = 5.5;
-const RED_ZONE_PULL_SPEED_BY_CLASS = { EF3: [35, 12, 2, 0], EF4: [70, 28, 6, 1], EF5: [140, 65, 15, 3] };
+const RED_ZONE_PULL_SPEED_BY_CLASS = { EF3: [35, 12, 2, 0], EF4: [70, 28, 6, 1], EF5: [140, 65, 15, 3],EF5: [200, 100, 50, 25] };
 const RED_ZONE_DECELERATION_BY_TIER=[5,5,4,3];
 const RED_ZONE_PULL_RESPONSE = 3;
-const RED_ZONE_TANGENTIAL_SPEED_BY_CLASS = { EF1: [0, 0, 0, 0], EF2: [4, 0, 0, 0], EF3: [25, 8, 1, 0], EF4: [55, 22, 4, 0], EF5: [100, 50, 10, 2] };
+const RED_ZONE_TANGENTIAL_SPEED_BY_CLASS = { EF1: [0, 0, 0, 0], EF2: [4, 0, 0, 0], EF3: [25, 8, 1, 0], EF4: [55, 22, 4, 0], EF5: [100, 50, 10, 2],EF5: [100, 100, 50, 20] };
 const RED_ZONE_TANGENTIAL_RESPONSE = 3;
 const tornadoes = [];
 let tornadoPopulationTimer = 0;
@@ -3880,8 +3899,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     reportVoice.volume=0.4;
     setTimeout(()=>{reportVoice.play().catch(()=>{});},9000);
   }
- if(Math.random()<0.5) setRain(true);
-
+  if(!overrides&&Math.random()<0.5) setRain(true);
   const group=new THREE.Group();
   const orbitAngle=Math.random()*Math.PI*2;
   const orbitRadius=parent?parent.dangerRadius*THREE.MathUtils.randFloat(0.55,0.85):0;
@@ -4168,7 +4186,7 @@ function updateVegetation(dt){
       continue;
     }
     if(tree.visible)swayTree(tree);
-    const tornado=tornadoes.find(candidate=>{const dx=tree.position.x-candidate.group.position.x;const dz=tree.position.z-candidate.group.position.z;return dx*dx+dz*dz<=candidate.dangerRadius*candidate.dangerRadius;});
+    const tornado=tornadoHitting(tree.position.x,tree.position.z);
     if(tornado){
       const offset=tree.position.clone().sub(tornado.group.position);
       offset.y=0;
@@ -4844,6 +4862,17 @@ function resolveBypassCollision(){
     return;
   }
 }
+const _tOff=new THREE.Vector3(),_tRad=new THREE.Vector3(),_tTan=new THREE.Vector3(),_tFwd=new THREE.Vector3(),_prevPos=new THREE.Vector3(),_gravity=new THREE.Vector3(0,-18.8,0);
+const _nearest={tornado:null,distance:Infinity};
+function getNearestTornado(){
+  let best=null,bd=Infinity;
+  for(let i=0;i<tornadoes.length;i++){const d=vehicle.position.distanceTo(tornadoes[i].group.position);if(d<bd){bd=d;best=tornadoes[i];}}
+  if(!best)return null; _nearest.tornado=best;_nearest.distance=bd;return _nearest;
+}
+function tornadoHitting(x,z){
+  for(let i=0;i<tornadoes.length;i++){const c=tornadoes[i],dx=x-c.group.position.x,dz=z-c.group.position.z;if(dx*dx+dz*dz<=c.dangerRadius*c.dangerRadius)return c;}
+  return null;
+}
 function getEffectiveRepel(tornado) {
   const tier = VEHICLE_TIERS[currentTierIndex];
   const tivUndeployed = currentTierIndex === 3 && tivDeploymentState !== 'deployed';
@@ -4853,9 +4882,10 @@ function getEffectiveRepel(tornado) {
 }
 function updateVehicle(dt) {
   if (repairSystem.isDestroyed()) return;
-  const previousPosition = vehicle.position.clone();
+  const previousPosition=_prevPos.copy(vehicle.position);
   const previousHeading = vehicle.heading;
   const tier = VEHICLE_TIERS[currentTierIndex];
+  const prevVelocity=vehicle.velocity;
   const tivUndeployed =currentTierIndex === 3 && tivDeploymentState !== 'deployed';
   const tivLocked = currentTierIndex === 3 && tivDeploymentState !== 'retracted';
   const forwardInput = virtualInput.forward;
@@ -4863,10 +4893,7 @@ function updateVehicle(dt) {
   const braking = keys['KeyS'] || keys['ArrowDown'] || forwardInput < -0.1;
   const keyboardTurn = (keys['KeyA'] || keys['ArrowLeft']) ? 1 : (keys['KeyD'] || keys['ArrowRight']) ? -1 : 0;
   const turn = keyboardTurn || -virtualInput.turn;
-  const nearestTornado = tornadoes.reduce((nearest, tornado) => {
-    const distance = vehicle.position.distanceTo(tornado.group.position);
-    return !nearest || distance < nearest.distance ? { tornado, distance } : nearest;
-  }, null);
+  const nearestTornado=getNearestTornado();
   if (currentTierIndex === 1 && chaserDeploymentState !== 'retracted') {
     vehicle.velocity = 0;
     vehicle.externalVelocity.set(0, 0, 0);
@@ -4921,16 +4948,21 @@ function updateVehicle(dt) {
   vehicle.externalVelocity.y *= Math.pow(0.55, dt);
   const drivingSurfaceY=getDrivingSurfaceY(vehicle.position.x,vehicle.position.z,vehicle.position.y);
   const onElevatedSurface=drivingSurfaceY>ROAD_SURFACE_Y+0.5;
-  let targetRampTilt = 0;
-for (const side of BYPASS_SIDES) {
-  const { u, v } = bLocal(side, vehicle.position.x, vehicle.position.z);
-  if (v > 0 || v < -BYPASS.rampDepth) continue;
-  if (BYPASS_RAMP_US[side].some(ru => Math.abs(u - ru) <= BYPASS.width * 0.5)) {
-    targetRampTilt = -Math.atan((BYPASS.deckY - BYPASS.rampBottomY) / BYPASS.rampDepth) * 0.85;
-    break;
+
+  const accelNow=THREE.MathUtils.clamp((vehicle.velocity-prevVelocity)/Math.max(dt,1e-4)/(tier.acceleration*1.4),-1,1);
+  const speedAbs=Math.abs(vehicle.velocity)/tier.speed;
+  let slope=0;
+  if(drivingSurfaceY>ROAD_SURFACE_Y+0.05){
+    const fx=Math.sin(vehicle.heading)*2,fz=Math.cos(vehicle.heading)*2;
+    const yA=getDrivingSurfaceY(vehicle.position.x+fx,vehicle.position.z+fz,vehicle.position.y);
+    const yB=getDrivingSurfaceY(vehicle.position.x-fx,vehicle.position.z-fz,vehicle.position.y);
+    slope=THREE.MathUtils.clamp(Math.atan2(yA-yB,4),-0.15,0.15);
   }
-}
-  vehicleGroup.rotation.x=THREE.MathUtils.lerp(vehicleGroup.rotation.x,targetRampTilt,1-Math.exp(-8*dt));
+  const rollK=0.05/Math.sqrt(tier.weight);
+  [bodyPitch,bodyPitchV]=spring(bodyPitch,bodyPitchV,accelNow*0.03+slope,50,9,dt);
+  [bodyRoll,bodyRollV]=spring(bodyRoll,bodyRollV,-turn*speedAbs*rollK*(tivLocked?0:1),60,9,dt);
+  vehicleGroup.rotation.x=bodyPitch;
+  vehicleGroup.rotation.z=bodyRoll;
 
   if(onElevatedSurface){
     vehicle.position.y=THREE.MathUtils.lerp(
@@ -4952,10 +4984,10 @@ for (const side of BYPASS_SIDES) {
   }
   resolveBypassCollision();
   tornadoes.forEach((tornado) => {
-    const offset = vehicle.position.clone().sub(tornado.group.position);
-    offset.y = 0;
-    const distance = offset.length();
-    if (distance < 0.001) return;
+    const offset=_tOff.copy(vehicle.position).sub(tornado.group.position); offset.y=0;
+    const distance=offset.length(); if(distance<0.001)return;
+    const radialDir=_tRad.copy(offset).multiplyScalar(1/distance);
+    const tangentDir=_tTan.set(-radialDir.z,0,radialDir.x).multiplyScalar(tornado.spinDirection);
     const effectiveStrength = getEffectiveRepel(tornado);
     const tierDangerRadius = tornado.dangerRadius * damageRadiusByTier[currentTierIndex];
     const tierNearbyRadius = tornado.dangerRadius * nearbyRadiusByTier[currentTierIndex];
@@ -4983,8 +5015,7 @@ for (const side of BYPASS_SIDES) {
     }
     const falloff = vortexFalloff(distance, tornado.coreRadius, tornado.outerRadius);
     if (falloff > 0 && effectiveStrength > 0) {
-      const radialDir = offset.clone().normalize();
-      const tangentDir = new THREE.Vector3(-radialDir.z, 0, radialDir.x).multiplyScalar(tornado.spinDirection);
+      
       const strengthFrac = effectiveStrength / 100;
       const classSuction = VORTEX_SUCTION_BY_CLASS[tornado.class.name] || 1;
       const outerSuctionFalloff = THREE.MathUtils.clamp(1 - distance / Math.max(tornado.outerRadius, 0.001), 0, 1);
@@ -4999,8 +5030,8 @@ for (const side of BYPASS_SIDES) {
       vehicle.externalVelocity.y += liftProximity * liftStrength * dt;
       const drag = THREE.MathUtils.clamp(strengthFrac * falloff * VORTEX_DRAG_SCALE * dt, 0, 0.95);
       vehicle.velocity *= 1 - drag;
-      const forwardDirection = new THREE.Vector3(Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
-      if (vehicle.velocity > 0 && forwardDirection.dot(radialDir) < 0) vehicle.velocity *= Math.max(0, 1 - 3 * falloff * dt);
+      const forwardDirection=_tFwd.set(Math.sin(vehicle.heading),0,Math.cos(vehicle.heading));      
+    if (vehicle.velocity > 0 && forwardDirection.dot(radialDir) < 0) vehicle.velocity *= Math.max(0, 1 - 3 * falloff * dt);
       if (distance <= tornado.probeRadius) {
         const probeDrag = THREE.MathUtils.clamp(strengthFrac * PROBE_ZONE_DRAG_SCALE * falloff * dt, 0, 0.95);
         vehicle.velocity *= 1 - probeDrag;
@@ -5008,7 +5039,7 @@ for (const side of BYPASS_SIDES) {
     }
     const redZonePullSpeed = RED_ZONE_PULL_SPEED_BY_CLASS[tornado.class.name]?.[currentTierIndex] || 0;
     if (redZonePullSpeed > 0 && distance <= tierDangerRadius && distance > tornado.coreRadius) {
-      const radialDir = offset.clone().normalize();
+      
       const currentInwardSpeed = -vehicle.externalVelocity.dot(radialDir);
       const speedCorrection = (redZonePullSpeed - currentInwardSpeed) * RED_ZONE_PULL_RESPONSE * dt;
       vehicle.externalVelocity.addScaledVector(radialDir, -speedCorrection);
@@ -5017,8 +5048,7 @@ for (const side of BYPASS_SIDES) {
     }
     const redZoneTangentialSpeed = RED_ZONE_TANGENTIAL_SPEED_BY_CLASS[tornado.class.name]?.[currentTierIndex] || 0;
     if (redZoneTangentialSpeed > 0 && distance <= tierDangerRadius) {
-      const radialDir = offset.clone().normalize();
-      const tangentDir = new THREE.Vector3(-radialDir.z, 0, radialDir.x).multiplyScalar(tornado.spinDirection);
+      
       const currentTangentialSpeed = vehicle.externalVelocity.dot(tangentDir);
       const speedCorrection = (redZoneTangentialSpeed - currentTangentialSpeed) * RED_ZONE_TANGENTIAL_RESPONSE * dt;
       vehicle.externalVelocity.addScaledVector(tangentDir, speedCorrection);
@@ -5030,7 +5060,7 @@ for (const side of BYPASS_SIDES) {
       const canLaunch = currentTierIndex === 0 || (currentTierIndex === 1 && tornado.class.name === 'EF5');
       const launchSpeed = CORE_LAUNCH_SPEED_BY_CLASS[tornado.class.name] || 0;
       if (canLaunch && launchSpeed > 0 && tornado.coreHoldTime >= CORE_LAUNCH_DELAY && vehicle.lastCoreLaunchTornado !== tornado) {
-        const launchDirection = offset.lengthSq() > 0 ? offset.normalize() : new THREE.Vector3(1, 0, 0);
+        const launchDirection=radialDir;
         vehicle.externalVelocity.addScaledVector(launchDirection, launchSpeed);
         vehicle.externalVelocity.y = Math.max(vehicle.externalVelocity.y, CORE_LAUNCH_UPWARD_SPEED);
         vehicle.lastCoreLaunchTornado = tornado;
@@ -5042,7 +5072,7 @@ for (const side of BYPASS_SIDES) {
     const coreEjection = distance <= tornado.coreRadius ? (tornado.class.coreRepel || 0) : 0;
     if (coreEjection > 0 && currentTierIndex < 2) {
       const ejectionFalloff = 1 - distance / Math.max(tornado.coreRadius, 0.001);
-      const radialDir = offset.clone().normalize();
+      
       vehicle.externalVelocity.addScaledVector(radialDir, coreEjection * VORTEX_EJECTION_SCALE * ejectionFalloff * dt);
     }
   });
@@ -5793,8 +5823,7 @@ function mountDevGiftPanel(){
     button.disabled=true;
 
     try{
-      const result=await grantDevFriendToPlayer(targetUserId,userId);
-
+      const result = await grantDevFriendToPlayer(targetUserId);
       if(result.alreadyUnlocked){
         status.textContent='⚠️ DEV’S FRIENDS already unlocked.';
       }else{
@@ -5803,7 +5832,7 @@ function mountDevGiftPanel(){
       }
     }catch(error){
       console.error(error);
-      status.textContent=error.status===404?'❌ Player not found.':'❌ Failed to grant DEV access.';
+      status.textContent = error.status === 404 ? '❌ Player not found.' : `❌ ${error.message}`;    
     }finally{
       button.disabled=false;
     }
@@ -5859,7 +5888,10 @@ function animate() {
   updateStreetLampGroundLighting(dt);
   updateLargeDebris(dt);
   updateVegetation(dt);
+  syncServerWeather();
   updateRain(dt);
+  updateSplashes(dt);
+  updateLensDrops(dt);
   updateDayNightCycle(dt);
   updateWeather(dt);
   updateProbes(dt);

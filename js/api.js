@@ -2,16 +2,15 @@ const API_BASE_URL = 'https://vortex-horizon.onrender.com';
 
 async function parseResponse(res) {
   const body = await res.json().catch(() => ({}));
-
   if (!res.ok) {
-    const err = new Error(
-      body.detail || `Request failed: ${res.status}`
-    );
-
+    let message = `Request failed: ${res.status}`;
+    if (typeof body.detail === 'string') message = body.detail;
+    else if (Array.isArray(body.detail)) message = body.detail.map(d => `${(d.loc || []).join('.')}: ${d.msg}`).join('; ');
+    const err = new Error(message);
     err.status = res.status;
+    err.detail = body.detail;
     throw err;
   }
-
   return body;
 }
 

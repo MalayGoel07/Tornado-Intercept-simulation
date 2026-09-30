@@ -307,79 +307,32 @@ def set_dev_vehicle_access(
         {"_id": 0, "passwordHash": 0},
     )
 
-
 @router.patch("/{user_id}/dev-friend")
-def grant_dev_friend(
-    user_id: str,
-    dev_user_id: str,
-    authorization: str | None = Header(default=None),
-):
-    token = None
+def grant_dev_friend(user_id: str, authorization: str | None = Header(default=None)):
+    token = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
+    caller = get_session_user(token)
+    allowed = {x.strip() for x in os.environ.get("DEV_USER_IDS", "").split(",") if x.strip()}
+    if caller not in allowed:
+        raise HTTPException(status_code=403, detail="DEV access denied")
 
-    if authorization and authorization.startswith(
-        "Bearer "
-    ):
-        token = authorization[7:]
-
-    authenticated_user = get_session_user(token)
-
-    if authenticated_user != user_id:
-        raise HTTPException(
-            status_code=403,
-            detail="Access denied",
-        )
-
-    allowed_dev_users = {
-        x.strip()
-        for x in os.environ.get(
-            "DEV_USER_IDS",
-            ""
-        ).split(",")
-        if x.strip()
-    }
-
-    if dev_user_id not in allowed_dev_users:
-        raise HTTPException(
-            status_code=403,
-            detail="DEV access denied",
-        )
-
-    doc = players_collection.find_one(
-        {"userId": user_id},
-        {"_id": 0},
-    )
-
+    doc = players_collection.find_one({"userId": user_id}, {"_id": 0})
     if doc is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Player not found",
-        )
+        raise HTTPException(status_code=404, detail="Player not found")
 
     extra = doc.get("extra") or {}
     achievements = extra.get("achievements") or {}
-    achievement_data = (
-        achievements.get("achievements") or {}
-    )
+    data = achievements.get("achievements") or {}
 
-    if achievement_data.get(
-        "devs-friends",
-        {}
-    ).get("unlocked"):
+    if data.get("devs-friends", {}).get("unlocked"):
         return {
             "granted": False,
             "alreadyUnlocked": True,
-            "player": {
-                key: value
-                for key, value in doc.items()
-                if key != "passwordHash"
-            },
+            "player": {k: v for k, v in doc.items() if k != "passwordHash"},
         }
 
-    achievement_data["devs-friends"] = {
+    data["devs-friends"] = {
         "unlocked": True,
-        "unlockedAt": datetime.now(
-            timezone.utc
-        ).isoformat(),
+        "unlockedAt": datetime.now(timezone.utc).isoformat(),
         "unlockedSession": "DEV-GRANT",
         "secret": True,
         "reward": {
@@ -387,31 +340,15 @@ def grant_dev_friend(
             "vehicle": "rainbow-neon-led-tornado-interceptor",
             "nameplate": "DEV'S FRIENDS",
         },
-        "event": {
-            "type": "dev-grant"
-        },
+        "event": {"type": "dev-grant"},
     }
-
-    achievements["achievements"] = achievement_data
+    achievements["achievements"] = data
     extra["achievements"] = achievements
 
     players_collection.update_one(
         {"userId": user_id},
-        {
-            "$set": {
-                "extra": extra,
-                "devVehicleAccess": True,
-            }
-        },
+        {"$set": {"extra": extra, "devVehicleAccess": True}},
     )
 
-    updated = players_collection.find_one(
-        {"userId": user_id},
-        {"_id": 0, "passwordHash": 0},
-    )
-
-    return {
-        "granted": True,
-        "alreadyUnlocked": False,
-        "player": updated,
-    }
+    updated = players_collection.find_one({"userId": user_id}, {"_id": 0, "passwordHash": 0})
+    return {"granted": True, "alreadyUnlocked": False, "player": updated}

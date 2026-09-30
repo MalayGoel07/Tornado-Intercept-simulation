@@ -1,11 +1,13 @@
 import asyncio
 import socketio
+import random
 import time
 from ..database import players_collection
 from ..routes.player import get_session_user
 from .game_state import room
 from .tornado_state import tornado_room
 from .probe_state import probe_room
+from ..realtime import weather
 
 sio = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins="*")
 
@@ -36,6 +38,7 @@ async def connect(sid, environ, auth):
         raise socketio.exceptions.ConnectionRefusedError(f"Server full (max {MAX_PLAYERS} players)")
     room.add_player(sid, user_id)
     tornado_room.set_active_players(len(room.players))
+    await sio.emit("weather", weather.payload(), to=sid)
     await sio.emit("player-joined", {"userId": user_id}, skip_sid=sid)
     await sio.emit("tornadoes", tornado_room.snapshot(), to=sid)
     await sio.emit("probes", probe_room.snapshot(), to=sid)
@@ -154,9 +157,15 @@ async def tornado_loop():
         dt = min(now - last, 0.5)
         last = now
         tornado_room.tick(dt)
+        if random.random() < 0.2 and not weather.state["raining"]:
+            weather.start_rain()
+            await sio.emit("weather", weather.payload())
         probe_room.update_exposure(dt, tornado_room.tornadoes)
         if room.players:
             await sio.emit("tornadoes", tornado_room.snapshot())
             await sio.emit("dev_event", tornado_room.dev_event_snapshot())
+
+def get_positions():
+    return [(player.x, player.z) for player in room.players.values()]
 
 broadcast_loop = player_broadcast_loop
