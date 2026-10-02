@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { toCreasedNormals, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildTIV, createTIVDeploymentArmor, deployTIVArmor } from './vehicles/TIV2.js';
-import { buildMIV } from './vehicles/MIV3.js';
+import { buildMIV, createAIVDeploymentSpikes, deployAIVSpikes } from './vehicles/MIV3.js';
 import { createRadarMap } from './radarMap.js';
 import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
@@ -2892,7 +2892,7 @@ function buildTwistexStyleCar(group) {
 // Truck front = -z (same convention as every other vehicle).
 
 function buildProbeTruck(group) {
-  group.scale.set(1.5, 1.5, 1.5);
+  group.scale.set(1.2, 1.2, 1.2);
   const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
   // ---------- key dimensions ----------
@@ -3396,16 +3396,26 @@ function createChaserStabilizers(group) {
 const TIV_DEPLOY_TIME = 5;
 const TIV_ARMOR_COVER_THRESHOLD = 0.55;
 const TIV_EF5_DRIFT_MAX_OFFSET = 2;
+const AIV_DEPLOY_TIME = 3.5;
+const AIV_EF4_DRIFT_MAX_OFFSET = 1.5;
+const AIV_EF5_DRIFT_MAX_OFFSET = 12;
 let tivDeploymentState = 'retracted';
 let tivDeploymentProgress = 0;
 let tivDeploymentButton = null;
 let tivDeploymentArmor = null;
 let tivEF5DriftTimer = 4;
 const tivDeploymentAnchor = new THREE.Vector3();
+let aivDeploymentState = 'retracted';
+let aivDeploymentProgress = 0;
+let aivDeploymentButton = null;
+let aivDeploymentSpikes = null;
+let aivDragTimer = 0;
+const aivDeploymentAnchor = new THREE.Vector3();
 const tivWheels = [];
 buildTwistexStyleCar(vehicleStyleGroups[VEHICLE_TIER_INDEX.SEDAN]);
 buildProbeTruck(vehicleStyleGroups[VEHICLE_TIER_INDEX.PROBE_TRUCK]);
 buildMIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.AIV]);
+aivDeploymentSpikes = createAIVDeploymentSpikes(vehicleStyleGroups[VEHICLE_TIER_INDEX.AIV]);
 const tivBody = buildTIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV]);
 buildHeavyDutyChaser(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]);
 buildDevInterceptor(vehicleStyleGroups[DEV_TIER_INDEX]);
@@ -3427,6 +3437,7 @@ function createDeployButton(id, text, background, onClick) {
 }
 const chaserDeploymentButton = createDeployButton('chaserDeployButton', '📡 DEPLOY', 'linear-gradient(135deg, #2a4d7a, #17314f)', () => toggleChaserDeployment());
 tivDeploymentButton = createDeployButton('tivDeploymentButton', '🛡️ DEPLOY TIV', 'linear-gradient(135deg, #252a2e, #111417)', () => toggleTIVDeployment());
+aivDeploymentButton = createDeployButton('aivDeploymentButton', '⚓ DEPLOY AIV', 'linear-gradient(135deg, #555b60, #292d30)', () => toggleAIVDeployment());
 function toggleTIVDeployment() {
   if (currentTierIndex !== VEHICLE_TIER_INDEX.TIV) return;
   if (tivDeploymentState === 'deploying' || tivDeploymentState === 'retracting') return;
@@ -3461,6 +3472,52 @@ function updateTIVDeploymentButton() {
   else if (tivDeploymentState === 'deploying') { tivDeploymentButton.disabled = true; tivDeploymentButton.textContent = `DEPLOYING... (${Math.ceil(TIV_DEPLOY_TIME - tivDeploymentProgress * TIV_DEPLOY_TIME)}s)`; }
   else if (tivDeploymentState === 'deployed') { tivDeploymentButton.disabled = false; tivDeploymentButton.textContent = '🔓 RETRACT TIV'; }
   else if (tivDeploymentState === 'retracting') { tivDeploymentButton.disabled = true; tivDeploymentButton.textContent = `RETRACTING... (${Math.ceil(tivDeploymentProgress * TIV_DEPLOY_TIME)}s)`; }
+}
+function toggleAIVDeployment(){
+  if(currentTierIndex!==VEHICLE_TIER_INDEX.AIV)return;
+  if(aivDeploymentState==='deploying'||aivDeploymentState==='retracting')return;
+  vehicle.velocity=0;
+  vehicle.externalVelocity.set(0,0,0);
+  stopDrivingAudio();
+  if(aivDeploymentState==='retracted')aivDeploymentState='deploying';
+  else if(aivDeploymentState==='deployed')aivDeploymentState='retracting';
+}
+function updateAIVDeployment(dt){
+  if(!aivDeploymentSpikes)return;
+  if(currentTierIndex!==VEHICLE_TIER_INDEX.AIV){
+    aivDeploymentState='retracted';
+    aivDeploymentProgress=0;
+    deployAIVSpikes(aivDeploymentSpikes,0);
+    updateAIVDeploymentButton();
+    return;
+  }
+  if(aivDeploymentState==='deploying')aivDeploymentProgress=THREE.MathUtils.clamp(aivDeploymentProgress+dt/AIV_DEPLOY_TIME,0,1);
+  else if(aivDeploymentState==='retracting')aivDeploymentProgress=THREE.MathUtils.clamp(aivDeploymentProgress-dt/AIV_DEPLOY_TIME,0,1);
+  deployAIVSpikes(aivDeploymentSpikes,aivDeploymentProgress);
+  if(aivDeploymentState==='deploying'&&aivDeploymentProgress>=1){
+    aivDeploymentState='deployed';
+    aivDeploymentProgress=1;
+    aivDeploymentAnchor.copy(vehicle.position);
+    aivDragTimer=0;
+    vehicle.velocity=0;
+    vehicle.externalVelocity.set(0,0,0);
+  }
+  if(aivDeploymentState==='retracting'&&aivDeploymentProgress<=0){
+    aivDeploymentState='retracted';
+    aivDeploymentProgress=0;
+    vehicle.velocity=0;
+    vehicle.externalVelocity.set(0,0,0);
+  }
+  updateAIVDeploymentButton();
+}
+function updateAIVDeploymentButton(){
+  if(!aivDeploymentButton)return;
+  if(currentTierIndex!==VEHICLE_TIER_INDEX.AIV){aivDeploymentButton.style.display='none';return;}
+  aivDeploymentButton.style.display='block';
+  if(aivDeploymentState==='retracted'){aivDeploymentButton.disabled=false;aivDeploymentButton.textContent='⚓ DEPLOY AIV';}
+  else if(aivDeploymentState==='deploying'){aivDeploymentButton.disabled=true;aivDeploymentButton.textContent=`DEPLOYING... (${Math.ceil(AIV_DEPLOY_TIME-aivDeploymentProgress*AIV_DEPLOY_TIME)}s)`;}
+  else if(aivDeploymentState==='deployed'){aivDeploymentButton.disabled=false;aivDeploymentButton.textContent='🔓 RETRACT AIV';}
+  else if(aivDeploymentState==='retracting'){aivDeploymentButton.disabled=true;aivDeploymentButton.textContent=`RETRACTING... (${Math.ceil(aivDeploymentProgress*AIV_DEPLOY_TIME)}s)`;}
 }
 function toggleChaserDeployment(){
   if(currentTierIndex!==VEHICLE_TIER_INDEX.DOW6)return;
@@ -3521,6 +3578,8 @@ const networkSystem = createNetworkSystem({
             ? chaserDeploymentState
             : currentTierIndex === VEHICLE_TIER_INDEX.TIV
                 ? tivDeploymentState
+                : currentTierIndex === VEHICLE_TIER_INDEX.AIV
+                    ? aivDeploymentState
                 : 'retracted',
     getDevColorTime,
     onProbeCorrection: (dt) => { coins += dt; updateCoinsUI(); },
@@ -3710,6 +3769,7 @@ function applyVehicleTier(index) {
     const topVehicleBadgeEl=document.getElementById('topVehicleBadge');
     if(topVehicleBadgeEl)topVehicleBadgeEl.textContent=tier.name;
     updateTIVDeploymentButton();
+    updateAIVDeploymentButton();
     updateChaserDeploymentButton();
     chaserDeploymentState='retracted';
     chaserDeploymentProgress=0;
@@ -3718,6 +3778,9 @@ function applyVehicleTier(index) {
     tivDeploymentState='retracted';
     tivDeploymentProgress=0;
     if(tivDeploymentArmor)tivDeploymentArmor.visible=false;
+    aivDeploymentState='retracted';
+    aivDeploymentProgress=0;
+    if(aivDeploymentSpikes)deployAIVSpikes(aivDeploymentSpikes,0);
     return;
   }
   bodyMat.color.setHex(tier.color);
@@ -3762,6 +3825,12 @@ function applyVehicleTier(index) {
     tivDeploymentProgress = 0;
     if (tivDeploymentArmor) tivDeploymentArmor.visible = false;
   }
+  if (index !== VEHICLE_TIER_INDEX.AIV) {
+    aivDeploymentState = 'retracted';
+    aivDeploymentProgress = 0;
+    if (aivDeploymentSpikes) deployAIVSpikes(aivDeploymentSpikes, 0);
+  }
+  updateAIVDeploymentButton();
   if(hasDevVehicleAccess()){
     const existingDevTag=vehicleGroup.getObjectByName('devTag');
     if(!existingDevTag)addDevTag(vehicleGroup);
@@ -5215,6 +5284,8 @@ function updateVehicle(dt) {
   const prevVelocity=vehicle.velocity;
   const tivUndeployed =currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'deployed';
   const tivLocked = currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'retracted';
+  const aivLocked = currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState !== 'retracted';
+  const deploymentLocked = tivLocked || aivLocked;
   const forwardInput = virtualInput.forward;
   const accelerating = keys['KeyW'] || keys['ArrowUp'] || forwardInput > 0.1;
   const braking = keys['KeyS'] || keys['ArrowDown'] || forwardInput < -0.1;
@@ -5236,7 +5307,7 @@ function updateVehicle(dt) {
       accelerationScale = THREE.MathUtils.clamp(1 - falloff * (effective / 100) * 0.9, 0.12, 1);
     }
   }
-  if (!tivLocked) {
+  if (!deploymentLocked) {
     if (accelerating) vehicle.velocity += tier.acceleration * accelerationScale * dt;
     else if (braking) {
       const brakeRate = vehicle.velocity > 0.5 ? (tier.brake ?? tier.acceleration * 1.4) : tier.acceleration;
@@ -5248,7 +5319,7 @@ function updateVehicle(dt) {
     }
     vehicle.velocity = THREE.MathUtils.clamp(vehicle.velocity, -tier.speed * 0.5, tier.speed);
   } else vehicle.velocity = 0;
-  const steering = updateWheelRotation(dt, tivLocked ? 0 : turn, tier);
+  const steering = updateWheelRotation(dt, deploymentLocked ? 0 : turn, tier);
   const isMoving = Math.abs(vehicle.velocity) > 0.5;
   if (isMoving && !vehicleWasMoving && !engineStarted) {
     ignitionSound.currentTime = 0;
@@ -5271,7 +5342,7 @@ function updateVehicle(dt) {
   }
   vehicleWasMoving = isMoving;
   const steerScale = THREE.MathUtils.clamp(1 - (Math.abs(vehicle.velocity) / tier.speed) * 0.6, 0.35, 1);
-  if (!tivLocked && Math.abs(vehicle.velocity) > 0.05) vehicle.heading += steering * tier.turn * steerScale * dt * Math.sign(vehicle.velocity);
+  if (!deploymentLocked && Math.abs(vehicle.velocity) > 0.05) vehicle.heading += steering * tier.turn * steerScale * dt * Math.sign(vehicle.velocity);
   vehicleGroup.rotation.y = Math.PI + vehicle.heading;
   vehicle.externalVelocity.y -= VEHICLE_GRAVITY * dt;
   vehicle.position.x += Math.sin(vehicle.heading) * vehicle.velocity * dt;
@@ -5295,7 +5366,7 @@ function updateVehicle(dt) {
   }
   const rollK=0.05/Math.sqrt(tier.weight);
   [bodyPitch,bodyPitchV]=spring(bodyPitch,bodyPitchV,accelNow*0.03+slope,50,9,dt);
-  [bodyRoll,bodyRollV]=spring(bodyRoll,bodyRollV,-steering*speedAbs*rollK*(tivLocked?0:1),60,9,dt);
+  [bodyRoll,bodyRollV]=spring(bodyRoll,bodyRollV,-steering*speedAbs*rollK*(deploymentLocked?0:1),60,9,dt);
   vehicleGroup.rotation.x=bodyPitch;
   vehicleGroup.rotation.z=bodyRoll;
 
@@ -5411,9 +5482,9 @@ function updateVehicle(dt) {
       vehicle.externalVelocity.addScaledVector(radialDir, coreEjection * VORTEX_EJECTION_SCALE * ejectionFalloff * dt);
     }
   });
-  if (tivLocked) {
+  if (deploymentLocked) {
     vehicle.position.copy(previousPosition);
-    if (tivDeploymentState === 'deployed') {
+    if (tivLocked && tivDeploymentState === 'deployed') {
       const nearbyEF5 = tornadoes.find(tornado =>
         tornado.class.name === 'EF5' &&
         Math.hypot(vehicle.position.x - tornado.group.position.x, vehicle.position.z - tornado.group.position.z) <= tornado.outerRadius
@@ -5439,6 +5510,44 @@ function updateVehicle(dt) {
           }
           tivEF5DriftTimer = 4 + Math.random() * 4;
         }
+      }
+    }
+    if (aivLocked && aivDeploymentState === 'deployed') {
+      let draggingTornado = null;
+      let closestDistance = Infinity;
+      for (const tornado of tornadoes) {
+        if (tornado.class.name !== 'EF4' && tornado.class.name !== 'EF5') continue;
+        const distance = Math.hypot(vehicle.position.x - tornado.group.position.x, vehicle.position.z - tornado.group.position.z);
+        if (distance <= tornado.outerRadius && distance < closestDistance) {
+          draggingTornado = tornado;
+          closestDistance = distance;
+        }
+      }
+      if (draggingTornado) {
+        aivDragTimer -= dt;
+        if (aivDragTimer <= 0) {
+          const awayX = vehicle.position.x - draggingTornado.group.position.x;
+          const awayZ = vehicle.position.z - draggingTornado.group.position.z;
+          const distance = Math.hypot(awayX, awayZ);
+          const isEF5 = draggingTornado.class.name === 'EF5';
+          if (distance > 0.001) {
+            const nudge = isEF5 ? 0.8 + Math.random() * 1.2 : 0.12 + Math.random() * 0.18;
+            const maxOffset = isEF5 ? AIV_EF5_DRIFT_MAX_OFFSET : AIV_EF4_DRIFT_MAX_OFFSET;
+            let offsetX = vehicle.position.x + awayX / distance * nudge - aivDeploymentAnchor.x;
+            let offsetZ = vehicle.position.z + awayZ / distance * nudge - aivDeploymentAnchor.z;
+            const offsetLength = Math.hypot(offsetX, offsetZ);
+            if (offsetLength > maxOffset) {
+              const scale = maxOffset / offsetLength;
+              offsetX *= scale;
+              offsetZ *= scale;
+            }
+            vehicle.position.x = aivDeploymentAnchor.x + offsetX;
+            vehicle.position.z = aivDeploymentAnchor.z + offsetZ;
+          }
+          aivDragTimer = isEF5 ? 0.7 + Math.random() * 0.6 : 2.5 + Math.random() * 1.5;
+        }
+      } else {
+        aivDragTimer = 0;
       }
     }
     vehicle.heading = previousHeading;
@@ -6233,6 +6342,7 @@ function animate() {
   const radar = getRadarDishGroup();
   if (radar && currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState === 'deployed') radar.rotation.y += 0.03;
   updateTIVDeployment(dt);
+  updateAIVDeployment(dt);
   updateChaserDeployment(dt);
   networkSystem.update(dt);
   devEventSystem.update(dt);

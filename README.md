@@ -16,6 +16,7 @@ ES modules need to be served over `http://`, not opened directly as a file — b
 - **W/A/S/D or Arrow keys** — drive
 - **SPACE** — drop a probe (scores big inside the green ring near the tornado, a little in the red danger ring, nothing outside it)
 - **B** — open the garage to spend coins on a faster vehicle with better radar range
+- **AIV DEPLOY / RETRACT** — lower or raise the AIV's four ground spikes; EF4 winds can shift it slightly and EF5 winds can drag it much farther
 - **Mobile joystick** — drive and turn
 - **DROP PROBE** — drop the selected probe on touch devices
 - **Menu button** — collapse or show the HUD sidebar

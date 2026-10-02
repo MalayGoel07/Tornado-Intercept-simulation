@@ -279,4 +279,38 @@ function buildMIV(group){
     for(const x of [-1.1,1.1]){addWheel(group,x,WHEEL_Y,1.8,TIRE_R,0.38);addWheel(group,x,WHEEL_Y,2.95,TIRE_R,0.38)}
     return bodyGroup;
 }
-export {buildMIV};
+function createAIVDeploymentSpikes(group){
+    const spikes=new THREE.Group();
+    const armMat=new THREE.MeshStandardMaterial({color:0x343a3f,metalness:0.75,roughness:0.35});
+    const spikeMat=new THREE.MeshStandardMaterial({color:0x15191c,metalness:0.8,roughness:0.3});
+    for(const side of [-1,1]){
+        for(const fore of [-1,1]){
+            const assembly=new THREE.Group();
+            assembly.userData={side,fore};
+            const arm=new THREE.Mesh(new THREE.BoxGeometry(1.0,0.16,0.18),armMat);
+            arm.position.set(side*0.48,0,0);
+            assembly.add(arm);
+            const shaft=new THREE.Mesh(new THREE.CylinderGeometry(0.075,0.095,0.5,10),armMat);
+            shaft.position.set(side*0.93,-0.23,0);
+            assembly.add(shaft);
+            const point=new THREE.Mesh(new THREE.ConeGeometry(0.12,0.42,10),spikeMat);
+            point.rotation.z=Math.PI;
+            point.position.set(side*0.93,-0.65,0);
+            assembly.add(point);
+            spikes.add(assembly);
+        }
+    }
+    group.add(spikes);
+    deployAIVSpikes(spikes,0);
+    return spikes;
+}
+function deployAIVSpikes(spikes,progress){
+    const eased=THREE.MathUtils.smoothstep(progress,0,1);
+    for(const assembly of spikes.children){
+        const {side,fore}=assembly.userData;
+        assembly.visible=progress>0;
+        assembly.position.set(side*(1.05+0.12*eased),0.82,fore*(2.85+0.35*eased));
+        assembly.rotation.z=-side*0.62*eased;
+    }
+}
+export {buildMIV,createAIVDeploymentSpikes,deployAIVSpikes};
