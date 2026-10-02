@@ -3907,8 +3907,8 @@ const TORNADO_MAX_PRIMARY = 3;
 const TORNADO_DIRECTION_INTERVAL = 20;
 const TORNADO_DIRECTION_CHANCE = 0.5;
 const MAX_DIRECTION_CHANGE = THREE.MathUtils.degToRad(30);
-const TORNADO_SPEED_MIN = 1;
-const TORNADO_SPEED_MAX = 3;
+const TORNADO_SPEED_MIN = 3;
+const TORNADO_SPEED_MAX = 6;
 const TORNADO_SPEED_INTERVAL = 30;
 const TORNADO_DAMAGE_INTERVAL = 2;
 const TORNADO_TRAIL_SAMPLE_INTERVAL = 1.2;
@@ -3946,8 +3946,9 @@ const TORNADO_CLASSES = [
   { name:'EF5', chance:5,  size:6.0, windMS:100,reward:4000, repel:100,repelByTier:[100,57.5,15,0,65],damageByTier:[40,26,12,3,30],nearbyDamageByTier:[20,12.5,5,1,12],coreDecelerationByTier:[15,10,5,2,10], coreRepel:500 },
 ];
 const TIV_UNDEPLOYED_REPEL = { EF1: 0, EF2: 0, EF3: 0, EF4: 3, EF5: 7 , EF6: 10 };
-const TIV_UNDEPLOYED_DANGER_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 2, EF5: 6, EF6: 15 };
-const TIV_UNDEPLOYED_NEARBY_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 1, EF5: 3,EF6: 7 };
+const TIV_UNDEPLOYED_DANGER_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 2, EF5: 5, EF6: 15 };
+const TIV_UNDEPLOYED_NEARBY_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 0, EF5: 2,EF6: 7 };
+const AIV_DEPLOYED_DAMAGE_MULTIPLIER = 0.5;
 function chooseTornadoClass() {
   const roll = Math.random() * 100;
   let chanceTotal = 0;
@@ -5472,6 +5473,9 @@ function updateVehicle(dt) {
           else{
               const damageTable = inDangerZone? tornado.class.damageByTier: tornado.class.nearbyDamageByTier;
               damage = damageTable?.[currentTierIndex] ?? 0;
+            }
+            if (currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState === 'deployed') {
+              damage *= AIV_DEPLOYED_DAMAGE_MULTIPLIER;
             }
             repairSystem.applyDamage(damage, {source: inDangerZone ? 'core' : 'tornado'});
         }
