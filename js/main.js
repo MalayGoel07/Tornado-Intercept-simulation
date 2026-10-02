@@ -2440,11 +2440,11 @@ function updateWeather(dt) {
 }
 }
 const VEHICLE_TIERS = [
-  { name: 'Sedan', cost: 0, speed: 45, acceleration: 3.5, coast: 0.8, brake: 9, weight: 1.6, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 1, color: 0x996633, fuelCapacity: 1500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Probe Truck', cost: 5000, speed: 40, acceleration: 2.65, coast: 0.7, brake: 8, weight: 5.3, resistance: 50, turn: 2.2, radarRange: 200, probeCapacity: 5, color: 0x496b52, fuelCapacity: 2250, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
-  { name: 'AIV', cost: 15000, speed: 35, acceleration: 1.8, coast: 0.6, brake: 7, weight: 9, resistance: 100, turn: 2, radarRange: 250, probeCapacity: 2, color: 0x555555, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'TIV', cost: 50000, speed: 33, acceleration: 1.5, coast: 0.6, brake: 7, weight: 7.5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 1, color: 0x222222, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Dow-6', cost: 125000, speed: 30, acceleration: 1.2, coast: 0.6, brake: 6, weight: 14, resistance: 25, turn: 1.5, radarRange: 1000, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 4500, fuelConsumption: 2.0, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
+  { name: 'Sedan', cost: 0, speed: 45, acceleration: 15, coast: 0.8, brake: 10, weight: 1.6, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 1, color: 0x996633, fuelCapacity: 1500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Probe Truck', cost: 5000, speed: 40, acceleration: 10, coast: 0.7, brake: 20, weight: 10, resistance: 50, turn: 2.2, radarRange: 200, probeCapacity: 5, color: 0x496b52, fuelCapacity: 2250, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
+  { name: 'AIV', cost: 15000, speed: 35, acceleration: 10, coast: 0.6, brake: 15, weight: 9, resistance: 100, turn: 2, radarRange: 250, probeCapacity: 2, color: 0x555555, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'TIV', cost: 50000, speed: 33, acceleration: 9, coast: 0.6, brake: 18, weight: 7.5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 1, color: 0x222222, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Dow-6', cost: 125000, speed: 30, acceleration: 5, coast: 0.6, brake: 30, weight: 14, resistance: 25, turn: 1.5, radarRange: 1000, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 4500, fuelConsumption: 2.0, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
 ];
 
 const VEHICLE_TIER_INDEX = { SEDAN: 0, PROBE_TRUCK: 1, AIV: 2, TIV: 3, DOW6: 4 };
@@ -2872,31 +2872,272 @@ function buildTwistexStyleCar(group) {
     addWheel(group, s * WHEEL_X * SIZE, ROAD_SURFACE_Y + WHEEL_R * SIZE, AXLE_Z * SIZE, WHEEL_R * SIZE, WHEEL_W * SIZE);
   }
 }
+// Drop-in replacement for buildProbeTruck(group) in main.js.
+// Uses only helpers/materials that already exist in main.js:
+//   ROAD_SURFACE_Y, bodyMat, trimMat, darkMetalMat, windshieldMat, lightMat, redLightMat, amberLightMat,
+//   chaserBatcher, chaserMatrix, chaserProfile, chaserStrut, chaserRoundedBox, chaserStripedBar, addWheel
+// Truck front = -z (same convention as every other vehicle).
+
 function buildProbeTruck(group) {
-  buildTwistexStyleCar(group);
-  const rack = new THREE.Group();
-  const rackMat = new THREE.MeshStandardMaterial({ color: 0x292d31, metalness: 0.75, roughness: 0.35 });
-  const probeMat = new THREE.MeshStandardMaterial({ color: 0xc49a28, metalness: 0.5, roughness: 0.38 });
-  const probeTipMat = new THREE.MeshStandardMaterial({ color: 0x242729, metalness: 0.65, roughness: 0.3 });
-  for (const y of [1.72, 1.9]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.045, 0.08), rackMat);
-    rail.position.set(0, y, 1.48);
-    rack.add(rail);
-  }
-  for (let i = 0; i < 5; i++) {
-    const x = (i - 2) * 0.34;
-    const probe = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.68, 10), probeMat);
-    probe.rotation.x = Math.PI / 2;
-    probe.position.set(x, 1.82, 1.48);
-    rack.add(probe);
-    for (const z of [1.12, 1.84]) {
-      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.055, 10), probeTipMat);
-      tip.rotation.x = Math.PI / 2;
-      tip.position.set(x, 1.82, z);
-      rack.add(tip);
+  group.scale.set(0.8, 0.8, 0.8);
+  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+  // ---------- key dimensions ----------
+  const TIRE_R = 0.54, TIRE_W = 0.42;
+  const WHEEL_Y = ROAD_SURFACE_Y + TIRE_R;
+  const FRONT_AXLE_Z = -1.95, REAR_AXLE_Z = 1.85;
+  const HW = 1.08;                       // half body width
+  const BODY_BOTTOM = 0.82;
+  const BELT_Y = 1.86;                   // bottom of side glass
+  const ROOF_Y = 2.62;
+  const BED_SIDE_Y = 1.72;
+  const NOSE_Z = -2.95, CAB_REAR_Z = 0.85, TAIL_Z = 3.25;
+  const ARCH_R = 0.72;
+  const archDy = BODY_BOTTOM - WHEEL_Y;
+  const archDz = Math.sqrt(ARCH_R * ARCH_R - archDy * archDy);
+  const archRight = Math.atan2(archDy, archDz);
+  const archLeft = Math.PI - archRight;
+
+  // ---------- materials ----------
+  const paint = bodyMat;
+  const mk = (color, metalness, roughness) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
+  const chromeMat = mk(0xd0d5d9, 0.95, 0.16);
+  const alumMat = mk(0xb4babe, 0.75, 0.42);
+  const blackMat = mk(0x0d0f11, 0.55, 0.42);
+  const rubberMat = mk(0x060708, 0, 0.95);
+  const interiorMat = mk(0x16191c, 0, 0.85);
+  const seatMat = mk(0x353b40, 0, 0.9);
+  const linerMat = mk(0x1a1c1e, 0, 0.95);
+  const whiteMat = mk(0xe9ebec, 0.1, 0.45);
+  const plateMat = mk(0xeeeeea, 0, 0.6);
+  const hookMat = mk(0xb5121b, 0.4, 0.4);
+  const podMat = mk(0xc49a28, 0.5, 0.38);
+  const podCapMat = mk(0x242729, 0.65, 0.3);
+  const strapMat = mk(0xd9541e, 0, 0.85);
+
+  // ---------- batcher + shorthands ----------
+  const chassis = new THREE.Group();
+  group.add(chassis);
+  const body = chaserBatcher(chassis, true);
+  const add = (geo, m, x, y, z, rot = null) => body.add(geo, m, chaserMatrix(x, y, z, rot));
+  const box = (w, h, d, m, x, y, z, rot = null) => add(new THREE.BoxGeometry(w, h, d), m, x, y, z, rot);
+  const rbox = (w, h, d, r, m, x, y, z, rot = null) => add(chaserRoundedBox(w, h, d, r, 2), m, x, y, z, rot);
+  const cyl = (rt, rb, h, m, x, y, z, rot = null, seg = 12) => add(new THREE.CylinderGeometry(rt, rb, h, seg), m, x, y, z, rot);
+  const sph = (r, m, x, y, z) => add(new THREE.SphereGeometry(r, 10, 8), m, x, y, z);
+  const ROT_X = { x: Math.PI / 2 }, ROT_Z = { z: Math.PI / 2 };
+
+  // ================= underbody / drivetrain =================
+  for (const s of [-1, 1]) box(0.2, 0.3, 5.9, darkMetalMat, s * 0.55, 0.98, 0.15);          // ladder frame
+  for (const z of [-2.6, -1.0, 0.4, 1.2, 2.6, 3.0]) box(1.1, 0.12, 0.14, darkMetalMat, 0, 0.98, z);
+  for (const z of [FRONT_AXLE_Z, REAR_AXLE_Z]) {
+    cyl(0.09, 0.09, 2.1, darkMetalMat, 0, WHEEL_Y, z, ROT_Z, 10);                              // axle
+    sph(0.26, darkMetalMat, 0, WHEEL_Y, z);                                                    // differential
+    for (const s of [-1, 1]) {
+      box(0.09, 0.05, 1.1, darkMetalMat, s * 0.62, WHEEL_Y + 0.2, z);                          // leaf pack
+      cyl(0.045, 0.045, 0.55, alumMat, s * 0.74, WHEEL_Y + 0.32, z + 0.22, null, 8);           // damper
     }
   }
-  group.add(rack);
+  cyl(0.06, 0.06, 3.0, darkMetalMat, 0, WHEEL_Y + 0.05, 0.0, ROT_X, 8);                       // drive shaft
+  box(0.5, 0.32, 0.6, darkMetalMat, 0, 0.8, -0.1);                                             // transfer case
+  box(1.1, 0.07, 0.9, darkMetalMat, 0, 0.78, -2.4);                                            // skid plate
+  cyl(0.06, 0.06, 3.0, darkMetalMat, 0.72, 0.78, 1.0, ROT_X, 8);                              // exhaust
+  cyl(0.12, 0.12, 0.5, alumMat, 0.72, 0.78, 2.75, ROT_X, 14);                                  // muffler
+  cyl(0.075, 0.06, 0.15, chromeMat, 0.72, 0.78, 3.05, ROT_X, 10);                              // tail tip
+
+  // ================= front clip + cab sills (extruded side profile, real wheel arch) =================
+  const front = new THREE.Shape();
+  front.moveTo(NOSE_Z, BODY_BOTTOM);
+  front.lineTo(NOSE_Z, 1.42);
+  front.quadraticCurveTo(NOSE_Z, 1.64, NOSE_Z + 0.2, 1.66);
+  front.lineTo(-1.2, 1.76);
+  front.lineTo(-1.04, 1.77);
+  front.lineTo(-1.0, BELT_Y);
+  front.lineTo(CAB_REAR_Z, BELT_Y);
+  front.lineTo(CAB_REAR_Z, BODY_BOTTOM);
+  front.lineTo(FRONT_AXLE_Z + archDz, BODY_BOTTOM);
+  front.absarc(FRONT_AXLE_Z, WHEEL_Y, ARCH_R, archRight, archLeft, false);
+  front.closePath();
+  add(chaserProfile(front, HW * 2, 0.06), paint, 0, 0, 0);
+  box(1.56, 0.56, 1.46, darkMetalMat, 0, 1.1, FRONT_AXLE_Z);                                    // fills the arch tunnel
+
+  // ================= bed sides (thin extruded panels with rear arch) =================
+  const bedSide = new THREE.Shape();
+  bedSide.moveTo(CAB_REAR_Z, BODY_BOTTOM);
+  bedSide.lineTo(CAB_REAR_Z, BED_SIDE_Y);
+  bedSide.lineTo(TAIL_Z, BED_SIDE_Y);
+  bedSide.lineTo(TAIL_Z, BODY_BOTTOM);
+  bedSide.lineTo(REAR_AXLE_Z + archDz, BODY_BOTTOM);
+  bedSide.absarc(REAR_AXLE_Z, WHEEL_Y, ARCH_R, archRight, archLeft, false);
+  bedSide.closePath();
+  const bedSideGeo = chaserProfile(bedSide, 0.16, 0.03);
+  for (const s of [-1, 1]) {
+    add(bedSideGeo, paint, s * (HW - 0.08), 0, 0);
+    box(0.12, 0.05, TAIL_Z - CAB_REAR_Z, alumMat, s * (HW - 0.08), BED_SIDE_Y + 0.02, (CAB_REAR_Z + TAIL_Z) / 2);   // bed rail cap
+    box(0.34, 0.5, 1.5, linerMat, s * 0.73, 1.3, REAR_AXLE_Z);                                                       // wheel wells
+  }
+  box(1.84, 0.1, 2.28, linerMat, 0, 1.12, 2.01);                                                // bed floor
+  box(1.84, 0.06, 2.3, darkMetalMat, 0, 1.06, 2.0);                                             // bed underside
+  rbox(1.84, 0.74, 0.1, 0.03, paint, 0, 1.34, TAIL_Z - 0.1);                                    // tailgate
+  rbox(0.5, 0.06, 0.04, 0.02, chromeMat, 0, 1.6, TAIL_Z + 0.0);                                 // tailgate handle
+  rbox(0.5, 0.25, 0.02, 0.01, plateMat, 0, 1.2, TAIL_Z + 0.015);                                // licence plate
+  for (const s of [-1, 1]) {
+    rbox(0.6, 0.34, 0.12, 0.04, blackMat, s * 0.825, 1.25, TAIL_Z - 0.03);                      // tail-lamp housings
+    box(0.18, 0.1, 0.12, darkMetalMat, s * 0.88, 0.75, TAIL_Z + 0.3);
+  }
+
+  // ================= glasshouse / cab =================
+  const GH_W = HW * 2 - 0.1;
+  const glasshouse = new THREE.Shape();
+  glasshouse.moveTo(-1.02, BELT_Y - 0.02);
+  glasshouse.lineTo(-0.38, ROOF_Y - 0.02);
+  glasshouse.lineTo(0.78, ROOF_Y - 0.02);
+  glasshouse.lineTo(0.84, BELT_Y - 0.02);
+  glasshouse.closePath();
+  add(chaserProfile(glasshouse, GH_W, 0.03), windshieldMat, 0, 0, 0);
+  rbox(GH_W + 0.06, 0.1, 1.3, 0.04, paint, 0, ROOF_Y + 0.02, 0.19);                              // roof
+  rbox(GH_W, 0.06, 0.22, 0.02, blackMat, 0, ROOF_Y - 0.05, -0.5, { x: 0.35 });                   // sun visor strip
+  for (const s of [-1, 1]) {
+    box(0.1, 0.99, 0.12, paint, s * 1.03, 2.22, -0.70, { x: 0.70 });                             // A pillar
+    box(0.1, 0.76, 0.14, paint, s * 1.03, 2.23, -0.05);                                          // B pillar
+    box(0.1, 0.80, 0.18, paint, s * 1.03, 2.23, 0.81, { x: -0.08 });                             // C pillar
+  }
+  // interior seen through the glass
+  rbox(1.9, 0.04, 1.8, 0.02, interiorMat, 0, 1.87, -0.1);
+  rbox(1.9, 0.2, 0.28, 0.05, interiorMat, 0, 1.97, -0.68);                                       // dash
+  rbox(0.28, 0.2, 0.9, 0.05, interiorMat, 0, 1.98, -0.25);                                       // console
+  add(new THREE.TorusGeometry(0.2, 0.03, 5, 14), interiorMat, -0.48, 2.06, -0.55, { x: -0.9 });   // steering wheel
+  for (const s of [-1, 1]) {
+    rbox(0.6, 0.14, 0.6, 0.05, seatMat, s * 0.48, 1.98, -0.4);
+    rbox(0.6, 0.7, 0.14, 0.08, seatMat, s * 0.48, 2.28, -0.12, { x: 0.15 });
+    rbox(0.26, 0.2, 0.1, 0.04, seatMat, s * 0.48, 2.7 - 0.1, -0.05, { x: 0.15 });
+  }
+  rbox(1.9, 0.14, 0.55, 0.05, seatMat, 0, 1.98, 0.42);                                           // rear bench
+  rbox(1.9, 0.62, 0.12, 0.06, seatMat, 0, 2.2, 0.72, { x: 0.1 });
+
+  // ================= door details =================
+  for (const s of [-1, 1]) {
+    const sx = s * (HW + 0.008);
+    for (const z of [-1.0, -0.05, 0.85]) box(0.012, 0.92, 0.012, blackMat, sx, 1.4, z);          // door cut lines
+    box(0.012, 0.012, 0.95, blackMat, sx, 0.95, -0.52);
+    box(0.012, 0.012, 0.9, blackMat, sx, 0.95, 0.4);
+    for (const z of [-0.45, 0.45]) rbox(0.04, 0.05, 0.26, 0.015, chromeMat, s * (HW + 0.015), BELT_Y - 0.12, z);   // handles
+    rbox(0.08, 0.14, 2.0, 0.03, blackMat, s * (HW + 0.005), 0.88, -0.08);                         // rocker cladding
+    rbox(0.28, 0.07, 1.9, 0.03, blackMat, s * (HW + 0.12), 0.74, -0.08);                          // side step
+    for (const z of [-0.8, 0.0, 0.7]) box(0.2, 0.1, 0.06, darkMetalMat, s * (HW + 0.06), 0.8, z);
+    for (let i = 0; i < 3; i++) box(0.012, 0.035, 0.34, blackMat, sx, 1.38 + i * 0.07, -1.55);    // fender gills
+    chaserStrut(body, V3(s * 1.03, 2.03, -0.95), V3(s * 1.25, 2.1, -1.0), 0.025, blackMat);       // mirror arm
+    rbox(0.1, 0.42, 0.22, 0.04, blackMat, s * 1.28, 2.12, -1.0);
+    box(0.02, 0.34, 0.18, chromeMat, s * 1.28, 2.12, -0.88);                                      // mirror glass (faces rear)
+    // wheel-arch flares
+    for (const z of [FRONT_AXLE_Z, REAR_AXLE_Z]) {
+      const flare = new THREE.TorusGeometry(ARCH_R + 0.01, 0.06, 5, 18, archLeft - archRight);
+      flare.rotateZ(archRight);
+      flare.rotateY(-Math.PI / 2);
+      add(flare, blackMat, s * (HW + 0.05), WHEEL_Y, z);
+    }
+    box(0.36, 0.4, 0.03, rubberMat, s * 0.98, 0.65, REAR_AXLE_Z + 0.72);                          // mud flaps
+  }
+  box(0.014, 0.24, 0.24, darkMetalMat, -(HW + 0.008), 1.45, 0.98);                                 // fuel door
+  cyl(0.06, 0.06, 0.02, chromeMat, -(HW + 0.015), 1.45, 0.98, ROT_Z, 10);
+  chaserStripedBar(chassis, 0.02, 0.2, 1.7, HW + 0.012, 1.14, -0.1, [0], 4, false, paint);        // reflective door stripes
+  chaserStripedBar(chassis, 0.02, 0.2, 1.7, -(HW + 0.012), 1.14, -0.1, [1], 4, false, paint);
+
+  // ================= hood, grille, lights, bumper =================
+  rbox(0.8, 0.12, 0.9, 0.05, paint, 0, 1.76, -1.95, { x: -0.064 });                              // hood scoop
+  box(0.6, 0.08, 0.03, blackMat, 0, 1.75, -2.41);
+  rbox(1.9, 0.04, 0.2, 0.02, blackMat, 0, 1.79, -1.1);                                            // cowl / wiper tray
+  rbox(1.4, 0.62, 0.12, 0.05, blackMat, 0, 1.38, -2.98);                                          // grille housing
+  for (let i = 0; i < 5; i++) box(1.28, 0.045, 0.05, chromeMat, 0, 1.18 + i * 0.12, -3.05);       // grille slats
+  box(0.24, 0.1, 0.03, chromeMat, 0, 1.38, -3.08);
+  for (const s of [-1, 1]) {
+    rbox(0.46, 0.3, 0.1, 0.04, blackMat, s * 0.86, 1.42, -2.99);                                   // headlamp housing
+    rbox(0.38, 0.22, 0.04, 0.04, lightMat, s * 0.86, 1.42, -3.04);                                 // headlamp lens
+    rbox(0.3, 0.08, 0.04, 0.02, amberLightMat, s * 0.86, 1.2, -3.03);                              // indicator
+  }
+  rbox(2.3, 0.34, 0.3, 0.07, blackMat, 0, 0.98, -3.12);                                            // steel bumper
+  rbox(0.55, 0.2, 0.24, 0.04, darkMetalMat, 0, 0.98, -3.3);                                        // winch
+  box(0.34, 0.05, 0.1, alumMat, 0, 0.97, -3.42);                                                   // fairlead
+  for (const s of [-1, 1]) {
+    box(0.08, 0.12, 0.2, hookMat, s * 0.9, 0.84, -3.3);                                            // tow hooks
+    cyl(0.07, 0.07, 0.04, lightMat, s * 0.95, 0.98, -3.28, ROT_X, 14);                            // fog lamps
+    // bull bar
+    cyl(0.045, 0.045, 0.72, alumMat, s * 0.62, 1.5, -3.22, null, 10);
+    sph(0.06, alumMat, s * 0.62, 1.86, -3.22);
+    chaserStrut(body, V3(s * 0.62, 1.8, -3.22), V3(s * 0.62, 1.6, -2.97), 0.035, alumMat);
+    cyl(0.12, 0.12, 0.1, blackMat, s * 0.3, 1.86, -3.3, ROT_X, 14);                                // driving lamps
+    cyl(0.095, 0.095, 0.04, lightMat, s * 0.3, 1.86, -3.36, ROT_X, 14);
+  }
+  cyl(0.045, 0.045, 1.3, alumMat, 0, 1.86, -3.22, ROT_Z, 10);
+  cyl(0.03, 0.03, 1.24, alumMat, 0, 1.5, -3.22, ROT_Z, 8);
+  // snorkel
+  chaserStrut(body, V3(1.12, 1.3, -1.08), V3(1.12, 2.55, -0.98), 0.055, blackMat);
+  rbox(0.14, 0.2, 0.2, 0.05, blackMat, 1.12, 2.62, -0.95);
+
+  // ================= rear bumper, hitch =================
+  rbox(2.3, 0.32, 0.34, 0.06, blackMat, 0, 0.95, 3.33);
+  chaserStripedBar(chassis, 1.8, 0.12, 0.02, 0, 0.95, 3.51, [4], 4, false, blackMat);
+  box(0.2, 0.2, 0.4, darkMetalMat, 0, 0.78, 3.55);                                                 // hitch receiver
+
+  // ================= roof: light bar, rails, weather station =================
+  rbox(1.5, 0.12, 0.22, 0.03, blackMat, 0, ROOF_Y + 0.13, -0.2);
+  for (let i = 0; i < 6; i++) {
+    const x = -0.6 + i * 0.24;
+    rbox(0.2, 0.07, 0.03, 0.01, amberLightMat, x, ROOF_Y + 0.13, -0.32);
+    rbox(0.2, 0.07, 0.03, 0.01, amberLightMat, x, ROOF_Y + 0.13, -0.08);
+  }
+  for (const s of [-1, 1]) {
+    box(0.05, 0.05, 1.1, blackMat, s * 0.8, ROOF_Y + 0.13, 0.25);
+    for (const z of [-0.2, 0.7]) box(0.08, 0.07, 0.08, blackMat, s * 0.8, ROOF_Y + 0.08, z);
+  }
+  box(1.7, 0.05, 0.05, blackMat, 0, ROOF_Y + 0.15, 0.65);
+  rbox(0.5, 0.05, 0.04, 0.015, redLightMat, 0, ROOF_Y - 0.12, 0.83);                              // third brake lamp
+  // anemometer mast
+  const MX = 0.55, MZ = 0.6, MY = ROOF_Y + 1.1;
+  cyl(0.025, 0.03, 1.05, alumMat, MX, ROOF_Y + 0.62, MZ, null, 8);
+  for (let i = 0; i < 3; i++) {
+    const a = i * Math.PI * 2 / 3;
+    const ex = MX + Math.cos(a) * 0.22, ez = MZ + Math.sin(a) * 0.22;
+    chaserStrut(body, V3(MX, MY, MZ), V3(ex, MY, ez), 0.012, alumMat);
+    sph(0.055, alumMat, ex, MY, ez);
+  }
+  box(0.5, 0.02, 0.02, alumMat, MX, ROOF_Y + 0.85, MZ);                                            // wind vane
+  box(0.015, 0.12, 0.14, alumMat, MX, ROOF_Y + 0.88, MZ + 0.22);
+  for (let i = 0; i < 4; i++) cyl(0.09, 0.09, 0.018, whiteMat, MX, ROOF_Y + 0.3 + i * 0.05, MZ, null, 14);   // radiation shield
+  cyl(0.1, 0.12, 0.05, blackMat, -0.5, ROOF_Y + 0.12, 0.55, null, 12);                              // GPS dome
+  sph(0.11, whiteMat, -0.5, ROOF_Y + 0.15, 0.55);
+  cyl(0.05, 0.07, 0.07, blackMat, -0.9, ROOF_Y + 0.1, 0.75, null, 8);                               // whip antenna
+  cyl(0.012, 0.016, 1.6, blackMat, -0.9, ROOF_Y + 0.88, 0.75, null, 5);
+
+  // ================= bed: probe rack with 5 pods =================
+  const RACK_Z0 = 1.05, RACK_Z1 = 3.05, RACK_BASE = 1.58, RACK_TOP = 2.62, RX = 0.88;
+  const rackMidZ = (RACK_Z0 + RACK_Z1) / 2;
+  box(1.84, 0.06, 2.1, darkMetalMat, 0, RACK_BASE, rackMidZ);
+  for (const z of [1.3, 2.05, 2.8]) box(0.12, 0.4, 0.12, darkMetalMat, 0, 1.38, z);                // base legs
+  for (const s of [-1, 1]) {
+    for (const z of [RACK_Z0, RACK_Z1]) box(0.08, RACK_TOP - RACK_BASE, 0.08, darkMetalMat, s * RX, (RACK_TOP + RACK_BASE) / 2, z);
+    box(0.06, 0.06, RACK_Z1 - RACK_Z0 + 0.08, darkMetalMat, s * RX, RACK_TOP, rackMidZ);
+    cyl(0.08, 0.1, 0.16, amberLightMat, s * RX, RACK_TOP + 0.12, RACK_Z1, null, 12);              // rear beacons
+  }
+  for (const z of [RACK_Z0, RACK_Z1]) box(RX * 2 + 0.08, 0.06, 0.06, darkMetalMat, 0, RACK_TOP, z);
+  for (let i = 0; i < 5; i++) box(RX * 2, 0.035, 0.035, darkMetalMat, 0, 1.8 + i * 0.17, RACK_Z0); // headache rack bars
+  rbox(1.3, 0.1, 0.12, 0.03, blackMat, 0, RACK_TOP + 0.09, RACK_Z1 + 0.03);                         // rear work-light bar
+  for (let i = 0; i < 5; i++) rbox(0.2, 0.06, 0.03, 0.01, lightMat, -0.5 + i * 0.25, RACK_TOP + 0.09, RACK_Z1 + 0.1);
+  const podAt = (y, z) => {
+    cyl(0.25, 0.25, 1.5, podMat, 0, y, z, ROT_Z, 16);
+    for (const s of [-1, 1]) {
+      cyl(0.27, 0.27, 0.08, podCapMat, s * 0.79, y, z, ROT_Z, 16);
+      cyl(0.262, 0.262, 0.07, podCapMat, s * 0.45, y, z, ROT_Z, 16);
+    }
+    cyl(0.07, 0.07, 0.04, podCapMat, 0, y + 0.25, z, null, 10);                                      // sensor port
+  };
+  for (const z of [1.45, 2.05, 2.65]) podAt(1.86, z);       // bottom row (3)
+  for (const z of [1.75, 2.35]) podAt(2.29, z);             // top row (2) -> 5 probes total
+  for (const x of [-0.5, 0.5]) box(0.07, 0.03, 1.5, strapMat, x, 2.56, 2.05);                       // hold-down straps
+
+  body.flush();
+
+  // ================= wheels =================
+  for (const z of [FRONT_AXLE_Z, REAR_AXLE_Z]) for (const s of [-1, 1]) addWheel(group, s * 0.98, WHEEL_Y, z, TIRE_R, TIRE_W);
 }
 const chaserStripeMats = new Map();
 function chaserStripeTexture(repeat, vertical = false) {

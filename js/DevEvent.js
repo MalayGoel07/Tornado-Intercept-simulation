@@ -22,7 +22,7 @@ export const DEV_VEHICLE_TIER = {
   deceleration: 200,
   weight: 10,
   resistance: 500,
-  turn: 2.6,
+  turn: 3,
   radarRange: 5000,
   probeCapacity: 10,
   color: 0xff2ea6,
