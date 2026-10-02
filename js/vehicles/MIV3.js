@@ -41,7 +41,9 @@ function buildMIV(group){
         tan:std(0xb08b58,0.4,0.55),
         interior:new THREE.MeshStandardMaterial({color:0x06080a,metalness:0.2,roughness:0.8,side:THREE.DoubleSide}),
         glass:new THREE.MeshPhysicalMaterial({color:0x2b4553,metalness:0.3,roughness:0.05,clearcoat:1,clearcoatRoughness:0.03,transparent:true,opacity:0.7,side:THREE.DoubleSide}),
-        glassBlue:new THREE.MeshPhysicalMaterial({color:0x1f3d63,metalness:0.3,roughness:0.05,clearcoat:1,clearcoatRoughness:0.03,transparent:true,opacity:0.72,side:THREE.DoubleSide})
+        glassBlue:new THREE.MeshPhysicalMaterial({color:0x1f3d63,metalness:0.3,roughness:0.05,clearcoat:1,clearcoatRoughness:0.03,transparent:true,opacity:0.72,side:THREE.DoubleSide}),
+        hydBarrel:std(0xa8141c,0.45,0.35),
+        hydRod:std(0xc4cacf,0.95,0.12),
     };
     const put=(geo,mat,p=[0,0,0],r=null)=>{const mesh=new THREE.Mesh(geo,mat);mesh.position.set(p[0],p[1],p[2]);if(r)mesh.rotation.set(r[0],r[1],r[2]);body.add(mesh);return mesh};
     const box=(w,h,d,mat,p,r)=>put(new THREE.BoxGeometry(w,h,d),mat,p,r);
@@ -165,29 +167,88 @@ function buildMIV(group){
         box(0.03,0.85,0.09,M.plate,[s*1.462,1.64,3.5]);
         for(const y of [0.78,1.02])rbox(0.035,0.05,3.1,M.darkSteel,[s*1.515,y,1.9],[0,0,0],0.01);
     }
-    const deploymentArms=[];
-    const cornerPole=(x,z,top,braceYs)=>{
-        const s=Math.sign(x);
-        const firstArmPart=body.children.length;
-        rbox(0.2,0.2,0.2,M.tan,[x,0.24,z],[0,0,0],0.03);
-        box(0.12,0.12,0.2,M.steel,[x+s*0.02,0.38,z]);
-        let y=0.44,i=0;
-        while(y<top-0.001){const h=Math.min(0.2,top-y);box(0.1,h,0.1,i%2===0?M.red:M.white,[x,y+h/2,z]);y+=h;i++}
+    
+        const deploymentArms=[];
+    const part=(parent,geo,mat,px,py,pz,rot=null)=>{const m=new THREE.Mesh(geo,mat);m.position.set(px,py,pz);if(rot)m.rotation.set(rot[0],rot[1],rot[2]);parent.add(m);return m};
+    const makeHyd=()=>{
+        const cg=new THREE.CylinderGeometry(1,1,1,12),sg=new THREE.SphereGeometry(1,10,8);
+        const barrel=new THREE.Mesh(cg,M.hydBarrel),rodM=new THREE.Mesh(cg,M.hydRod);
+        const eyeA=new THREE.Mesh(sg,M.darkSteel),eyeB=new THREE.Mesh(sg,M.darkSteel);
+        eyeA.scale.setScalar(0.05);eyeB.scale.setScalar(0.05);
+        body.add(barrel,rodM,eyeA,eyeB);
+        const d=new THREE.Vector3(),q=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0);
+        return{update(a,b){
+            d.subVectors(b,a);const len=d.length();if(len<1e-4)return;d.multiplyScalar(1/len);
+            q.setFromUnitVectors(up,d);
+            const bl=Math.min(0.34,len*0.7);
+            barrel.position.copy(a).addScaledVector(d,bl/2);barrel.quaternion.copy(q);barrel.scale.set(0.045,bl,0.045);
+            const rl=Math.max(0.02,len-bl+0.08);
+            rodM.position.copy(b).addScaledVector(d,-rl/2);rodM.quaternion.copy(q);rodM.scale.set(0.028,rl,0.028);
+            eyeA.position.copy(a);eyeB.position.copy(b);
+        }};
+    };
+    const MAX_SWING=0.34,MAX_LEAN=0.2,FOOT_H=0.24;
+    const cornerPole=(x,z,top,legIndex)=>{
+        const s=Math.sign(x),front=z<0;
+        const pivotY=top+0.14;
+        const wu=at(z,'wu'),wl=at(z,'wl'),ys=at(z,'ys');
+        // ---- static part: head, pivot ball, wall struts ----
         rbox(0.14,0.28,0.46,M.red,[x,top+0.14,z],[0,0,0],0.02);
         for(const dz of [-0.16,0,0.16])box(0.14,0.1,0.09,M.red,[x,top+0.33,z+dz]);
-        const pivotY=top+0.38;
+        put(new THREE.SphereGeometry(0.12,14,10),M.darkSteel,[x,pivotY,z]);
+        rbox(0.12,0.3,0.5,M.armor,[s*(wu+0.03),ys-0.1,z],[0,0,0],0.02);
+        for(const dz of [-0.15,0.15])rod(V(s*wu,ys-0.1,z+dz),V(x-s*0.05,top+0.08,z+dz*0.5),0.03,M.steel,8);
+        // ---- swinging arm ----
         const arm=new THREE.Group();
-        arm.position.y=pivotY;
-        arm.userData.deployedScaleY=(pivotY+0.12)/(pivotY-0.14);
-        for(const part of body.children.splice(firstArmPart)){
-            part.position.y-=pivotY;
-            arm.add(part);
-        }
+        arm.position.set(x,pivotY,z);
         body.add(arm);
+        const Ls=pivotY-0.7;
+        let yy=0,i=0;
+        while(yy<Ls-0.001){const h=Math.min(0.2,Ls-yy);part(arm,new THREE.BoxGeometry(0.1,h,0.1),i%2===0?M.red:M.white,0,-(yy+h/2),0);yy+=h;i++}
+        part(arm,new THREE.BoxGeometry(0.15,0.1,0.15),M.steel,0,-0.08,0);
+        part(arm,new THREE.BoxGeometry(0.16,0.12,0.16),M.darkSteel,0,-Ls+0.06,0);
+        // hydraulic attach lug (offset toward vehicle centre so it doesn't sit inside the sleeve)
+        const dz=front?0.1:-0.1,a=Ls*0.55;
+        part(arm,MIVROUNDEDBOX(0.12,0.1,0.2,0.02),M.steel,0,-a,dz);
+        // geometry of the planted pose: solve how far the ram must extend so the foot touches the road
+        const rotFull=new THREE.Euler(front?MAX_LEAN:-MAX_LEAN,0,s*MAX_SWING);
+        const vertical=-new THREE.Vector3(0,-1,0).applyEuler(rotFull).y;
+        const Lb=(pivotY-FOOT_H)/vertical;
+        const e=Math.max(0.15,Lb-Ls-0.1);
+        // ---- telescoping ram + ground foot ----
+        const ram=new THREE.Group();
+        ram.position.y=-Ls;
+        arm.add(ram);
+        part(ram,new THREE.CylinderGeometry(0.045,0.045,e+0.4,12),M.hydRod,0,(e+0.2)/2,0);
+        const foot=new THREE.Group();
+        foot.position.y=-0.1;
+        ram.add(foot);
+        part(foot,new THREE.SphereGeometry(0.085,12,10),M.steel,0,0,0);
+        part(foot,new THREE.CylinderGeometry(0.05,0.07,0.07,10),M.darkSteel,0,-0.06,0);
+        part(foot,new THREE.CylinderGeometry(0.24,0.26,0.05,20),M.darkSteel,0,-0.17,0);
+        part(foot,new THREE.ConeGeometry(0.07,0.12,10),M.steel,0,-0.245,0,[PI,0,0]);
+        for(let k=0;k<4;k++){const ang=k*PI/2+PI/4;part(foot,new THREE.ConeGeometry(0.035,0.1,8),M.steel,Math.cos(ang)*0.16,-0.245,Math.sin(ang)*0.16,[PI,0,0])}
+        // ---- hydraulic from hull to arm ----
+        const anchor=V(s*(wl+0.04),0.8,z+dz);
+        rbox(0.1,0.14,0.14,M.darkSteel,[anchor.x,anchor.y,anchor.z],[0,0,0],0.02);
+        const hyd=makeHyd(),tmp=new THREE.Vector3();
+        const start=legIndex*0.04;
+        arm.userData.apply=p=>{
+            const t=THREE.MathUtils.clamp((p-start)/0.84,0,1);
+            const swing=THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(t/0.5,0,1),0,1);
+            const ext=THREE.MathUtils.smoothstep(THREE.MathUtils.clamp((t-0.42)/0.58,0,1),0,1);
+            arm.rotation.set(rotFull.x*swing,0,rotFull.z*swing);
+            ram.position.y=-Ls-e*ext;
+            foot.quaternion.copy(arm.quaternion).invert();   // pad stays level on the ground
+            tmp.set(0,-a,dz).applyEuler(arm.rotation).add(arm.position);
+            hyd.update(anchor,tmp);
+        };
+        arm.userData.apply(0);
         deploymentArms.push(arm);
-        for(const by of braceYs){const wallX=s*(by>1.24?at(z,'wu'):at(z,'wl'));box(Math.abs(x-wallX)+0.05,0.06,0.08,M.steel,[(x+wallX)/2,by,z])}
     };
-    for(const s of [-1,1]){cornerPole(s*1.62,-3.72,1.65,[0.95]);cornerPole(s*1.62,3.45,2.2,[0.95,1.75])}
+    let legIndex=0;
+    for(const s of [-1,1]){cornerPole(s*1.62,-3.72,1.65,legIndex++);cornerPole(s*1.62,3.45,2.2,legIndex++)}
+
     for(const s of [-1,1]){
         rbox(0.3,0.5,0.06,redLightMat,[s*0.62,1.15,4.325],[0,0,0],0.02);
         rbox(0.36,0.56,0.03,M.armor,[s*0.62,1.15,4.31],[0,0,0],0.02);
@@ -293,7 +354,7 @@ function buildMIV(group){
     return bodyGroup;
 }
 function deployAIVArms(arms,progress){
-    const eased=THREE.MathUtils.smoothstep(progress,0,1);
-    for(const arm of arms)arm.scale.y=THREE.MathUtils.lerp(1,arm.userData.deployedScaleY,eased);
+    const p=THREE.MathUtils.clamp(progress,0,1);
+    for(const arm of arms)arm.userData.apply(p);
 }
 export {buildMIV,deployAIVArms};

@@ -2567,6 +2567,7 @@ let chaserDeploymentProgress = 0;
 let chaserStabilizers = null;
 let chaserPassiveTimer = 0;
 let tivPassiveTimer = 0;
+let aivPassiveTimer = 0;
 const vehicleGroup = new THREE.Group();
 const bodyMat = new THREE.MeshStandardMaterial({color: VEHICLE_TIERS[0].color,metalness: 0.42,roughness: 0.32});
 const trimMat = new THREE.MeshStandardMaterial({color: 0x171b20,metalness: 0.78,roughness: 0.24});
@@ -3395,13 +3396,68 @@ function createChaserStabilizers(group) {
 }
 const TIV_DEPLOY_TIME = 5;
 const TIV_ARMOR_COVER_THRESHOLD = 0.55;
-const TIV_EF5_DRIFT_MAX_OFFSET = 2;
-const TIV_EF5_DRIFT_SPEED = 0.09;
 const AIV_DEPLOY_TIME = 3.5;
-const AIV_EF4_DRIFT_MAX_OFFSET = 1.5;
-const AIV_EF5_DRIFT_MAX_OFFSET = 5;
-const AIV_EF4_DRIFT_SPEED = 0.12;
-const AIV_EF5_DRIFT_SPEED = 0.55;
+
+// Per-vehicle deployed drag. A class that isn't listed does not move the vehicle at all.
+// maxOffset = furthest it can be dragged from its anchor (m), rate = how quickly it follows (1/s),
+// tilt = random body sway (rad), lift = extra height in the core zone (m)
+const DEPLOY_DRIFT = {
+  [VEHICLE_TIER_INDEX.TIV]: {
+    EF5: { maxOffset: 2, rate: 0.35, tilt: 0.012 }
+  },
+  [VEHICLE_TIER_INDEX.AIV]: {
+    EF4: { maxOffset: 1.5, rate: 0.4, tilt: 0.012 },
+    EF5: { maxOffset: 5, rate: 0.6, tilt: 0.04, lift: 0.2 }
+  }
+};
+const deployDrift = { x: 0, z: 0, lift: 0, seed: Math.random() * 100 };
+function applyDeployedDrift(dt, anchor, tierIndex, active, surfaceY) {
+  const table = DEPLOY_DRIFT[tierIndex] || {};
+  const p = vehicle.position;
+  let tornado = null, cfg = null, best = Infinity;
+  if (active) {
+    for (const t of tornadoes) {
+      const c = table[t.class.name];
+      if (!c) continue;
+      const d = Math.hypot(p.x - t.group.position.x, p.z - t.group.position.z);
+      if (d <= t.outerRadius && d < best) { best = d; tornado = t; cfg = c; }
+    }
+  }
+  const time = performance.now() / 1000 + deployDrift.seed;
+  let strength = 0, tLift = 0;
+  if (tornado && best > 0.001) {
+    const ux = (p.x - tornado.group.position.x) / best;
+    const uz = (p.z - tornado.group.position.z) / best;
+    strength = 0.25 + 0.75 * vortexFalloff(best, tornado.coreRadius, tornado.outerRadius);
+    // random wander: mostly pushed away from the storm, with a slow sideways wobble
+    const push = 0.55 + 0.45 * (twValueNoise3D(time * 0.3, 0, 7) * 0.5 + 0.5);
+    const side = twValueNoise3D(0, time * 0.3, 19) * 0.7;
+    const tx = (ux * push - uz * side) * cfg.maxOffset * strength;
+    const tz = (uz * push + ux * side) * cfg.maxOffset * strength;
+    const k = 1 - Math.exp(-cfg.rate * dt);
+    deployDrift.x += (tx - deployDrift.x) * k;
+    deployDrift.z += (tz - deployDrift.z) * k;
+    const len = Math.hypot(deployDrift.x, deployDrift.z);
+    if (len > cfg.maxOffset) { deployDrift.x *= cfg.maxOffset / len; deployDrift.z *= cfg.maxOffset / len; }
+    if (cfg.lift) tLift = cfg.lift * strength * (0.7 + 0.3 * (twValueNoise3D(time * 0.8, 3, 5) * 0.5 + 0.5));
+    const jx = twValueNoise3D(time * 3, 2, 0) * 0.04 * strength;
+    const jz = twValueNoise3D(time * 3, 4, 0) * 0.04 * strength;
+    p.x = anchor.x + deployDrift.x + jx;
+    p.z = anchor.z + deployDrift.z + jz;
+    const s = cfg.tilt * strength;
+    vehicleGroup.rotation.x += twValueNoise3D(time * 2.2, 11, 0) * s;
+    vehicleGroup.rotation.z += twValueNoise3D(time * 2.2, 0, 13) * s;
+    vehicleGroup.rotation.y += twValueNoise3D(time * 1.7, 5, 5) * s * 0.5;
+  } else {
+    // no tornado in range: stay wherever it was dragged to
+    anchor.x = p.x; anchor.z = p.z;
+    deployDrift.x = 0; deployDrift.z = 0;
+  }
+  deployDrift.lift += (tLift - deployDrift.lift) * (1 - Math.exp(-2 * dt));
+  if (tLift === 0 && deployDrift.lift < 0.002) deployDrift.lift = 0;
+  if (deployDrift.lift > 0) p.y = surfaceY + deployDrift.lift;
+}
+
 let tivDeploymentState = 'retracted';
 let tivDeploymentProgress = 0;
 let tivDeploymentButton = null;
@@ -3762,6 +3818,7 @@ function updateVehicleSmoke(dt) {
 }
 function applyVehicleTier(index) {
   currentTierIndex = index;
+  deployDrift.x = 0; deployDrift.z = 0; deployDrift.lift = 0;
   const tier = VEHICLE_TIERS[index];
     if(index===DEV_TIER_INDEX){
     vehicleStyleGroups.forEach((group,i)=>{group.visible=i===DEV_TIER_INDEX;});
@@ -5484,73 +5541,8 @@ function updateVehicle(dt) {
   });
   if (deploymentLocked) {
     vehicle.position.copy(previousPosition);
-    if (tivLocked && tivDeploymentState === 'deployed') {
-      const nearbyEF5 = tornadoes.find(tornado =>
-        tornado.class.name === 'EF5' &&
-        Math.hypot(vehicle.position.x - tornado.group.position.x, vehicle.position.z - tornado.group.position.z) <= tornado.outerRadius
-      );
-      if (nearbyEF5) {
-        const awayX = vehicle.position.x - nearbyEF5.group.position.x;
-        const awayZ = vehicle.position.z - nearbyEF5.group.position.z;
-        const distance = Math.hypot(awayX, awayZ);
-        if (distance > 0.001) {
-          const strength = 0.25 + 0.75 * vortexFalloff(
-            distance,
-            nearbyEF5.coreRadius,
-            nearbyEF5.outerRadius
-          );
-          let offsetX = vehicle.position.x - tivDeploymentAnchor.x +
-            awayX / distance * TIV_EF5_DRIFT_SPEED * strength * dt;
-          let offsetZ = vehicle.position.z - tivDeploymentAnchor.z +
-            awayZ / distance * TIV_EF5_DRIFT_SPEED * strength * dt;
-          const offsetLength = Math.hypot(offsetX, offsetZ);
-          if (offsetLength > TIV_EF5_DRIFT_MAX_OFFSET) {
-            const scale = TIV_EF5_DRIFT_MAX_OFFSET / offsetLength;
-            offsetX *= scale;
-            offsetZ *= scale;
-          }
-          vehicle.position.x = tivDeploymentAnchor.x + offsetX;
-          vehicle.position.z = tivDeploymentAnchor.z + offsetZ;
-        }
-      }
-    }
-    if (aivLocked && aivDeploymentState === 'deployed') {
-      let draggingTornado = null;
-      let closestDistance = Infinity;
-      for (const tornado of tornadoes) {
-        if (tornado.class.name !== 'EF4' && tornado.class.name !== 'EF5') continue;
-        const distance = Math.hypot(vehicle.position.x - tornado.group.position.x, vehicle.position.z - tornado.group.position.z);
-        if (distance <= tornado.outerRadius && distance < closestDistance) {
-          draggingTornado = tornado;
-          closestDistance = distance;
-        }
-      }
-      if (draggingTornado) {
-        const awayX = vehicle.position.x - draggingTornado.group.position.x;
-        const awayZ = vehicle.position.z - draggingTornado.group.position.z;
-        const distance = Math.hypot(awayX, awayZ);
-        if (distance > 0.001) {
-          const isEF5 = draggingTornado.class.name === 'EF5';
-          const maxOffset = isEF5 ? AIV_EF5_DRIFT_MAX_OFFSET : AIV_EF4_DRIFT_MAX_OFFSET;
-          const driftSpeed = isEF5 ? AIV_EF5_DRIFT_SPEED : AIV_EF4_DRIFT_SPEED;
-          const strength = 0.25 + 0.75 * vortexFalloff(
-            distance,
-            draggingTornado.coreRadius,
-            draggingTornado.outerRadius
-          );
-          let offsetX = vehicle.position.x - aivDeploymentAnchor.x + awayX / distance * driftSpeed * strength * dt;
-          let offsetZ = vehicle.position.z - aivDeploymentAnchor.z + awayZ / distance * driftSpeed * strength * dt;
-          const offsetLength = Math.hypot(offsetX, offsetZ);
-          if (offsetLength > maxOffset) {
-            const scale = maxOffset / offsetLength;
-            offsetX *= scale;
-            offsetZ *= scale;
-          }
-          vehicle.position.x = aivDeploymentAnchor.x + offsetX;
-          vehicle.position.z = aivDeploymentAnchor.z + offsetZ;
-        }
-      }
-    }
+    if (tivLocked) applyDeployedDrift(dt, tivDeploymentAnchor, VEHICLE_TIER_INDEX.TIV, tivDeploymentState === 'deployed', drivingSurfaceY);
+    if (aivLocked) applyDeployedDrift(dt, aivDeploymentAnchor, VEHICLE_TIER_INDEX.AIV, aivDeploymentState === 'deployed', drivingSurfaceY);
     vehicle.heading = previousHeading;
     vehicle.velocity = 0;
     vehicle.externalVelocity.set(0, 0, 0);
@@ -6340,6 +6332,13 @@ function animate() {
       networkSystem.requestDeploymentIncome();
     }
   } else tivPassiveTimer = 0;
+  if (currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState === 'deployed') {
+    aivPassiveTimer += dt;
+    if (aivPassiveTimer >= 1.0) {
+      aivPassiveTimer -= Math.floor(aivPassiveTimer);
+      networkSystem.requestDeploymentIncome();
+    }
+  } else aivPassiveTimer = 0;
   const radar = getRadarDishGroup();
   if (radar && currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState === 'deployed') radar.rotation.y += 0.03;
   updateTIVDeployment(dt);

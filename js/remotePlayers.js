@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { buildMIV } from './vehicles/MIV3.js';
 import { buildTIV, createTIVDeploymentArmor } from './vehicles/TIV2.js';
 import { applyDevInterceptorRainbow } from './DevEvent.js';
+import { buildMIV, deployAIVArms } from './vehicles/MIV3.js';
 
 function makeNameplate(text) {
   const canvas = document.createElement('canvas');
@@ -52,6 +53,13 @@ function buildRemoteBody(tier, builders) {
 
   // Injected vehicle builders add their complete model to the supplied group.
   builder(group);
+  if (tier === 2) {
+    group.userData.aivProgress = 0;
+    group.userData.aivApplied = -1;
+    group.traverse((o) => {
+      if (o.userData && o.userData.aivDeploymentArms) group.userData.aivArms = o.userData.aivDeploymentArms;
+    });
+  }
 
   // TIV's deployable armor is a separate part of the real vehicle system.
   // Remote state currently does not transmit deployment progress, so remote
@@ -104,12 +112,25 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
     ghost.group.add(ghost.body);
     ghost.lastTier = tier;
   }
-
+  let lastTime = performance.now();
   function update(remotePlayers){
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - lastTime) / 1000);
+    lastTime = now;
     for(const [playerId,entry] of remotePlayers){
       const tier=Number(entry.vehicleTier)||0;
       const ghost=ensureGhost(playerId,tier);
       if(ghost.lastTier!==tier)rebuildBody(ghost,tier);
+      if (tier === 2 && ghost.body.userData.aivArms) {
+        const ud = ghost.body.userData;
+        const target = (entry.deploymentState === 'deployed' || entry.deploymentState === 'deploying') ? 1 : 0;
+        const step = dt / 3.5; // matches AIV_DEPLOY_TIME in main.js
+        ud.aivProgress = Math.abs(target - ud.aivProgress) <= step ? target : ud.aivProgress + Math.sign(target - ud.aivProgress) * step;
+        if (ud.aivProgress !== ud.aivApplied) {
+          deployAIVArms(ud.aivArms, ud.aivProgress);
+          ud.aivApplied = ud.aivProgress;
+        }
+      }
       if (tier === 5) {
   applyDevInterceptorRainbow(
     ghost.body,
