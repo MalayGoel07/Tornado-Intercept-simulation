@@ -259,14 +259,20 @@ function buildMIV(group){
     cyl(0.05,0.075,0.03,16,M.white,[sx,beamY+0.365,mz]);
     const addWheel=(target,x,y,z,r,width)=>{
         const wheelGroup=new THREE.Group();
+        const spinGroup=new THREE.Group();
         const tireMat=new THREE.MeshStandardMaterial({color:0x101214,metalness:0.75,roughness:0.55});
         const hubMat=new THREE.MeshStandardMaterial({color:0x777b7e,metalness:0.9,roughness:0.25});
         const tire=new THREE.Mesh(new THREE.CylinderGeometry(r,r,width,24),tireMat);
         tire.rotation.z=Math.PI/2;
         const hub=new THREE.Mesh(new THREE.CylinderGeometry(r*0.42,r*0.42,width+0.02,16),hubMat);
         hub.rotation.z=Math.PI/2;
-        wheelGroup.add(tire,hub);
+        spinGroup.add(tire,hub);
+        wheelGroup.add(spinGroup);
         wheelGroup.position.set(x,y,z);
+        wheelGroup.userData.spin=spinGroup;
+        wheelGroup.userData.isFront=z<0;
+        wheelGroup.userData.spinRadius=r;
+        wheelGroup.userData.isVehicleWheel=true;
         target.add(wheelGroup);
     };
     for(const x of [-1.1,1.1])addWheel(group,x,WHEEL_Y,-2.75,TIRE_R,0.38);

@@ -12,7 +12,7 @@ import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
 import { createFuelSystem } from './Fuel.js';
 import {getDevColorTime,createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,addDevTag,hasDevVehicleAccess,getLocalUid,grantDevVehicleToUid,revokeDevVehicleFromUid,updateDevInterceptorRainbow,setDevVehicleAccess,DEV_UID_ALLOWLIST} from './DevEvent.js';
-import {loadPlayer, queueSave,grantDevFriendToPlayer } from './api.js';
+import {loadPlayer, queueSave, grantDevFriendToPlayer } from './api.js';
 import {createReputationSystem} from './reputation.js';
 import {createAchievementSystem} from './achievment.js';
 import { createNetworkSystem } from './network.js';
@@ -2600,6 +2600,7 @@ const rightTailLight = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.08), r
 vehicleGroup.add(leftTailLight);
 vehicleGroup.add(rightTailLight);
 const suspensionWheels=[];
+const vehicleWheels=[];
 const ROAD_SURFACE_Y=0.08;
 const BYPASS_VEHICLE_LIFT=0.25;
 const SUSPENSION_STRENGTH=0.04;
@@ -2658,23 +2659,30 @@ function addWheel(group, x, y, z, radius, width) {
   steer.userData.spin = spin;
   steer.userData.isFront = z < 0;                       // front of every vehicle is -z
   steer.userData.spinRadius = radius * group.scale.y;   // group is scaled 0.8 in the builders
+  steer.userData.isVehicleWheel = true;
   group.add(steer);
   if (group === vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV]) tivWheels.push(steer);
   if (!group.userData.remoteVehicle) suspensionWheels.push(steer);
 }
 let wheelSteerVisual = 0;
-function updateWheelRotation(dt) {
-  if (!suspensionWheels.length) return;
-  const kbTurn = (keys['KeyA'] || keys['ArrowLeft']) ? 1 : (keys['KeyD'] || keys['ArrowRight']) ? -1 : 0;
-  const turnInput = kbTurn || -virtualInput.turn;
-  const maxSteer = THREE.MathUtils.lerp(0.55, 0.22, THREE.MathUtils.clamp(Math.abs(vehicle.velocity) / 30, 0, 1));
-  wheelSteerVisual += (turnInput * maxSteer - wheelSteerVisual) * (1 - Math.exp(-12 * dt));
-  for (const w of suspensionWheels) {
+let vehicleSteerResponse = 0;
+function updateWheelRotation(dt, turnInput, tier) {
+  const maxSteer = THREE.MathUtils.lerp(
+    0.55,
+    0.22,
+    THREE.MathUtils.clamp(Math.abs(vehicle.velocity) / tier.speed, 0, 1)
+  );
+  wheelSteerVisual +=
+    (turnInput * maxSteer - wheelSteerVisual) * (1 - Math.exp(-16 * dt));
+  vehicleSteerResponse +=
+    (wheelSteerVisual - vehicleSteerResponse) * (1 - Math.exp(-6 * dt));
+  for (const w of vehicleWheels) {
     const ud = w.userData;
     if (!ud.spin) continue;
     ud.spin.rotation.x = (ud.spin.rotation.x - vehicle.velocity * dt / ud.spinRadius) % (Math.PI * 2);
     if (ud.isFront) w.rotation.y = wheelSteerVisual;
   }
+  return THREE.MathUtils.clamp(vehicleSteerResponse / maxSteer, -1, 1);
 }
 function updateRoadTireSuspension(dt){
   if(!suspensionWheels.length)return;
@@ -3402,6 +3410,9 @@ const tivBody = buildTIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV]);
 buildHeavyDutyChaser(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]);
 buildDevInterceptor(vehicleStyleGroups[DEV_TIER_INDEX]);
 
+vehicleStyleGroups.forEach(group => group.traverse(object => {
+  if (object.userData.isVehicleWheel) vehicleWheels.push(object);
+}));
 tivDeploymentArmor = createTIVDeploymentArmor(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV]);
 vehicleStyleGroups.forEach(g => { g.position.y = 0; });
 chaserStabilizers = createChaserStabilizers(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]);
@@ -3513,6 +3524,7 @@ const networkSystem = createNetworkSystem({
                 : 'retracted',
     getDevColorTime,
     onProbeCorrection: (dt) => { coins += dt; updateCoinsUI(); },
+    onDeploymentIncome: (amount) => { coins += amount; updateCoinsUI(); },
 
 });
 const remotePlayerRenderer = createRemotePlayerRenderer(scene, {
@@ -4806,7 +4818,7 @@ function tryRetrieveNearestProbe(){
   const p=probeResearch.nearestRetrievable();
   if(p)retrieveProbe(p);
 }
-function updateCoinsUI() { 
+function updateCoinsUI() {
   document.getElementById('coinCount').textContent = coins; 
   queueSave(userId, snapshotForSave);
 }
@@ -5236,6 +5248,7 @@ function updateVehicle(dt) {
     }
     vehicle.velocity = THREE.MathUtils.clamp(vehicle.velocity, -tier.speed * 0.5, tier.speed);
   } else vehicle.velocity = 0;
+  const steering = updateWheelRotation(dt, tivLocked ? 0 : turn, tier);
   const isMoving = Math.abs(vehicle.velocity) > 0.5;
   if (isMoving && !vehicleWasMoving && !engineStarted) {
     ignitionSound.currentTime = 0;
@@ -5258,7 +5271,7 @@ function updateVehicle(dt) {
   }
   vehicleWasMoving = isMoving;
   const steerScale = THREE.MathUtils.clamp(1 - (Math.abs(vehicle.velocity) / tier.speed) * 0.6, 0.35, 1);
-  if (!tivLocked && Math.abs(vehicle.velocity) > 0.05) vehicle.heading += turn * tier.turn * steerScale * dt * Math.sign(vehicle.velocity);
+  if (!tivLocked && Math.abs(vehicle.velocity) > 0.05) vehicle.heading += steering * tier.turn * steerScale * dt * Math.sign(vehicle.velocity);
   vehicleGroup.rotation.y = Math.PI + vehicle.heading;
   vehicle.externalVelocity.y -= VEHICLE_GRAVITY * dt;
   vehicle.position.x += Math.sin(vehicle.heading) * vehicle.velocity * dt;
@@ -5282,7 +5295,7 @@ function updateVehicle(dt) {
   }
   const rollK=0.05/Math.sqrt(tier.weight);
   [bodyPitch,bodyPitchV]=spring(bodyPitch,bodyPitchV,accelNow*0.03+slope,50,9,dt);
-  [bodyRoll,bodyRollV]=spring(bodyRoll,bodyRollV,-turn*speedAbs*rollK*(tivLocked?0:1),60,9,dt);
+  [bodyRoll,bodyRollV]=spring(bodyRoll,bodyRollV,-steering*speedAbs*rollK*(tivLocked?0:1),60,9,dt);
   vehicleGroup.rotation.x=bodyPitch;
   vehicleGroup.rotation.z=bodyRoll;
 
@@ -6201,25 +6214,20 @@ function animate() {
     const pulse=Math.max(0,Math.sin(clock.elapsedTime*Math.PI*2*0.8+beacon.userData.twinklePhase));
     beacon.material.emissiveIntensity=0.15+3.5*pulse**10;
   }
-  if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState === 'deployed' && tornadoes.length > 0) {
+  if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState === 'deployed') {
     chaserPassiveTimer += dt;
     if (chaserPassiveTimer >= 1.0) {
       const secondsPassed = Math.floor(chaserPassiveTimer);
-      coins += secondsPassed * 50;
       chaserPassiveTimer -= secondsPassed;
-      updateCoinsUI();
+      networkSystem.requestDeploymentIncome();
     }
   } else chaserPassiveTimer = 0;
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState === 'deployed') {
-    const inRange = tornadoes.some(t => vehicle.position.distanceTo(t.group.position) <= t.outerRadius);
-    if (inRange) {
-      tivPassiveTimer += dt;
-      if (tivPassiveTimer >= 1.0) {
-        const secondsPassed = Math.floor(tivPassiveTimer);
-        coins += secondsPassed * 75;
-        tivPassiveTimer -= secondsPassed;
-        updateCoinsUI();
-      }
+    tivPassiveTimer += dt;
+    if (tivPassiveTimer >= 1.0) {
+      const secondsPassed = Math.floor(tivPassiveTimer);
+      tivPassiveTimer -= secondsPassed;
+      networkSystem.requestDeploymentIncome();
     }
   } else tivPassiveTimer = 0;
   const radar = getRadarDishGroup();

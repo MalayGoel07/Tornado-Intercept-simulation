@@ -5,7 +5,7 @@ const SEND_HZ=15,SEND_INTERVAL=1/SEND_HZ,INTERP_SMOOTHING=10;
 
 function parseTier(val){const t=parseInt(val,10);return isNaN(t)?0:t;}
 
-export function createNetworkSystem({userId,authToken,vehicle,getVehicleTier,getVehicleHealth,getDeploymentState,getDevColorTime,onProbeCorrection}){
+export function createNetworkSystem({userId,authToken,vehicle,getVehicleTier,getVehicleHealth,getDeploymentState,getDevColorTime,onProbeCorrection,onDeploymentIncome}){
   const remotePlayers=new Map(),remoteTornadoes=new Map(),remoteProbes=new Map(),pendingProbeClaims=new Map();
   let remoteDevEvent={state:'idle',countdown:0,tornadoId:null},remoteWeather=null,socket=null,sendAccumulator=0,connected=false;
   const thunderQueue=[];
@@ -73,6 +73,11 @@ export function createNetworkSystem({userId,authToken,vehicle,getVehicleTier,get
       if(delta!==0)onProbeCorrection?.(delta);
     });
 
+    socket.on('deployment_income_credited',({amount})=>{
+      if(Number.isSafeInteger(amount)&&amount>0)onDeploymentIncome?.(amount);
+      else console.warn('Invalid deployment income received:',amount);
+    });
+
     socket.on('weather',w=>{remoteWeather={...w,version:(remoteWeather?.version??0)+1};});
     socket.on('thunder',s=>{thunderQueue.push(s);if(thunderQueue.length>8)thunderQueue.shift();});
   }
@@ -134,6 +139,11 @@ export function createNetworkSystem({userId,authToken,vehicle,getVehicleTier,get
     socket.emit('probe_finish',{id,claimedReward:safeClaim});
   }
 
+  function requestDeploymentIncome(){
+    if(!connected||!socket)return;
+    socket.emit('deployment_income_tick');
+  }
+
   function isConnected(){return connected;}
   function disconnect(){if(socket)socket.disconnect();}
   function getRemoteWeather(){return remoteWeather;}
@@ -142,6 +152,7 @@ export function createNetworkSystem({userId,authToken,vehicle,getVehicleTier,get
   return {
     connect,disconnect,update,isConnected,remotePlayers,remoteTornadoes,remoteProbes,
     getRemoteDevEvent:()=>remoteDevEvent,getRemoteWeather,drainThunder,
-    triggerDevEvent,triggerDevTornado,deployProbe,removeProbe,finishProbe
+    triggerDevEvent,triggerDevTornado,deployProbe,removeProbe,finishProbe,
+    requestDeploymentIncome
   };
 }

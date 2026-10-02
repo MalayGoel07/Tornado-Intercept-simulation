@@ -1,7 +1,9 @@
 import asyncio
-import socketio
+import math
 import random
 import time
+
+import socketio
 from ..database import players_collection
 from ..routes.player import get_session_user
 from .game_state import room
@@ -16,6 +18,9 @@ PLAYER_BROADCAST_HZ = 15
 PLAYER_BROADCAST_INTERVAL = 1 / PLAYER_BROADCAST_HZ
 TORNADO_TICK_HZ = 10
 TORNADO_TICK_INTERVAL = 1 / TORNADO_TICK_HZ
+DOW_DEPLOYMENT_INCOME_PER_SECOND = 50
+TIV_DEPLOYMENT_INCOME_PER_SECOND = 75
+TIV_INCOME_RANGE_PER_SIZE = 50
 
 async def _credit_player_coins(user_id: str, amount: int) -> None:
     if amount <= 0:
@@ -64,6 +69,51 @@ async def state(sid, payload):
         except (ValueError, TypeError):
             data["vehicleTier"] = 0
     room.apply_update(sid, data)
+
+@sio.event
+async def deployment_income_tick(sid):
+    player = room.players.get(sid)
+    if not player:
+        return
+
+    now = time.monotonic()
+    elapsed = max(0.0, min(now - player.last_deployment_income_at, 1.0))
+    player.last_deployment_income_at = now
+
+    reward_rate = 0
+    tornadoes = list(tornado_room.tornadoes.values())
+    if (
+        player.vehicle_tier == 4
+        and player.deployment_state == "deployed"
+        and tornadoes
+    ):
+        reward_rate = DOW_DEPLOYMENT_INCOME_PER_SECOND
+    elif player.vehicle_tier == 3 and player.deployment_state == "deployed":
+        in_range = any(
+            math.hypot(player.x - tornado.x, player.z - tornado.z)
+            <= TIV_INCOME_RANGE_PER_SIZE * tornado.size
+            for tornado in tornadoes
+        )
+        if in_range:
+            reward_rate = TIV_DEPLOYMENT_INCOME_PER_SECOND
+
+    if reward_rate == 0:
+        player.deployment_income_elapsed = 0.0
+        return
+
+    player.deployment_income_elapsed += elapsed
+    seconds_passed = int(player.deployment_income_elapsed)
+    if seconds_passed == 0:
+        return
+
+    player.deployment_income_elapsed -= seconds_passed
+    amount = seconds_passed * reward_rate
+    await _credit_player_coins(player.user_id, amount)
+    await sio.emit(
+        "deployment_income_credited",
+        {"amount": amount},
+        to=sid,
+    )
 
 @sio.event
 async def dev_event_trigger(sid, payload):

@@ -136,19 +136,24 @@ export async function grantDevFriendToPlayer(userId) {
 }
 
 let saveTimer = null;
+let pendingSave = null;
 
 export function queueSave(
   userId,
   getSnapshotFn,
   delayMs = 3000
 ) {
-  clearTimeout(saveTimer);
+  // Fixed-window batching prevents frequent updates from postponing saves forever.
+  pendingSave = { userId, getSnapshotFn };
+  if (saveTimer !== null) return;
 
   saveTimer = setTimeout(() => {
-    savePlayer(
-      userId,
-      getSnapshotFn()
-    ).catch((err) => {
+    saveTimer = null;
+    const save = pendingSave;
+    pendingSave = null;
+    if (!save) return;
+
+    savePlayer(save.userId, save.getSnapshotFn()).catch((err) => {
       console.warn(
         'Save failed:',
         err

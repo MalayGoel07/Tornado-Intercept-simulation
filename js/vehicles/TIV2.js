@@ -461,6 +461,7 @@ function buildTIV(group) {
     // ========================================
     const addWheel = (target, x, y, z, r, width) => {
     const wheelGroup = new THREE.Group();
+    const spinGroup = new THREE.Group();
 
     const tireMat = new THREE.MeshStandardMaterial({
         color: 0x101214,
@@ -493,8 +494,13 @@ function buildTIV(group) {
 
     hub.rotation.z = Math.PI / 2;
 
-    wheelGroup.add(tire, hub);
+    spinGroup.add(tire, hub);
+    wheelGroup.add(spinGroup);
     wheelGroup.position.set(x, y, z);
+    wheelGroup.userData.spin = spinGroup;
+    wheelGroup.userData.isFront = z < 0;
+    wheelGroup.userData.spinRadius = r;
+    wheelGroup.userData.isVehicleWheel = true;
 
     target.add(wheelGroup);
 };

@@ -36,6 +36,8 @@ class PlayerState:
     vehicle_tier: int = 0
     vehicle_health: float = 100.0
     deployment_state: str = "retracted"
+    deployment_income_elapsed: float = 0.0
+    last_deployment_income_at: float = field(default_factory=time.monotonic)
     dev_color_time: float = 0.0
     last_update: float = field(default_factory=time.time)
     last_move_time: float = field(default_factory=time.time)
@@ -107,9 +109,14 @@ class GameRoom:
         player.x, player.y, player.z = x, y, z
         player.heading = float(payload.get("heading", player.heading))
         player.velocity = float(payload.get("velocity", player.velocity))
+        deployment_state = str(payload.get("deploymentState", player.deployment_state))
+        if tier != player.vehicle_tier or deployment_state != player.deployment_state:
+            player.deployment_income_elapsed = 0.0
+            player.last_deployment_income_at = time.monotonic()
+
         player.vehicle_tier = tier
         player.vehicle_health = float(payload.get("vehicleHealth", player.vehicle_health))
-        player.deployment_state = str(payload.get("deploymentState", player.deployment_state))
+        player.deployment_state = deployment_state
         player.dev_color_time = float(payload.get("devColorTime", player.dev_color_time))
         player.last_update = now
         return True

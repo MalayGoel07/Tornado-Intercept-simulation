@@ -217,12 +217,9 @@ def save_player(
 
     update_data = data.model_dump()
 
-    # money is server-authoritative for multiplayer probe rewards (see
-    # realtime/socket_server.py's probe_finish handler, which credits it via
-    # a direct $inc) - autosave must not let the client overwrite it with
-    # whatever its local, tamperable running total says. Every other field
-    # here still saves exactly as the client reports it, same as before.
-    update_data["money"] = existing.get("money", update_data["money"])
+    # Money changes use atomic adjustments so probe credits cannot be
+    # overwritten by a stale autosave snapshot.
+    update_data.pop("money")
 
     players_collection.update_one(
         {"userId": user_id},
@@ -231,11 +228,11 @@ def save_player(
 
     updated = PlayerDocument(
         userId=user_id,
+        money=existing.get("money", 2000),
         **update_data,
     )
 
     return updated
-
 
 @router.delete("/{user_id}")
 def delete_player(
