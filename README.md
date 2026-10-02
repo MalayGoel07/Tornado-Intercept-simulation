@@ -25,7 +25,7 @@ ES modules need to be served over `http://`, not opened directly as a file — b
 ## What's already working
 
 - Drivable vehicle with hold-to-accelerate, weight-based deceleration, and turning (no physics engine yet — pure kinematics)
-- Up to 2 tornadoes, each living for 1 to 3 minutes before slowly fading away; they travel straight, change direction by up to 45 degrees every minute, and change speed by up to 5 every 30 seconds
+- Up to 3 tornadoes, each with a 4-6 minute mature lifetime; they move 40% slower and stop to fade when their lifetime expires or they reach the city boundary
 - Tornado classes with weighted chances: EF1 35% (0.5x size, 200 coins), EF2 30% (1x, 400 coins), EF3 20% (1.5x, 600 coins), EF4 10% (2x, 800 coins), and EF5 5% (2.5x, 1000 coins)
 - 1000 coins earned by dropping probes in the storm's scoring zones
 - Probe drop mechanic with a cooldown

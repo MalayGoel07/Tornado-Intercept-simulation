@@ -3907,6 +3907,7 @@ const TORNADO_MAX_PRIMARY = 3;
 const TORNADO_DIRECTION_INTERVAL = 20;
 const TORNADO_DIRECTION_CHANCE = 0.5;
 const MAX_DIRECTION_CHANGE = THREE.MathUtils.degToRad(30);
+const TORNADO_MOVEMENT_SPEED_SCALE = 0.6;
 const TORNADO_SPEED_INTERVAL = 30;
 const TORNADO_DAMAGE_INTERVAL = 2;
 const TORNADO_TRAIL_SAMPLE_INTERVAL = 1.2;
@@ -5636,21 +5637,33 @@ function updateTornado(dt) {
         tornado.orbitAngle += tornado.orbitSpeed * dt;
         tornado.group.position.x = tornado.parent.group.position.x + Math.cos(tornado.orbitAngle) * tornado.orbitRadius;
         tornado.group.position.z = tornado.parent.group.position.z + Math.sin(tornado.orbitAngle) * tornado.orbitRadius;
-      } else if (!tornado.serverManaged) {
+      } else if (!tornado.serverManaged && !tornado.boundaryStopped) {
         tornado.directionTimer += dt;
         tornado.speedTimer += dt;
-        tornado.group.position.x += tornado.direction.x * tornado.speed * dt;
-        tornado.group.position.z += tornado.direction.y * tornado.speed * dt;
+        tornado.group.position.x += tornado.direction.x * tornado.speed * TORNADO_MOVEMENT_SPEED_SCALE * dt;
+        tornado.group.position.z += tornado.direction.y * tornado.speed * TORNADO_MOVEMENT_SPEED_SCALE * dt;
         if (tornado.directionTimer >= TORNADO_DIRECTION_INTERVAL) {
           tornado.directionTimer = 0;
           if (Math.random() < TORNADO_DIRECTION_CHANCE) tornado.direction.rotateAround(new THREE.Vector2(), (Math.random() * 2 - 1) * MAX_DIRECTION_CHANGE);
         }
       }
-      if (!tornado.parent && !tornado.serverManaged && (Math.abs(tornado.group.position.x) > TORNADO_BOUNDARY || Math.abs(tornado.group.position.z) > TORNADO_BOUNDARY)) {
-        disposeObject3D(tornado.group);
-        scene.remove(tornado.group);
-        tornadoes.splice(i, 1);
-        continue;
+      if (!tornado.parent && !tornado.serverManaged) {
+        let reachedBoundary = false;
+        if (Math.abs(tornado.group.position.x) > TORNADO_BOUNDARY) {
+          tornado.group.position.x = Math.sign(tornado.group.position.x) * TORNADO_BOUNDARY;
+          reachedBoundary = true;
+        }
+        if (Math.abs(tornado.group.position.z) > TORNADO_BOUNDARY) {
+          tornado.group.position.z = Math.sign(tornado.group.position.z) * TORNADO_BOUNDARY;
+          reachedBoundary = true;
+        }
+        if (reachedBoundary && !tornado.boundaryStopped) {
+          tornado.boundaryStopped = true;
+          if (!['weakening', 'lifting', 'dissipating'].includes(tornado.state)) {
+            tornado.state = 'weakening';
+            tornado.stateTimer = 0;
+          }
+        }
       }
       if (!tornado.minimapTrail) { tornado.minimapTrail = []; tornado.trailSampleTimer = 0; }
       tornado.trailSampleTimer += dt;

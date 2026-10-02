@@ -19,16 +19,16 @@ SPEED_INTERVAL = 30
 # ---- route planning (city is roughly +-350 around the origin) ----
 CITY_HALF = 350
 THROUGH_JITTER = 180            # how far from city centre the path may cross
-END_OVERSHOOT = (60, 180)       # metres past the city edge where the tornado dies
+END_OVERSHOOT = (60, 180)       # metres past the city edge before free roaming
 SPEED_RANGE = (8.0, 16.0)
 SPEED_LIMITS = (5.0, 22.0)
 SPEED_STEP = 3.0
-AVG_SPEED = 12.0                # used only to size the fade distance
+MOVEMENT_SPEED_SCALE = 0.6
 FADE_SPEED_FACTOR = 0.6         # tornadoes slow down while dying
 MAX_WANDER = math.radians(25)
 WANDER_STEP = math.radians(12)
 WANDER_DECAY_TIME = 30.0        # seconds for the wander to relax back to 0
-MATURE_FALLBACK = 900.0         # safety cap; normally the route ends the mature phase
+MATURE_DURATION_RANGE = (240.0, 360.0)
 FADING_STATES = ("weakening", "lifting", "dissipating")
 
 TORNADO_CLASSES = [
@@ -133,9 +133,9 @@ class TornadoState:
     # route-following (None target = old free-roaming behaviour, used by EF6)
     target_x: Optional[float] = None
     target_z: Optional[float] = None
-    fade_distance: float = 0.0
     remaining_distance: float = 1e9
     wander: float = 0.0
+    boundary_stopped: bool = False
 
     def to_public_dict(self) -> dict:
         return {
@@ -164,7 +164,6 @@ def build_tornado(tornado_class: dict, x: float, z: float) -> TornadoState:
     weaken = random.uniform(12, 18)
     lift = random.uniform(12, 18)
     dissipate = random.uniform(8, 12)
-    fade_distance = AVG_SPEED * FADE_SPEED_FACTOR * (weaken + lift + dissipate)
 
     return TornadoState(
         id=str(uuid.uuid4()),
@@ -178,13 +177,12 @@ def build_tornado(tornado_class: dict, x: float, z: float) -> TornadoState:
         spin_direction=random.choice([-1, 1]),
         form_duration=random.uniform(4, 7) * form_scale,
         touchdown_duration=random.uniform(2, 4),
-        mature_duration=MATURE_FALLBACK,
+        mature_duration=random.uniform(*MATURE_DURATION_RANGE),
         weaken_duration=weaken,
         lift_duration=lift,
         dissipate_duration=dissipate,
         target_x=end_x,
         target_z=end_z,
-        fade_distance=fade_distance,
     )
 
 
@@ -259,11 +257,7 @@ class TornadoRoom:
 
         elif tornado.state == "mature":
             tornado.touchdown_progress = 1.0
-            reached_route_end = (
-                tornado.target_x is not None
-                and tornado.remaining_distance <= tornado.fade_distance
-            )
-            if reached_route_end or tornado.state_timer >= tornado.mature_duration:
+            if tornado.state_timer >= tornado.mature_duration:
                 tornado.state = "weakening"
                 tornado.state_timer = 0.0
 
@@ -348,6 +342,20 @@ class TornadoRoom:
                     tornado.target_x - tornado.x, tornado.target_z - tornado.z
                 )
 
+            if (
+                has_route
+                and tornado.remaining_distance <= max(tornado.speed * MOVEMENT_SPEED_SCALE * dt, 1.0)
+            ):
+                tornado.x = tornado.target_x
+                tornado.z = tornado.target_z
+                tornado.target_x = None
+                tornado.target_z = None
+                has_route = False
+                tornado.boundary_stopped = True
+                if tornado.state not in FADING_STATES:
+                    tornado.state = "weakening"
+                    tornado.state_timer = 0.0
+
             if self._step_lifecycle(tornado, dt):
                 del self.tornadoes[tornado_id]
                 continue
@@ -367,8 +375,10 @@ class TornadoRoom:
                         tornado.dir_x, tornado.dir_z = rotate(tornado.dir_x, tornado.dir_z, angle)
                 speed = tornado.speed
 
-            tornado.x += tornado.dir_x * speed * dt
-            tornado.z += tornado.dir_z * speed * dt
+            if not tornado.boundary_stopped:
+                speed *= MOVEMENT_SPEED_SCALE
+                tornado.x += tornado.dir_x * speed * dt
+                tornado.z += tornado.dir_z * speed * dt
 
             if tornado.speed_timer >= SPEED_INTERVAL:
                 tornado.speed_timer = 0.0
@@ -380,8 +390,20 @@ class TornadoRoom:
                 else:
                     tornado.speed = max(5.0, min(22.0, tornado.speed + random.uniform(-3, 3)))
 
-            if abs(tornado.x) > WORLD_HALF_SIZE or abs(tornado.z) > WORLD_HALF_SIZE:
-                del self.tornadoes[tornado_id]
+            reached_boundary = False
+            if abs(tornado.x) > WORLD_HALF_SIZE:
+                tornado.x = math.copysign(WORLD_HALF_SIZE, tornado.x)
+                reached_boundary = True
+            if abs(tornado.z) > WORLD_HALF_SIZE:
+                tornado.z = math.copysign(WORLD_HALF_SIZE, tornado.z)
+                reached_boundary = True
+            if reached_boundary and not tornado.boundary_stopped:
+                tornado.boundary_stopped = True
+                tornado.target_x = None
+                tornado.target_z = None
+                if tornado.state not in FADING_STATES:
+                    tornado.state = "weakening"
+                    tornado.state_timer = 0.0
         return spawned
 
 
