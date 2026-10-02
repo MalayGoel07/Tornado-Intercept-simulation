@@ -1163,6 +1163,13 @@ const towerSteelMat = new THREE.MeshStandardMaterial({ color: 0xc9cdd0, metalnes
 const towerPanelMat = new THREE.MeshStandardMaterial({ color: 0xe8eaeb, roughness: 0.6 });
 const towerShedMat = new THREE.MeshStandardMaterial({ color: 0x8d918f, roughness: 0.85 });
 const towerBeaconMat = new THREE.MeshStandardMaterial({ color: 0xff2a2a, emissive: 0xff0000, emissiveIntensity: 2.5 });
+const towerBeacons = [];
+function createTowerBeacon(geometry) {
+  const beacon = new THREE.Mesh(geometry, towerBeaconMat.clone());
+  beacon.userData.twinklePhase = Math.random() * Math.PI * 2;
+  towerBeacons.push(beacon);
+  return beacon;
+}
 function addSignalTower(position) {
   const group = new THREE.Group();
   group.position.copy(position);
@@ -1196,7 +1203,7 @@ function addSignalTower(position) {
   }
   extras.add(new THREE.BoxGeometry(3.2, 2.2, 2.6), towerShedMat, new THREE.Matrix4().makeTranslation(3.4, 1.1, 0));
   extras.flush();
-  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), towerBeaconMat);
+  const beacon = createTowerBeacon(new THREE.SphereGeometry(0.28, 8, 6));
   beacon.position.set(0, H + 5.2, 0);
   group.add(beacon);
   group.traverse(o => { o.castShadow = true; o.receiveShadow = false; });
@@ -1382,6 +1389,7 @@ function addLaboratory(position) {
   const group = new THREE.Group();
   group.position.copy(position);
   group.rotation.y = Math.PI / 2; // compound front (local +z) faces world +x, where the access road arrives
+  const labScale = 1.2;
   const rnd = createSeededRandom(9151);
   const T = (x, y, z, rx = 0, ry = 0, rz = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1));
   const B = createBatcher(group);
@@ -1567,7 +1575,7 @@ function addLaboratory(position) {
   for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; cyl(0.03, 0.03, 1.1, labTrimMat, TX + Math.cos(a) * 2.3, TH + 0.85, TZ + Math.sin(a) * 2.3, 0, 0, 0, 5); }
   B.add(new THREE.TorusGeometry(2.3, 0.03, 4, 32), labTrimMat, T(TX, TH + 1.4, TZ, Math.PI / 2, 0, 0));
   cyl(0.04, 0.04, 3, labAlumMat, TX - 1.9, TH + 1.7, TZ, 0, 0, 0, 5);
-  const beaconA = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), towerBeaconMat); beaconA.position.set(TX - 1.9, TH + 3.3, TZ); group.add(beaconA);
+  const beaconA = createTowerBeacon(new THREE.SphereGeometry(0.25, 8, 6)); beaconA.position.set(TX - 1.9, TH + 3.3, TZ); group.add(beaconA);
 
   const dishYaw = new THREE.Group(); dishYaw.position.set(TX, TH + 0.3, TZ); group.add(dishYaw);
   const YB = createBatcher(dishYaw);
@@ -1602,11 +1610,15 @@ function addLaboratory(position) {
   for (let k = 0; k < 8; k++) B.add(new THREE.TorusGeometry(4.63, 0.03, 4, 40), labUtilityMat, T(RX, 13.8, RZ, 0, k * Math.PI / 8, 0));
   B.add(new THREE.TorusGeometry(4.63, 0.03, 4, 40), labUtilityMat, T(RX, 13.8, RZ, Math.PI / 2, 0, 0));
   box(1.2, 2.4, 0.12, labDarkMat, RX + 2.6, 1.2, RZ + 0.6, 0, 1.2, 0);
-  const beaconB = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), towerBeaconMat); beaconB.position.set(RX, 18.6, RZ); group.add(beaconB);
+  const beaconB = createTowerBeacon(new THREE.SphereGeometry(0.22, 8, 6)); beaconB.position.set(RX, 18.6, RZ); group.add(beaconB);
   const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.4), labFlagMat); flag.position.set(-28.5 + 1.3, 9.1, FZ + 2.5); group.add(flag);
 
   B.flush();
   group.traverse(o => { o.castShadow = true; o.receiveShadow = true; });
+  group.scale.setScalar(labScale);
+  group.userData.collisionHalfWidth = 16 * labScale;
+  group.userData.collisionHalfDepth = 26 * labScale;
+  group.userData.collisionCenterOffsetX = -26 * labScale;
   scene.add(group);
   structures.push({ object: group, type: 'laboratory', destroyed: false });
   return group;
@@ -2045,7 +2057,7 @@ function moveToward(cur,target,maxStep){
 }
 
 let rainDuration = 0;
-function setRain(enabled, duration = 150){
+function setRain(enabled, duration = THREE.MathUtils.randInt(180, 240)){
   rainWanted = enabled;
   rainStormTarget = enabled ? 1 : 0;
   rainDuration = enabled ? duration : 0;
@@ -4793,7 +4805,23 @@ function vortexFalloff(distance, coreRadius, outerRadius) {
   return coreRadius / Math.max(distance, 0.001);
 }
 const isOnBypassDeck = () => vehicle.position.y > BYPASS.deckY - 3;
-function resolveBuildingCollision(){const p=vehicle.position;for(const s of structures){if(s.type!=='building'||s.destroyed)continue;const b=s.object,dx=p.x-b.position.x,dz=p.z-b.position.z,ox=b.userData.collisionHalfWidth+1.35-Math.abs(dx),oz=b.userData.collisionHalfDepth+2.3-Math.abs(dz);if(ox<=0||oz<=0)continue;if(ox<oz)p.x+=Math.sign(dx||1)*ox;else p.z+=Math.sign(dz||1)*oz;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
+function resolveBuildingCollision(){
+  const p=vehicle.position;
+  for(const s of structures){
+    if((s.type!=='building'&&s.type!=='laboratory')||s.destroyed)continue;
+    const b=s.object;
+    const dx=p.x-(b.position.x+(b.userData.collisionCenterOffsetX||0));
+    const dz=p.z-(b.position.z+(b.userData.collisionCenterOffsetZ||0));
+    const ox=b.userData.collisionHalfWidth+1.35-Math.abs(dx);
+    const oz=b.userData.collisionHalfDepth+2.3-Math.abs(dz);
+    if(ox<=0||oz<=0)continue;
+    if(ox<oz)p.x+=Math.sign(dx||1)*ox;
+    else p.z+=Math.sign(dz||1)*oz;
+    vehicle.velocity=0;
+    vehicle.externalVelocity.x=0;
+    vehicle.externalVelocity.z=0;
+  }
+}
 function resolveTreeCollision(){for(const t of trees){if(t.userData.flight)continue;const dx=vehicle.position.x-t.position.x,dz=vehicle.position.z-t.position.z,d=Math.hypot(dx,dz),m=1.3+(t.userData.trunkRadius||0.35);if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=t.position.x+nx*m;vehicle.position.z=t.position.z+nz*m;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
 function resolveStreetLampCollision(){for(const l of streetLamps){if(!l.userData.active||!l.visible)continue;const lp=l.getWorldPosition(scratchLampWorldPos),dx=vehicle.position.x-lp.x,dz=vehicle.position.z-lp.z,d=Math.hypot(dx,dz),m=1.3+l.userData.collisionRadius;if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=lp.x+nx*m;vehicle.position.z=lp.z+nz*m;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;}}
 function resolveBypassCurveWall(p){
@@ -5845,6 +5873,10 @@ if (DEV_UID_ALLOWLIST.includes(userId)) mountDevGiftPanel();
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
+  for(const beacon of towerBeacons){
+    const pulse=Math.max(0,Math.sin(clock.elapsedTime*Math.PI*2*0.8+beacon.userData.twinklePhase));
+    beacon.material.emissiveIntensity=0.15+3.5*pulse**10;
+  }
   if (currentTierIndex === 1 && chaserDeploymentState === 'deployed' && tornadoes.length > 0) {
     chaserPassiveTimer += dt;
     if (chaserPassiveTimer >= 1.0) {

@@ -156,10 +156,10 @@ async def tornado_loop():
         now = time.monotonic()
         dt = min(now - last, 0.5)
         last = now
-        tornado_room.tick(dt)
-        if random.random() < 0.2 and not weather.state["raining"]:
+        spawned=tornado_room.tick(dt)
+        if spawned and not weather.state["raining"] and random.random()<0.5:
             weather.start_rain()
-            await sio.emit("weather", weather.payload())
+            await sio.emit("weather",weather.payload())
         probe_room.update_exposure(dt, tornado_room.tornadoes)
         if room.players:
             await sio.emit("tornadoes", tornado_room.snapshot())

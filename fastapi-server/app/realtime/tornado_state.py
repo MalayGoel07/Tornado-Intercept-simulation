@@ -306,34 +306,37 @@ class TornadoRoom:
         if dist > 1.0:
             tornado.dir_x, tornado.dir_z = rotate(dx / dist, dz / dist, tornado.wander)
 
-    def tick(self, dt: float) -> None:
-        if self.dev_event_state == "countdown":
-            self.dev_countdown -= dt
-            if self.dev_countdown <= 0:
-                self.spawn_dev_ef6(self._dev_spawn_x, self._dev_spawn_z)
-                self.dev_event_state = "active"
+    def tick(self, dt: float) -> Optional[TornadoState]:
+        spawned=None
 
-        elif self.dev_event_state == "active":
+        if self.dev_event_state=="countdown":
+            self.dev_countdown-=dt
+            if self.dev_countdown<=0:
+                self.spawn_dev_ef6(self._dev_spawn_x,self._dev_spawn_z)
+                self.dev_event_state="active"
+
+        elif self.dev_event_state=="active":
             if not any(t.is_dev_event for t in self.tornadoes.values()):
-                self.dev_event_state = "idle"
+                self.dev_event_state="idle"
 
         if not self.has_players():
-            self.population_timer = 0.0
-            return
+            self.population_timer=0.0
+            return None
 
-        if self.dev_event_state == "idle":
-            self.population_timer += dt
-            interval = EMPTY_CHECK_INTERVAL if not self.tornadoes else CHECK_INTERVAL
-            if self.population_timer >= interval:
-                self.population_timer = 0.0
-                count = len(self.tornadoes)
+        if self.dev_event_state=="idle":
+            self.population_timer+=dt
+            interval=EMPTY_CHECK_INTERVAL if not self.tornadoes else CHECK_INTERVAL
 
-                if count == 0:
-                    self._spawn()
-                elif count == 1 and count < MAX_PRIMARY and random.random() < EXTRA_SPAWN_CHANCE_1:
-                    self._spawn()
-                elif count == 2 and count < MAX_PRIMARY and random.random() < EXTRA_SPAWN_CHANCE_2:
-                    self._spawn()
+            if self.population_timer>=interval:
+                self.population_timer=0.0
+                count=len(self.tornadoes)
+
+                if count==0:
+                    spawned=self._spawn()
+                elif count==1 and count<MAX_PRIMARY and random.random()<EXTRA_SPAWN_CHANCE_1:
+                    spawned=self._spawn()
+                elif count==2 and count<MAX_PRIMARY and random.random()<EXTRA_SPAWN_CHANCE_2:
+                    spawned=self._spawn()
 
         for tornado_id in list(self.tornadoes.keys()):
             tornado = self.tornadoes[tornado_id]
@@ -379,6 +382,8 @@ class TornadoRoom:
 
             if abs(tornado.x) > WORLD_HALF_SIZE or abs(tornado.z) > WORLD_HALF_SIZE:
                 del self.tornadoes[tornado_id]
+        return spawned
+
 
     def spawn_dev_ef6(self, x: float, z: float) -> Optional[TornadoState]:
         self.tornadoes.clear()

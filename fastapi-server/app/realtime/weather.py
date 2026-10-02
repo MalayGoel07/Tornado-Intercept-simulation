@@ -7,7 +7,7 @@ def payload():
             "elapsed": (time.time() - state["started"]) if state["raining"] else 0}
 
 def start_rain(duration=None):
-    state.update(raining=True, started=time.time(), duration=duration or random.randint(120, 240))
+    state.update(raining=True, started=time.time(), duration=duration or random.randint(180, 240))
 
 def stop_rain():
     state.update(raining=False, started=0.0, duration=0)
@@ -19,8 +19,6 @@ async def weather_loop(sio, get_positions=lambda: []):
         now = time.time()
         if state["raining"] and now - state["started"] >= state["duration"]:
             stop_rain(); await sio.emit("weather", payload())
-        elif not state["raining"] and random.random() < 1 / 240:
-            start_rain(); await sio.emit("weather", payload())
         if state["raining"] and now - state["started"] > 20 and now >= next_thunder:
             pts = get_positions()
             if pts:
