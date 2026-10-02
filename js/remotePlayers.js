@@ -1,12 +1,4 @@
-// remotePlayers.js — renders other connected players using the SAME detailed
-// vehicle builders used by the local player.
-//
-// The builders are injected by main.js. This avoids importing main.js back
-// into this module (which would create a circular dependency), while still
-// keeping one source of truth for every vehicle model.
-
 import * as THREE from 'three';
-import { buildMIV } from './vehicles/MIV3.js';
 import { buildTIV, createTIVDeploymentArmor } from './vehicles/TIV2.js';
 import { applyDevInterceptorRainbow } from './DevEvent.js';
 import { buildMIV, deployAIVArms } from './vehicles/MIV3.js';
