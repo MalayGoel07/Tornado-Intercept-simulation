@@ -20,6 +20,11 @@ import { createRemotePlayerRenderer } from './remotePlayers.js';
 import { createRemoteProbeRenderer } from './remoteProbes.js';
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
+const gameLoadingScreen = document.getElementById('gameLoadingScreen');
+const gameLoadingMessage = document.getElementById('gameLoadingMessage');
+let gameReady = false;
+await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
 const scene = new THREE.Scene();
 
 const clearSkyColor = new THREE.Color(0x77abe9);
@@ -266,8 +271,6 @@ let vehicleWasMoving = false;
 const gameStarted = sessionStorage.getItem("gameStarted");
 
 if (gameStarted === "true") {
-  tornadoAudio.volume = 0.35;
-  tornadoAudio.play().catch(err => {console.log("Tornado autoplay blocked:", err);});
   sessionStorage.removeItem("gameStarted");
 }
 
@@ -2493,7 +2496,8 @@ const achievementSystem=createAchievementSystem({
     queueSave(userId,snapshotForSave);
   }
 });
-loadPlayer(userId, sessionStorage.getItem('authToken')).then((save) => {
+let playerSaveLoaded = false;
+const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')).then((save) => {
 
     coins = save.money;
 
@@ -2541,6 +2545,7 @@ loadPlayer(userId, sessionStorage.getItem('authToken')).then((save) => {
 
     updateCoinsUI();
     if (needsTierIndexMigration) queueSave(userId, snapshotForSave);
+    playerSaveLoaded = true;
 
 }).catch((err) => {
 
@@ -4351,9 +4356,6 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     return tornado;
 
 }
-setTimeout(() => {
-  if (!networkSystem.isConnected() && tornadoes.length === 0) createTornado();
-}, 2000);
 const TREE_CAP = 200;
 const VEGETATION_RESPAWN_INTERVAL = 90;
 const vegetationGroup = new THREE.Group();
@@ -4886,8 +4888,8 @@ let cameraYaw = 0;
 let cameraPitch = 0.3;
 let lastPointerX = 0;
 let lastPointerY = 0;
-window.addEventListener('keydown', (e) => {keys[e.code] = true;if (e.code === 'Space') tryDropProbe();if (e.code === 'KeyE') tryRetrieveNearestProbe();});
-window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+window.addEventListener('keydown', (e) => {if(!gameReady)return;keys[e.code] = true;if (e.code === 'Space') tryDropProbe();if (e.code === 'KeyE') tryRetrieveNearestProbe();});
+window.addEventListener('keyup', (e) => { if (gameReady) keys[e.code] = false; });
 document.getElementById('probeButton').addEventListener('click', tryDropProbe);
 const joystick = document.getElementById('joystick');
 const joystickKnob = document.getElementById('joystickKnob');
@@ -6260,7 +6262,28 @@ function animate() {
   stormRadar.update(dt);
   updateCamera(dt);
   composer.render();
+  if (!gameReady) {
+    gameReady = true;
+    document.body.removeAttribute('aria-busy');
+    gameLoadingScreen?.classList.add('is-hidden');
+    window.setTimeout(() => {
+      if (!networkSystem.isConnected() && tornadoes.length === 0) createTornado();
+    }, 2000);
+  }
 }
 const UI_UPDATE_INTERVAL = 1 / 30;
 let uiUpdateAccumulator = 0;
-animate();
+await playerLoadPromise;
+if (playerSaveLoaded) {
+  gameLoadingMessage.textContent = 'Preparing the graphics...';
+  scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  try {
+    await renderer.compileAsync(scene, camera);
+  } catch (error) {
+    console.error('Could not prepare game graphics:', error);
+    gameLoadingMessage.textContent = 'Graphics setup failed. Please refresh to try again.';
+    throw error;
+  }
+  animate();
+}

@@ -14,6 +14,80 @@ canvas { display: block; touch-action: none; }
 
 button { font-family: inherit; }
 
+#gameLoadingScreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(ellipse at center, #14283b 0%, #080d16 72%);
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 300ms ease, visibility 300ms ease;
+}
+
+#gameLoadingScreen.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.gameLoadingCard {
+  width: min(360px, 100%);
+  text-align: center;
+}
+
+.gameLoadingSpinner {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 22px;
+  border: 3px solid rgba(127, 208, 255, 0.2);
+  border-top-color: #7fd0ff;
+  border-radius: 50%;
+  animation: gameLoadingSpin 900ms linear infinite;
+  will-change: transform;
+}
+
+.gameLoadingCard h1 {
+  color: #e8f1ff;
+  font-size: 20px;
+  letter-spacing: 0.04em;
+}
+
+.gameLoadingCard p {
+  margin-top: 9px;
+  color: #a9bfd3;
+  font-size: 13px;
+}
+
+.gameLoadingTrack {
+  height: 4px;
+  margin-top: 24px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: rgba(127, 208, 255, 0.16);
+}
+
+.gameLoadingTrack span {
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: inherit;
+  background: #7fd0ff;
+  animation: gameLoadingProgress 1.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes gameLoadingSpin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes gameLoadingProgress {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(370%); }
+}
+
 /* =========================================
    GENERIC GLASS ICON BUTTON
    (used inside topBar / actionBar — no longer

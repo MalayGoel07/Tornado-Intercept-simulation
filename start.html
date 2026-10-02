@@ -15,7 +15,16 @@
     }
   </script>
 </head>
-<body>
+<body aria-busy="true">
+  <div id="gameLoadingScreen" role="status" aria-live="polite">
+    <div class="gameLoadingCard">
+      <div class="gameLoadingSpinner" aria-hidden="true"></div>
+      <h1>Preparing your intercept</h1>
+      <p id="gameLoadingMessage">Loading vehicles and storm systems...</p>
+      <div class="gameLoadingTrack" aria-hidden="true"><span></span></div>
+    </div>
+  </div>
+
   <!-- ===================== TOP BAR ===================== -->
   <div id="topBar">
     <div id="topBarLeft">
