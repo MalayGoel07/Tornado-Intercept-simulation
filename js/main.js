@@ -3907,7 +3907,8 @@ const TORNADO_MAX_PRIMARY = 3;
 const TORNADO_DIRECTION_INTERVAL = 20;
 const TORNADO_DIRECTION_CHANCE = 0.5;
 const MAX_DIRECTION_CHANGE = THREE.MathUtils.degToRad(30);
-const TORNADO_MOVEMENT_SPEED_SCALE = 0.6;
+const TORNADO_SPEED_MIN = 1;
+const TORNADO_SPEED_MAX = 3;
 const TORNADO_SPEED_INTERVAL = 30;
 const TORNADO_DAMAGE_INTERVAL = 2;
 const TORNADO_TRAIL_SAMPLE_INTERVAL = 1.2;
@@ -4473,7 +4474,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     formDuration, touchdownDuration, matureDuration, weakenDuration, liftDuration, dissipateDuration,
     touchdownProgress: 0, liftProgress: 0, lifecycleStrength: 0,
     directionTimer:0, speedTimer:0, damageTimer:0, coreHoldTime:0,intercepted:false,
-    speed:THREE.MathUtils.randFloat(8,16),
+    speed:THREE.MathUtils.randInt(TORNADO_SPEED_MIN,TORNADO_SPEED_MAX),
     dangerRadius:TORNADO_DANGER_RADIUS*tornadoClass.size,
     probeRadius:TORNADO_PROBE_RADIUS*tornadoClass.size,
     outerRadius: TORNADO_DANGER_RADIUS*tornadoClass.size + TORNADO_OUTER_ZONE_WIDTH*tornadoClass.size,
@@ -5637,11 +5638,15 @@ function updateTornado(dt) {
         tornado.orbitAngle += tornado.orbitSpeed * dt;
         tornado.group.position.x = tornado.parent.group.position.x + Math.cos(tornado.orbitAngle) * tornado.orbitRadius;
         tornado.group.position.z = tornado.parent.group.position.z + Math.sin(tornado.orbitAngle) * tornado.orbitRadius;
-      } else if (!tornado.serverManaged && !tornado.boundaryStopped) {
+      } else if (
+        !tornado.serverManaged &&
+        !tornado.boundaryStopped &&
+        !['weakening', 'lifting', 'dissipating'].includes(tornado.state)
+      ) {
         tornado.directionTimer += dt;
         tornado.speedTimer += dt;
-        tornado.group.position.x += tornado.direction.x * tornado.speed * TORNADO_MOVEMENT_SPEED_SCALE * dt;
-        tornado.group.position.z += tornado.direction.y * tornado.speed * TORNADO_MOVEMENT_SPEED_SCALE * dt;
+        tornado.group.position.x += tornado.direction.x * tornado.speed * dt;
+        tornado.group.position.z += tornado.direction.y * tornado.speed * dt;
         if (tornado.directionTimer >= TORNADO_DIRECTION_INTERVAL) {
           tornado.directionTimer = 0;
           if (Math.random() < TORNADO_DIRECTION_CHANCE) tornado.direction.rotateAround(new THREE.Vector2(), (Math.random() * 2 - 1) * MAX_DIRECTION_CHANGE);
@@ -5679,7 +5684,7 @@ function updateTornado(dt) {
       }
       if (!tornado.serverManaged && tornado.speedTimer >= TORNADO_SPEED_INTERVAL) {
         tornado.speedTimer = 0;
-        tornado.speed = THREE.MathUtils.clamp(tornado.speed + THREE.MathUtils.randFloat(-3, 3), 5, 22);
+        tornado.speed = THREE.MathUtils.randInt(TORNADO_SPEED_MIN,TORNADO_SPEED_MAX);
       }
       const leanX = Math.sin(tornado.age * 0.55) * 1.4 + Math.sin(tornado.age * 1.7 + tornado.spinDirection) * 0.5;
       const leanZ = Math.cos(tornado.age * 0.48) * 1.4 + Math.cos(tornado.age * 1.5 + tornado.spinDirection) * 0.5;

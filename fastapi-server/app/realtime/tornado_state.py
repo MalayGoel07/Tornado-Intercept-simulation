@@ -20,10 +20,8 @@ SPEED_INTERVAL = 30
 CITY_HALF = 350
 THROUGH_JITTER = 180            # how far from city centre the path may cross
 END_OVERSHOOT = (60, 180)       # metres past the city edge before free roaming
-SPEED_RANGE = (8.0, 16.0)
-SPEED_LIMITS = (5.0, 22.0)
-SPEED_STEP = 3.0
-MOVEMENT_SPEED_SCALE = 0.6
+TORNADO_SPEED_MIN = 1
+TORNADO_SPEED_MAX = 3
 FADE_SPEED_FACTOR = 0.6         # tornadoes slow down while dying
 MAX_WANDER = math.radians(25)
 WANDER_STEP = math.radians(12)
@@ -173,7 +171,7 @@ def build_tornado(tornado_class: dict, x: float, z: float) -> TornadoState:
         z=float(z),
         dir_x=dir_x,
         dir_z=dir_z,
-        speed=random.uniform(*SPEED_RANGE),
+        speed=random.randint(TORNADO_SPEED_MIN, TORNADO_SPEED_MAX),
         spin_direction=random.choice([-1, 1]),
         form_duration=random.uniform(4, 7) * form_scale,
         touchdown_duration=random.uniform(2, 4),
@@ -344,17 +342,13 @@ class TornadoRoom:
 
             if (
                 has_route
-                and tornado.remaining_distance <= max(tornado.speed * MOVEMENT_SPEED_SCALE * dt, 1.0)
+                and tornado.remaining_distance <= max(tornado.speed * dt, 1.0)
             ):
                 tornado.x = tornado.target_x
                 tornado.z = tornado.target_z
                 tornado.target_x = None
                 tornado.target_z = None
                 has_route = False
-                tornado.boundary_stopped = True
-                if tornado.state not in FADING_STATES:
-                    tornado.state = "weakening"
-                    tornado.state_timer = 0.0
 
             if self._step_lifecycle(tornado, dt):
                 del self.tornadoes[tornado_id]
@@ -375,20 +369,16 @@ class TornadoRoom:
                         tornado.dir_x, tornado.dir_z = rotate(tornado.dir_x, tornado.dir_z, angle)
                 speed = tornado.speed
 
-            if not tornado.boundary_stopped:
-                speed *= MOVEMENT_SPEED_SCALE
+            if not tornado.boundary_stopped and tornado.state not in FADING_STATES:
                 tornado.x += tornado.dir_x * speed * dt
                 tornado.z += tornado.dir_z * speed * dt
 
             if tornado.speed_timer >= SPEED_INTERVAL:
                 tornado.speed_timer = 0.0
                 if has_route:
-                    tornado.speed = max(
-                        SPEED_LIMITS[0],
-                        min(SPEED_LIMITS[1], tornado.speed + random.uniform(-SPEED_STEP, SPEED_STEP)),
-                    )
+                    tornado.speed = random.randint(TORNADO_SPEED_MIN, TORNADO_SPEED_MAX)
                 else:
-                    tornado.speed = max(5.0, min(22.0, tornado.speed + random.uniform(-3, 3)))
+                    tornado.speed = random.randint(TORNADO_SPEED_MIN, TORNADO_SPEED_MAX)
 
             reached_boundary = False
             if abs(tornado.x) > WORLD_HALF_SIZE:
