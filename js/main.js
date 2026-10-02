@@ -2884,7 +2884,7 @@ function buildTwistexStyleCar(group) {
 // Truck front = -z (same convention as every other vehicle).
 
 function buildProbeTruck(group) {
-  group.scale.set(0.8, 0.8, 0.8);
+  group.scale.set(1.5, 1.5, 1.5);
   const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
   // ---------- key dimensions ----------
@@ -5772,6 +5772,7 @@ const stormRadar = createRadarMap({
   roadLayout: ROAD_LAYOUT,
   roadSidewalkWidth: ROAD_SIDEWALK_WIDTH,
   vehicle, tornadoes, structures, trees, probeMarkers,
+  remotePlayers: networkSystem.remotePlayers,
   farmPlots:FARM_PLOTS,
   waterTanks:WATER_TANKS,
   mapLines: MAP_LINES,

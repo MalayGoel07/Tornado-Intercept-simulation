@@ -137,6 +137,7 @@ function fbm(x, y, seed, oct) {
 export function createRadarMap(cfg) {
   const W = cfg.groundSize;
   const {vehicle,tornadoes,structures,trees,probeMarkers,farmPlots=[],waterTanks=[]}=cfg;
+  const remotePlayers = cfg.remotePlayers || new Map();
   const roadLayout = cfg.roadLayout;
   const sidewalk = cfg.roadSidewalkWidth || 1.7;
   const trailMaxAge = cfg.trailMaxAge || 40;
@@ -196,6 +197,11 @@ export function createRadarMap(cfg) {
       if (p.probeType === 'radar' && p.mesh) {
         stations.push({ x: p.mesh.position.x, z: p.mesh.position.z, range: CFG.probeRadarRange, kind: 'probe' });
       }
+    }
+    for (const [owner, player] of remotePlayers) {
+      const position = player.display;
+      if (player.vehicleTier !== 4 || !position || !Number.isFinite(position.x) || !Number.isFinite(position.z)) continue;
+      stations.push({ x: position.x, z: position.z, range: 1000, kind: 'sharedDow6', owner });
     }
   }
   function falloffAt(x, z) {
@@ -830,16 +836,20 @@ function drawLabIcon(c, x, y, r) {
     // range rings + sweeps
     for (const s of stations) {
       const sx = X(s.x), sy = Y(s.z), r = s.range * k;
-      c.strokeStyle = s.kind === 'vehicle' ? 'rgba(90,255,190,0.45)' : 'rgba(99,216,255,0.4)';
+      const shared = s.kind === 'sharedDow6';
+      c.strokeStyle = shared ? 'rgba(255,191,91,0.6)' : s.kind === 'vehicle' ? 'rgba(90,255,190,0.45)' : 'rgba(99,216,255,0.4)';
       c.lineWidth = 1; c.setLineDash([6, 6]);
       c.beginPath(); c.arc(sx, sy, r, 0, TAU); c.stroke(); c.setLineDash([]);
       const sr = Math.min(r, S * 0.9);
-      const a0 = (time / (s.kind === 'vehicle' ? CFG.sweepPeriod : CFG.sweepPeriod * 1.6)) * TAU;
+      const a0 = (time / (s.kind === 'vehicle' || shared ? CFG.sweepPeriod : CFG.sweepPeriod * 1.6)) * TAU;
       for (let i = 0; i < 18; i++) {
-        c.fillStyle = `rgba(80,255,170,${0.16 * Math.pow(1 - i / 18, 2)})`;
+        c.fillStyle = shared
+          ? `rgba(255,191,91,${0.16 * Math.pow(1 - i / 18, 2)})`
+          : `rgba(80,255,170,${0.16 * Math.pow(1 - i / 18, 2)})`;
         c.beginPath(); c.moveTo(sx, sy); c.arc(sx, sy, sr, a0 - (i + 1) * 0.05, a0 - i * 0.05); c.closePath(); c.fill();
       }
-      c.strokeStyle = 'rgba(120,255,190,0.55)'; c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx + Math.cos(a0) * sr, sy + Math.sin(a0) * sr); c.stroke();
+      c.strokeStyle = shared ? 'rgba(255,191,91,0.75)' : 'rgba(120,255,190,0.55)';
+      c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx + Math.cos(a0) * sr, sy + Math.sin(a0) * sr); c.stroke();
       if (s.kind === 'vehicle' && r < S * 0.55) halo(c, `${Math.round(s.range)} m`, sx, sy + r + fs, fs * 0.8, 'rgba(120,255,190,0.85)');
     }
 
@@ -906,6 +916,20 @@ function drawLabIcon(c, x, y, r) {
       c.strokeStyle = '#63d8ff'; c.lineWidth = isR ? 2 : 1.2; c.stroke();
       if (isR) { c.beginPath(); c.arc(x, y, 8, 0, TAU); c.stroke(); }
     }
+    for (const s of stations) {
+      if (s.kind !== 'sharedDow6') continue;
+      const x = X(s.x), y = Y(s.z);
+      c.save();
+      c.translate(x, y);
+      c.rotate(Math.PI / 4);
+      c.fillStyle = '#ffbf5b';
+      c.strokeStyle = '#1b1000';
+      c.lineWidth = 1.5;
+      c.fillRect(-6, -6, 12, 12);
+      c.strokeRect(-6, -6, 12, 12);
+      c.restore();
+      halo(c, `DOW-6 ${String(s.owner).slice(-8)}`, x, y - 13, fs * 0.75, '#ffbf5b');
+    }
 
     // player
     {
@@ -962,7 +986,7 @@ function drawLabIcon(c, x, y, r) {
     const v = stations[0];
     setText(ui.station, cfg.getStationName ? cfg.getStationName() : 'VEHICLE');
     setText(ui.range, `${Math.round(v ? v.range : 0)} m`);
-    setText(ui.probes, String(stations.length - 1));
+    setText(ui.probes, String(stations.filter(station => station.kind === 'probe').length));
     let deg = (vehicle.heading * 180 / Math.PI) % 360; if (deg < 0) deg += 360;
     setText(ui.hdg, `${String(Math.round(deg)).padStart(3, '0')}\u00B0 ${compass(Math.sin(vehicle.heading), Math.cos(vehicle.heading))}`);
     setText(ui.pos, `${Math.round(vehicle.position.x)} / ${Math.round(vehicle.position.z)}`);
@@ -1067,6 +1091,29 @@ function drawLabIcon(c, x, y, r) {
     for (const r of pois.repair) { const p = miniPoint(r.x, r.z, o); if (p.dist <= minimapRange) drawRepairIcon(mctx, p.x, p.y, 4); }
     for (const vpoi of pois.village) { const p = miniPoint(vpoi.x, vpoi.z, o); if (p.dist <= minimapRange) drawVillageIcon(mctx, p.x, p.y, 4); }
     for (const lpoi of pois.lab) { const p = miniPoint(lpoi.x, lpoi.z, o); if (p.dist <= minimapRange) drawLabIcon(mctx, p.x, p.y, 4); }
+    for (const s of stations) {
+      if (s.kind !== 'sharedDow6') continue;
+      const p = miniPoint(s.x, s.z, o);
+      const owner = String(s.owner).slice(-8);
+      if (p.dist <= minimapRange) {
+        mctx.save();
+        mctx.translate(p.x, p.y);
+        mctx.rotate(Math.PI / 4);
+        mctx.fillStyle = '#ffbf5b';
+        mctx.strokeStyle = '#1b1000';
+        mctx.lineWidth = 1;
+        mctx.fillRect(-4, -4, 8, 8);
+        mctx.strokeRect(-4, -4, 8, 8);
+        mctx.restore();
+        halo(mctx, `DOW-6 ${owner}`, p.x, p.y - 10, 7, '#ffbf5b');
+      } else {
+        const angle = Math.atan2(p.y - o.centerY, p.x - o.centerX);
+        const nx = Math.cos(angle), ny = Math.sin(angle);
+        const x = o.centerX + nx * (rim - 2), y = o.centerY + ny * (rim - 2);
+        arrowTri(mctx, x, y, nx, ny, 8, 5, '#ffbf5b');
+        halo(mctx, `DOW-6 ${owner}`, x, y - 9, 7, '#ffbf5b');
+      }
+    }
 
     if (v) halo(mctx, `RADAR ${Math.round(v.range)}m`, o.centerX, o.centerY + o.mapRadius - 10, 8, 'rgba(120,255,190,0.9)');
     setMiniLegend(activityNearby);
