@@ -50,8 +50,7 @@ function buildRemoteBody(tier, builders) {
   const builder = builders[tier] || builders[0];
   if (!builder) return group;
 
-  // The injected Sedan/Chaser builders add their complete detailed model to
-  // the supplied group. MIV/TIV/Dev builders use the same convention.
+  // Injected vehicle builders add their complete model to the supplied group.
   builder(group);
 
   // TIV's deployable armor is a separate part of the real vehicle system.
@@ -71,10 +70,11 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
   // main.js so they can reuse the exact detailed local builders.
   const builders = {
     0: injectedBuilders[0],
-    1: injectedBuilders[1],
+    1: injectedBuilders[1] || injectedBuilders[0],
     2: injectedBuilders[2] || buildMIV,
     3: injectedBuilders[3] || buildTIV,
-    4: injectedBuilders[4]
+    4: injectedBuilders[4],
+    5: injectedBuilders[5]
   };
 
   const ghosts = new Map(); // userId -> { group, body, nameplate, lastTier }
@@ -110,7 +110,7 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
       const tier=Number(entry.vehicleTier)||0;
       const ghost=ensureGhost(playerId,tier);
       if(ghost.lastTier!==tier)rebuildBody(ghost,tier);
-      if (tier === 4) {
+      if (tier === 5) {
   applyDevInterceptorRainbow(
     ghost.body,
     Number(entry.devColorTime) || 0

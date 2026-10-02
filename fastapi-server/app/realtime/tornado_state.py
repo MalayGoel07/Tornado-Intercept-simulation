@@ -20,10 +20,10 @@ SPEED_INTERVAL = 30
 CITY_HALF = 350
 THROUGH_JITTER = 180            # how far from city centre the path may cross
 END_OVERSHOOT = (60, 180)       # metres past the city edge where the tornado dies
-SPEED_RANGE = (5.5, 7.5)
-SPEED_LIMITS = (4.5, 8.5)
-SPEED_STEP = 1.0
-AVG_SPEED = 6.5                 # used only to size the fade distance
+SPEED_RANGE = (8.0, 16.0)
+SPEED_LIMITS = (5.0, 22.0)
+SPEED_STEP = 3.0
+AVG_SPEED = 12.0                # used only to size the fade distance
 FADE_SPEED_FACTOR = 0.6         # tornadoes slow down while dying
 MAX_WANDER = math.radians(25)
 WANDER_STEP = math.radians(12)
@@ -32,11 +32,11 @@ MATURE_FALLBACK = 900.0         # safety cap; normally the route ends the mature
 FADING_STATES = ("weakening", "lifting", "dissipating")
 
 TORNADO_CLASSES = [
-    {"name": "EF1", "chance": 15, "size": 0.5},
-    {"name": "EF2", "chance": 25, "size": 1.0},
-    {"name": "EF3", "chance": 35, "size": 1.75},
-    {"name": "EF4", "chance": 20, "size": 3.0},
-    {"name": "EF5", "chance": 5, "size": 5.0},
+    {"name": "EF1", "chance": 15, "size": 1.0},
+    {"name": "EF2", "chance": 25, "size": 1.5},
+    {"name": "EF3", "chance": 35, "size": 2.5},
+    {"name": "EF4", "chance": 20, "size": 4.0},
+    {"name": "EF5", "chance": 5, "size": 6.0},
 ]
 
 DEV_EF6_CLASS = {"name": "EF6", "chance": 0, "size": 9.5}
@@ -378,7 +378,7 @@ class TornadoRoom:
                         min(SPEED_LIMITS[1], tornado.speed + random.uniform(-SPEED_STEP, SPEED_STEP)),
                     )
                 else:
-                    tornado.speed = max(3.0, min(5.0, tornado.speed + random.uniform(-3, 3)))
+                    tornado.speed = max(5.0, min(22.0, tornado.speed + random.uniform(-3, 3)))
 
             if abs(tornado.x) > WORLD_HALF_SIZE or abs(tornado.z) > WORLD_HALF_SIZE:
                 del self.tornadoes[tornado_id]
