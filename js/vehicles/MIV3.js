@@ -165,14 +165,26 @@ function buildMIV(group){
         box(0.03,0.85,0.09,M.plate,[s*1.462,1.64,3.5]);
         for(const y of [0.78,1.02])rbox(0.035,0.05,3.1,M.darkSteel,[s*1.515,y,1.9],[0,0,0],0.01);
     }
+    const deploymentArms=[];
     const cornerPole=(x,z,top,braceYs)=>{
         const s=Math.sign(x);
+        const firstArmPart=body.children.length;
         rbox(0.2,0.2,0.2,M.tan,[x,0.24,z],[0,0,0],0.03);
         box(0.12,0.12,0.2,M.steel,[x+s*0.02,0.38,z]);
         let y=0.44,i=0;
         while(y<top-0.001){const h=Math.min(0.2,top-y);box(0.1,h,0.1,i%2===0?M.red:M.white,[x,y+h/2,z]);y+=h;i++}
         rbox(0.14,0.28,0.46,M.red,[x,top+0.14,z],[0,0,0],0.02);
         for(const dz of [-0.16,0,0.16])box(0.14,0.1,0.09,M.red,[x,top+0.33,z+dz]);
+        const pivotY=top+0.38;
+        const arm=new THREE.Group();
+        arm.position.y=pivotY;
+        arm.userData.deployedScaleY=(pivotY+0.12)/(pivotY-0.14);
+        for(const part of body.children.splice(firstArmPart)){
+            part.position.y-=pivotY;
+            arm.add(part);
+        }
+        body.add(arm);
+        deploymentArms.push(arm);
         for(const by of braceYs){const wallX=s*(by>1.24?at(z,'wu'):at(z,'wl'));box(Math.abs(x-wallX)+0.05,0.06,0.08,M.steel,[(x+wallX)/2,by,z])}
     };
     for(const s of [-1,1]){cornerPole(s*1.62,-3.72,1.65,[0.95]);cornerPole(s*1.62,3.45,2.2,[0.95,1.75])}
@@ -277,40 +289,11 @@ function buildMIV(group){
     };
     for(const x of [-1.1,1.1])addWheel(group,x,WHEEL_Y,-2.75,TIRE_R,0.38);
     for(const x of [-1.1,1.1]){addWheel(group,x,WHEEL_Y,1.8,TIRE_R,0.38);addWheel(group,x,WHEEL_Y,2.95,TIRE_R,0.38)}
+    bodyGroup.userData.aivDeploymentArms=deploymentArms;
     return bodyGroup;
 }
-function createAIVDeploymentSpikes(group){
-    const spikes=new THREE.Group();
-    const armMat=new THREE.MeshStandardMaterial({color:0x343a3f,metalness:0.75,roughness:0.35});
-    const spikeMat=new THREE.MeshStandardMaterial({color:0x15191c,metalness:0.8,roughness:0.3});
-    for(const side of [-1,1]){
-        for(const fore of [-1,1]){
-            const assembly=new THREE.Group();
-            assembly.userData={side,fore};
-            const arm=new THREE.Mesh(new THREE.BoxGeometry(1.0,0.16,0.18),armMat);
-            arm.position.set(side*0.48,0,0);
-            assembly.add(arm);
-            const shaft=new THREE.Mesh(new THREE.CylinderGeometry(0.075,0.095,0.5,10),armMat);
-            shaft.position.set(side*0.93,-0.23,0);
-            assembly.add(shaft);
-            const point=new THREE.Mesh(new THREE.ConeGeometry(0.12,0.42,10),spikeMat);
-            point.rotation.z=Math.PI;
-            point.position.set(side*0.93,-0.65,0);
-            assembly.add(point);
-            spikes.add(assembly);
-        }
-    }
-    group.add(spikes);
-    deployAIVSpikes(spikes,0);
-    return spikes;
-}
-function deployAIVSpikes(spikes,progress){
+function deployAIVArms(arms,progress){
     const eased=THREE.MathUtils.smoothstep(progress,0,1);
-    for(const assembly of spikes.children){
-        const {side,fore}=assembly.userData;
-        assembly.visible=progress>0;
-        assembly.position.set(side*(1.05+0.12*eased),0.82,fore*(2.85+0.35*eased));
-        assembly.rotation.z=-side*0.62*eased;
-    }
+    for(const arm of arms)arm.scale.y=THREE.MathUtils.lerp(1,arm.userData.deployedScaleY,eased);
 }
-export {buildMIV,createAIVDeploymentSpikes,deployAIVSpikes};
+export {buildMIV,deployAIVArms};
