@@ -25,7 +25,7 @@ function getFuelStats(tier){
   };
 }
 
-export function createFuelSystem({scene,vehicle,vehicleGroup,groundSize,roadLayout,vehicleTiers,structures=[],getTierIndex,getCoins,spendCoins,isPointOnRoad=()=>false,getNearestTornadoDistance=()=>Infinity}){
+export function createFuelSystem({scene,vehicle,vehicleGroup,groundSize,roadLayout,vehicleTiers,structures=[],cityRegions=[{centerX:0,centerZ:0}],getTierIndex,getCoins,spendCoins,isPointOnRoad=()=>false,getNearestTornadoDistance=()=>Infinity}){
   const fuelStateByTier=vehicleTiers.map(tier=>{const stats=getFuelStats(tier);return{fuel:stats.fuelCapacity,usingEmergencyReserve:false};});
   function currentTier(){return vehicleTiers[getTierIndex()];}
   function currentStats(){return getFuelStats(currentTier());}
@@ -602,8 +602,10 @@ export function createFuelSystem({scene,vehicle,vehicleGroup,groundSize,roadLayo
     const lineCoords=Array.from({length:roadCount},(_,i)=>(i-(roadCount-1)/2)*spacing);
     const ROAD_BUFFER=4;
 
-    for(const roadX of lineCoords)if(Math.abs(footprint.x-roadX)<roadHalfWidth+footprint.halfWidth+ROAD_BUFFER)return true;
-    for(const roadZ of lineCoords)if(Math.abs(footprint.z-roadZ)<roadHalfWidth+footprint.halfDepth+ROAD_BUFFER)return true;
+    for(const region of cityRegions){
+      for(const roadX of lineCoords)if(Math.abs(footprint.x-(region.centerX+roadX))<roadHalfWidth+footprint.halfWidth+ROAD_BUFFER)return true;
+      for(const roadZ of lineCoords)if(Math.abs(footprint.z-(region.centerZ+roadZ))<roadHalfWidth+footprint.halfDepth+ROAD_BUFFER)return true;
+    }
     return false;
   }
 
@@ -618,19 +620,19 @@ export function createFuelSystem({scene,vehicle,vehicleGroup,groundSize,roadLayo
       {ix:-1,iz:count,along:spacing*.30,horizontal:true,side:1}
     ].filter(p=>Math.abs(p.ix)<=count&&Math.abs(p.iz)<=count);
 
-    placements.forEach((p,index)=>{
+    for(const region of cityRegions)placements.forEach(p=>{
       let x,z,rotationY;
 
       if(p.horizontal){
         rotationY=p.side>0?Math.PI:0;
         const footprint=getStationWorldHalfExtents(rotationY);
-        x=p.ix*spacing+p.along;
-        z=p.iz*spacing+p.side*(roadHalfWidth+footprint.z+5);
+        x=region.centerX+p.ix*spacing+p.along;
+        z=region.centerZ+p.iz*spacing+p.side*(roadHalfWidth+footprint.z+5);
       }else{
         rotationY=p.side>0?-Math.PI/2:Math.PI/2;
         const footprint=getStationWorldHalfExtents(rotationY);
-        x=p.ix*spacing+p.side*(roadHalfWidth+footprint.x+5);
-        z=p.iz*spacing+p.along;
+        x=region.centerX+p.ix*spacing+p.side*(roadHalfWidth+footprint.x+5);
+        z=region.centerZ+p.iz*spacing+p.along;
       }
 
       const position=new THREE.Vector3(x,0,z);
@@ -652,7 +654,7 @@ export function createFuelSystem({scene,vehicle,vehicleGroup,groundSize,roadLayo
       if(!valid)return;
 
       const{group:mesh,colliders}=buildGasStation(position,rotationY);
-      stations.push({mesh,position,name:`Gas Station ${index+1}`,colliders});
+      stations.push({mesh,position,name:`Gas Station ${stations.length+1}`,colliders});
     });
   }
   placeStations()

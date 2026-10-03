@@ -231,6 +231,8 @@ function buildRepairShopMesh(id) {
 function generateShopPositions({
   groundSize,
   roadLayout,
+  worldBounds,
+  cityRegions = [{ centerX: 0, centerZ: 0 }],
   structures = [],
   count,
 }) {
@@ -267,6 +269,7 @@ function generateShopPositions({
   const SHOP_CLEARANCE = 22;
 
   const mapBound = groundSize / 2 - 35;
+  const bounds = worldBounds || { minX: -mapBound, maxX: mapBound, minZ: -mapBound, maxZ: mapBound };
 
   const lineCoords = Array.from(
     { length: roadCount },
@@ -332,18 +335,18 @@ function generateShopPositions({
    * into the road.
    */
   function overlapsRoad(x, z, halfX, halfZ) {
-    for (const roadX of lineCoords) {
+    for (const region of cityRegions) for (const roadX of lineCoords) {
       if (
-        Math.abs(x - roadX) <=
+        Math.abs(x - (region.centerX + roadX)) <=
         roadHalfWidth + halfX + ROAD_BUFFER
       ) {
         return true;
       }
     }
 
-    for (const roadZ of lineCoords) {
+    for (const region of cityRegions) for (const roadZ of lineCoords) {
       if (
-        Math.abs(z - roadZ) <=
+        Math.abs(z - (region.centerZ + roadZ)) <=
         roadHalfWidth + halfZ + ROAD_BUFFER
       ) {
         return true;
@@ -355,8 +358,10 @@ function generateShopPositions({
 
   function insideMap(x, z, halfX, halfZ) {
     return (
-      Math.abs(x) + halfX <= mapBound &&
-      Math.abs(z) + halfZ <= mapBound
+      x - halfX >= bounds.minX &&
+      x + halfX <= bounds.maxX &&
+      z - halfZ >= bounds.minZ &&
+      z + halfZ <= bounds.maxZ
     );
   }
 
@@ -373,18 +378,18 @@ function generateShopPositions({
    * area of the map where roads from both directions can overlap.
    */
   function sitsOnAnyRoad(x, z, halfX, halfZ) {
-    for (const roadX of lineCoords) {
+    for (const region of cityRegions) for (const roadX of lineCoords) {
       if (
-        Math.abs(x - roadX) <=
+        Math.abs(x - (region.centerX + roadX)) <=
         roadHalfWidth + halfX + ROAD_BUFFER
       ) {
         return true;
       }
     }
 
-    for (const roadZ of lineCoords) {
+    for (const region of cityRegions) for (const roadZ of lineCoords) {
       if (
-        Math.abs(z - roadZ) <=
+        Math.abs(z - (region.centerZ + roadZ)) <=
         roadHalfWidth + halfZ + ROAD_BUFFER
       ) {
         return true;
@@ -404,8 +409,8 @@ function generateShopPositions({
    *   world X half extent = local DEPTH
    *   world Z half extent = local WIDTH
    */
-  for (let roadIndex = 0; roadIndex < lineCoords.length; roadIndex++) {
-    const roadX = lineCoords[roadIndex];
+  for (const region of cityRegions) for (let roadIndex = 0; roadIndex < lineCoords.length; roadIndex++) {
+    const roadX = region.centerX + lineCoords[roadIndex];
 
     const zSamples = [
       -roadHalfLength * 0.68,
@@ -415,7 +420,7 @@ function generateShopPositions({
     ];
 
     for (let i = 0; i < zSamples.length; i++) {
-      const z = zSamples[i];
+      const z = region.centerZ + zSamples[i];
 
       const side = (roadIndex + i) % 2 === 0 ? 1 : -1;
 
@@ -468,8 +473,8 @@ function generateShopPositions({
    * No 90-degree rotation is necessary because the shop's front
    * already faces +Z.
    */
-  for (let roadIndex = 0; roadIndex < lineCoords.length; roadIndex++) {
-    const roadZ = lineCoords[roadIndex];
+  for (const region of cityRegions) for (let roadIndex = 0; roadIndex < lineCoords.length; roadIndex++) {
+    const roadZ = region.centerZ + lineCoords[roadIndex];
 
     const xSamples = [
       -roadHalfLength * 0.48,
@@ -477,7 +482,7 @@ function generateShopPositions({
     ];
 
     for (let i = 0; i < xSamples.length; i++) {
-      const x = xSamples[i];
+      const x = region.centerX + xSamples[i];
 
       const side = (roadIndex + i) % 2 === 0 ? 1 : -1;
 
@@ -549,10 +554,10 @@ function generateShopPositions({
      * Don't place service buildings in the immediate center area.
      * This avoids ugly intersections where multiple roads meet.
      */
-    if (
-      Math.abs(x) < roadHalfWidth + halfX + ROAD_BUFFER &&
-      Math.abs(z) < roadHalfWidth + halfZ + ROAD_BUFFER
-    ) {
+    if (cityRegions.some((region) =>
+      Math.abs(x - region.centerX) < roadHalfWidth + halfX + ROAD_BUFFER &&
+      Math.abs(z - region.centerZ) < roadHalfWidth + halfZ + ROAD_BUFFER
+    )) {
       return false;
     }
 
@@ -604,19 +609,21 @@ function generateShopPositions({
 
     const step = 35;
 
-    for (
-      let x = -mapBound + step;
-      x <= mapBound - step;
-      x += step
+    for (const region of cityRegions) for (
+      let localX = -mapBound + step;
+      localX <= mapBound - step;
+      localX += step
     ) {
       for (
-        let z = -mapBound + step;
-        z <= mapBound - step;
-        z += step
+        let localZ = -mapBound + step;
+        localZ <= mapBound - step;
+        localZ += step
       ) {
+        const x = region.centerX + localX;
+        const z = region.centerZ + localZ;
         const nearestVerticalRoad = lineCoords.reduce(
           (best, roadX) =>
-            Math.abs(x - roadX) < Math.abs(x - best)
+            Math.abs(localX - roadX) < Math.abs(localX - best)
               ? roadX
               : best,
           lineCoords[0] ?? 0
@@ -624,18 +631,18 @@ function generateShopPositions({
 
         const nearestHorizontalRoad = lineCoords.reduce(
           (best, roadZ) =>
-            Math.abs(z - roadZ) < Math.abs(z - best)
+            Math.abs(localZ - roadZ) < Math.abs(localZ - best)
               ? roadZ
               : best,
           lineCoords[0] ?? 0
         );
 
         const verticalDistance = Math.abs(
-          x - nearestVerticalRoad
+          localX - nearestVerticalRoad
         );
 
         const horizontalDistance = Math.abs(
-          z - nearestHorizontalRoad
+          localZ - nearestHorizontalRoad
         );
 
         /*
@@ -651,10 +658,10 @@ function generateShopPositions({
 
         const rotation =
           verticalDistance < horizontalDistance
-            ? x > nearestVerticalRoad
+            ? localX > nearestVerticalRoad
               ? -Math.PI / 2
               : Math.PI / 2
-            : z > nearestHorizontalRoad
+            : localZ > nearestHorizontalRoad
               ? 0
               : Math.PI;
 
@@ -671,14 +678,14 @@ function generateShopPositions({
           drivewayDirection:
             verticalDistance < horizontalDistance
               ? new THREE.Vector3(
-                  x > nearestVerticalRoad ? -1 : 1,
+                  localX > nearestVerticalRoad ? -1 : 1,
                   0,
                   0
                 )
               : new THREE.Vector3(
                   0,
                   0,
-                  z > nearestHorizontalRoad ? -1 : 1
+                  localZ > nearestHorizontalRoad ? -1 : 1
                 ),
           roadType:
             verticalDistance < horizontalDistance
@@ -686,8 +693,8 @@ function generateShopPositions({
               : 'horizontal',
           roadCoordinate:
             verticalDistance < horizontalDistance
-              ? nearestVerticalRoad
-              : nearestHorizontalRoad,
+              ? region.centerX + nearestVerticalRoad
+              : region.centerZ + nearestHorizontalRoad,
           halfX: worldHalf.x,
           halfZ: worldHalf.z,
           localHalfWidth,
@@ -831,6 +838,8 @@ export function createRepairSystem(options) {
     vehicleGroup,
     groundSize,
     roadLayout,
+    worldBounds,
+    cityRegions,
     structures,
     vehicleTiers,
     getTierIndex,
@@ -845,7 +854,7 @@ export function createRepairSystem(options) {
 
   const interactionRadius = REPAIR_SHOP_DEFAULTS.interactionRadius;
 
-  const positions = generateShopPositions({ groundSize, roadLayout, structures, count: shopCount });
+  const positions = generateShopPositions({ groundSize, roadLayout, worldBounds, cityRegions, structures, count: shopCount });
 
   const shops = positions.map((pos, i) => {
     const { group, wrenchSprite, ring, signLight } = buildRepairShopMesh(i);

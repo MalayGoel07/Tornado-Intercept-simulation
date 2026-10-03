@@ -4,9 +4,10 @@ import uuid
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
-WORLD_HALF_SIZE = 1100
+WORLD_MIN_X, WORLD_MAX_X = -2200, 2200
+WORLD_MIN_Z, WORLD_MAX_Z = -1100, 3300
 PERIMETER_MARGIN = 100
-CHECK_INTERVAL = 60
+CHECK_INTERVAL = 120
 EMPTY_CHECK_INTERVAL = 10
 MAX_PRIMARY = 3
 EXTRA_SPAWN_CHANCE_1 = 0.50
@@ -16,17 +17,18 @@ DIRECTION_CHANCE = 0.5
 MAX_DIRECTION_CHANGE = math.radians(30)  # only used by the EF6 dev event
 SPEED_INTERVAL = 30
 
-# ---- route planning (city is roughly +-350 around the origin) ----
+# ---- route planning (cities are roughly +-350 around their centres) ----
 CITY_HALF = 350
 THROUGH_JITTER = 180            # how far from city centre the path may cross
 END_OVERSHOOT = (60, 180)       # metres past the city edge before free roaming
-TORNADO_SPEED_MIN = 3
-TORNADO_SPEED_MAX = 6
+CITY_CENTERS = ((0.0, 0.0), (0.0, 2200.0))
+TORNADO_SPEED_MIN = 6
+TORNADO_SPEED_MAX = 9
 FADE_SPEED_FACTOR = 0.6         # tornadoes slow down while dying
 MAX_WANDER = math.radians(25)
 WANDER_STEP = math.radians(12)
 WANDER_DECAY_TIME = 30.0        # seconds for the wander to relax back to 0
-MATURE_DURATION_RANGE = (240.0, 360.0)
+MATURE_DURATION_RANGE = (480.0, 720.0)
 FADING_STATES = ("weakening", "lifting", "dissipating")
 
 TORNADO_CLASSES = [
@@ -43,7 +45,7 @@ DEV_EVENT_COUNTDOWN = 25.0
 DEV_EVENT_LIFECYCLE = {
     "formDuration": 6.0,
     "touchdownDuration": 4.0,
-    "matureDuration": 420.0,
+    "matureDuration": 840.0,
     "weakenDuration": 8.0,
     "liftDuration": 8.0,
     "dissipateDuration": 5.0,
@@ -70,35 +72,29 @@ def rotate(dx: float, dz: float, angle: float) -> Tuple[float, float]:
     return dx * c - dz * s, dx * s + dz * c
 
 
-def edge_point(side: str, along: float, perimeter: float) -> Tuple[float, float]:
-    if side == "north":
-        return along, -perimeter
-    if side == "south":
-        return along, perimeter
-    if side == "east":
-        return perimeter, along
-    return -perimeter, along
-
-
 def random_edge_spawn() -> Tuple[float, float]:
-    perimeter = WORLD_HALF_SIZE - PERIMETER_MARGIN
-    side = random.choice(["north", "south", "east", "west"])
-    return edge_point(side, random.uniform(-perimeter, perimeter), perimeter)
+    side = random.choice(("north", "south", "east", "west"))
+    if side in ("north", "south"):
+        x = random.uniform(WORLD_MIN_X + PERIMETER_MARGIN, WORLD_MAX_X - PERIMETER_MARGIN)
+        z = WORLD_MAX_Z - PERIMETER_MARGIN if side == "north" else WORLD_MIN_Z + PERIMETER_MARGIN
+        return x, z
+    x = WORLD_MAX_X - PERIMETER_MARGIN if side == "east" else WORLD_MIN_X + PERIMETER_MARGIN
+    z = random.uniform(WORLD_MIN_Z + PERIMETER_MARGIN, WORLD_MAX_Z - PERIMETER_MARGIN)
+    return x, z
 
 
 def plan_route(sx: float, sz: float) -> Tuple[float, float, float, float]:
-    """Straight line from the spawn point through the city, ending just past
-    the far side. Returns (dir_x, dir_z, end_x, end_z)."""
-    tx = random.uniform(-THROUGH_JITTER, THROUGH_JITTER)
-    tz = random.uniform(-THROUGH_JITTER, THROUGH_JITTER)
+    """Route through a randomly selected city and stop just past its far side."""
+    city_x, city_z = random.choice(CITY_CENTERS)
+    tx = city_x + random.uniform(-THROUGH_JITTER, THROUGH_JITTER)
+    tz = city_z + random.uniform(-THROUGH_JITTER, THROUGH_JITTER)
     dx, dz = tx - sx, tz - sz
     length = math.hypot(dx, dz) or 1.0
     ux, uz = dx / length, dz / length
 
     overshoot = CITY_HALF + random.uniform(*END_OVERSHOOT)
-    limit = WORLD_HALF_SIZE - PERIMETER_MARGIN
-    ex = max(-limit, min(limit, tx + ux * overshoot))
-    ez = max(-limit, min(limit, tz + uz * overshoot))
+    ex = max(WORLD_MIN_X + PERIMETER_MARGIN, min(WORLD_MAX_X - PERIMETER_MARGIN, tx + ux * overshoot))
+    ez = max(WORLD_MIN_Z + PERIMETER_MARGIN, min(WORLD_MAX_Z - PERIMETER_MARGIN, tz + uz * overshoot))
     return ux, uz, ex, ez
 
 
@@ -381,11 +377,11 @@ class TornadoRoom:
                     tornado.speed = random.randint(TORNADO_SPEED_MIN, TORNADO_SPEED_MAX)
 
             reached_boundary = False
-            if abs(tornado.x) > WORLD_HALF_SIZE:
-                tornado.x = math.copysign(WORLD_HALF_SIZE, tornado.x)
+            if tornado.x < WORLD_MIN_X or tornado.x > WORLD_MAX_X:
+                tornado.x = max(WORLD_MIN_X, min(WORLD_MAX_X, tornado.x))
                 reached_boundary = True
-            if abs(tornado.z) > WORLD_HALF_SIZE:
-                tornado.z = math.copysign(WORLD_HALF_SIZE, tornado.z)
+            if tornado.z < WORLD_MIN_Z or tornado.z > WORLD_MAX_Z:
+                tornado.z = max(WORLD_MIN_Z, min(WORLD_MAX_Z, tornado.z))
                 reached_boundary = True
             if reached_boundary and not tornado.boundary_stopped:
                 tornado.boundary_stopped = True

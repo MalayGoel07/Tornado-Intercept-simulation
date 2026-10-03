@@ -25,6 +25,6 @@ async def weather_loop(sio, get_positions=lambda: []):
                 px, pz = random.choice(pts); a = random.random() * math.tau; d = random.uniform(25, 350)
                 x, z = px + math.cos(a) * d, pz + math.sin(a) * d
             else:
-                x, z = random.uniform(-900, 900), random.uniform(-900, 900)
-            await sio.emit("thunder", {"x": max(-1100, min(1100, x)), "z": max(-1100, min(1100, z)), "size": random.uniform(5, 9)})
+                x, z = random.uniform(-900, 900), random.uniform(-900, 3100)
+            await sio.emit("thunder", {"x": max(-1100, min(1100, x)), "z": max(-1100, min(3300, z)), "size": random.uniform(5, 9)})
             next_thunder = now + random.uniform(8, 30)

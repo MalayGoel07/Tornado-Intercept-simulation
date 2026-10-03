@@ -1,6 +1,7 @@
 import {io} from 'socket.io-client';
+import {API_BASE_URL} from './api.js';
 
-const SOCKET_URL='https://vortex-horizon.onrender.com';
+const SOCKET_URL=API_BASE_URL;
 const SEND_HZ=15,SEND_INTERVAL=1/SEND_HZ,INTERP_SMOOTHING=10;
 
 function parseTier(val){const t=parseInt(val,10);return isNaN(t)?0:t;}

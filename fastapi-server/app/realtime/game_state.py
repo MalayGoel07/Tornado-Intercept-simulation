@@ -2,9 +2,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Dict, Optional
 
-# Matches groundSize/2 in main.js with a margin — anything claiming to be
-# outside this is definitely not a legitimate position update.
-WORLD_HALF_SIZE = 1100
+# Keep these bounds aligned with WORLD_BOUNDS in js/main.js.
+WORLD_MIN_X, WORLD_MAX_X = -2200, 2200
+WORLD_MIN_Z, WORLD_MAX_Z = -1100, 3300
 
 # How much faster than a vehicle's rated top speed we'll tolerate before we
 # discard a position update. Generous on purpose: this is not meant to catch
@@ -103,8 +103,8 @@ class GameRoom:
             player.reject_count = 0
             player.last_move_time = now
 
-        x = max(-WORLD_HALF_SIZE, min(WORLD_HALF_SIZE, x))
-        z = max(-WORLD_HALF_SIZE, min(WORLD_HALF_SIZE, z))
+        x = max(WORLD_MIN_X, min(WORLD_MAX_X, x))
+        z = max(WORLD_MIN_Z, min(WORLD_MAX_Z, z))
 
         player.x, player.y, player.z = x, y, z
         player.heading = float(payload.get("heading", player.heading))

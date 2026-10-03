@@ -1,4 +1,6 @@
-const API_BASE_URL = 'https://vortex-horizon.onrender.com';
+export const API_BASE_URL = ['localhost', '127.0.0.1'].includes(window.location.hostname)
+  ? 'http://127.0.0.1:8000'
+  : 'https://vortex-horizon.onrender.com';
 
 async function parseResponse(res) {
   const body = await res.json().catch(() => ({}));

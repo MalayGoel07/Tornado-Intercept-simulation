@@ -303,7 +303,7 @@ const COUNTDOWN_SECONDS = 25;
 const EVENT_LIFECYCLE = {
   formDuration: 6,
   touchdownDuration: 4,
-  matureDuration: 420,
+  matureDuration: 840,
   weakenDuration: 8,
   liftDuration: 8,
   dissipateDuration: 5,

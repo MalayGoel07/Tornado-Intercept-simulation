@@ -12,7 +12,7 @@ import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
 import { createFuelSystem } from './Fuel.js';
 import {getDevColorTime,createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,addDevTag,hasDevVehicleAccess,getLocalUid,grantDevVehicleToUid,revokeDevVehicleFromUid,updateDevInterceptorRainbow,setDevVehicleAccess,DEV_UID_ALLOWLIST} from './DevEvent.js';
-import {loadPlayer, queueSave, grantDevFriendToPlayer } from './api.js';
+import {API_BASE_URL, loadPlayer, queueSave, grantDevFriendToPlayer } from './api.js';
 import {createReputationSystem} from './reputation.js';
 import {createAchievementSystem} from './achievment.js';
 import { createNetworkSystem } from './network.js';
@@ -357,27 +357,261 @@ sunMesh.visible = true;
 scene.add(sunMesh);
 moonMesh.visible = true;
 scene.add(moonMesh);
+const WORLD_BOUNDS = Object.freeze({ minX: -2200, maxX: 2200, minZ: -1100, maxZ: 3300 });
+const REGIONS = Object.freeze({
+  mainCity: Object.freeze({ id: 'mainCity', centerX: 0, centerZ: 0 }),
+  northCity: Object.freeze({ id: 'northCity', centerX: 0, centerZ: 2200 })
+});
+const WINDMILL_CLUSTER_ANCHORS = [
+  { x: -1680, z: -300 },
+  { x: -1680, z: 1850 },
+  { x: 1370, z: -350 },
+  { x: 1900, z: 1800, vertical: true }
+];
+const TERRAIN_HILLS = [
+  { x: -1550, z: 1600, radius: 330, height: 15 },
+  { x: -1450, z: -650, radius: 360, height: 12 },
+  { x: 1300, z: -650, radius: 320, height: 14 }
+];
+const RIVER_CENTERLINE = [
+  { x: 2050, z: -1050 },
+  { x: 1920, z: -400 },
+  { x: 1770, z: 350 },
+  { x: 1700, z: 1200 },
+  { x: 1570, z: 1900 },
+  { x: 1210, z: 2550 },
+  { x: 850, z: 2950 }
+];
+const RIVER_HALF_WIDTH = 52;
+const RIVER_BANK_OFFSET = 82;
+const RIVER_WATER_Y = -1.2;
+const BRIDGE_APPROACH_Y = 0.08;
+const RIVER_BRIDGE_Z = 1200;
+const RIVER_BRIDGE = Object.freeze({ startX: 1430, riseStartX: 1570, deckEndX: 1810, endX: 1950, z: RIVER_BRIDGE_Z, width: 14, deckY: 4 });
+const NORTH_RIVER_BRIDGE = Object.freeze({
+  start: new THREE.Vector2(1136, 2498),
+  end: new THREE.Vector2(1246, 2644),
+  width: 12,
+  deckY: 0.25
+});
+const LAKE = Object.freeze({ centerX: 690, centerZ: 3020, radiusX: 285, radiusZ: 215 });
+const RIVER_BARRIER_SEGMENTS = [];
+const riverRailMaterial = new THREE.MeshStandardMaterial({ color: 0x68737a, metalness: 0.78, roughness: 0.38 });
+function terrainDistanceToRiver(x, z) {
+  let minDistanceSq = Infinity;
+  for (let i = 0; i < RIVER_CENTERLINE.length - 1; i++) {
+    const a = RIVER_CENTERLINE[i], b = RIVER_CENTERLINE[i + 1];
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
+    const rx = x - (a.x + dx * t), rz = z - (a.z + dz * t);
+    minDistanceSq = Math.min(minDistanceSq, rx * rx + rz * rz);
+  }
+  return Math.sqrt(minDistanceSq);
+}
+function terrainHeightAt(x, z) {
+  const lakeRadius = Math.hypot((x - LAKE.centerX) / LAKE.radiusX, (z - LAKE.centerZ) / LAKE.radiusZ);
+  if (lakeRadius < 0.82) return -4.5;
+  if (lakeRadius < 1.12) {
+    const t = THREE.MathUtils.clamp((lakeRadius - 0.82) / 0.3, 0, 1);
+    return -4.5 * (1 - t * t * (3 - 2 * t));
+  }
+  const riverDistance = terrainDistanceToRiver(x, z);
+  if (riverDistance < RIVER_HALF_WIDTH - 8) return -4.5;
+  if (riverDistance < RIVER_BANK_OFFSET + 8) {
+    const t = (riverDistance - (RIVER_HALF_WIDTH - 8)) / (RIVER_BANK_OFFSET + 8 - (RIVER_HALF_WIDTH - 8));
+    return -4.5 * (1 - t * t * (3 - 2 * t));
+  }
+  let height = 0;
+  for (const hill of TERRAIN_HILLS) {
+    const distance = Math.hypot(x - hill.x, z - hill.z) / hill.radius;
+    if (distance >= 1) continue;
+    const falloff = 1 - distance * distance;
+    height += hill.height * falloff * falloff;
+  }
+  return height;
+}
+function isRiverOrLakeAt(x, z) {
+  const lakeRadius = Math.hypot((x - LAKE.centerX) / LAKE.radiusX, (z - LAKE.centerZ) / LAKE.radiusZ);
+  return lakeRadius <= 0.88 || terrainDistanceToRiver(x, z) <= RIVER_HALF_WIDTH - 8;
+}
+function northRiverBridgeSurfaceAt(x, z) {
+  const dx = NORTH_RIVER_BRIDGE.end.x - NORTH_RIVER_BRIDGE.start.x;
+  const dz = NORTH_RIVER_BRIDGE.end.y - NORTH_RIVER_BRIDGE.start.y;
+  const t = THREE.MathUtils.clamp(
+    ((x - NORTH_RIVER_BRIDGE.start.x) * dx + (z - NORTH_RIVER_BRIDGE.start.y) * dz) / (dx * dx + dz * dz),
+    0,
+    1
+  );
+  const nearestX = NORTH_RIVER_BRIDGE.start.x + dx * t;
+  const nearestZ = NORTH_RIVER_BRIDGE.start.y + dz * t;
+  if (Math.hypot(x - nearestX, z - nearestZ) > NORTH_RIVER_BRIDGE.width / 2) return null;
+  return NORTH_RIVER_BRIDGE.deckY;
+}
+function sampleRiverCenterline(spacing = 28) {
+  const points = [];
+  for (let i = 0; i < RIVER_CENTERLINE.length - 1; i++) {
+    const a = RIVER_CENTERLINE[i], b = RIVER_CENTERLINE[i + 1];
+    const count = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / spacing);
+    for (let j = 0; j < count; j++) {
+      const t = j / count;
+      points.push({ x: THREE.MathUtils.lerp(a.x, b.x, t), z: THREE.MathUtils.lerp(a.z, b.z, t) });
+    }
+  }
+  points.push(RIVER_CENTERLINE[RIVER_CENTERLINE.length - 1]);
+  return points;
+}
+function makeRailMatrix(a, b, thickness = 0.18) {
+  const start = new THREE.Vector3(a.x, a.y, a.z), end = new THREE.Vector3(b.x, b.y, b.z);
+  const direction = end.clone().sub(start), length = direction.length();
+  const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), direction.normalize());
+  return new THREE.Matrix4().compose(
+    start.add(end).multiplyScalar(0.5),
+    quaternion,
+    new THREE.Vector3(length + 0.2, thickness, thickness)
+  );
+}
+function addRailInstances(barMatrices, postMatrices) {
+  const railGeometry = new THREE.BoxGeometry(1, 1, 1);
+  if (barMatrices.length) {
+    const bars = new THREE.InstancedMesh(railGeometry, riverRailMaterial, barMatrices.length);
+    barMatrices.forEach((matrix, index) => bars.setMatrixAt(index, matrix));
+    bars.castShadow = true;
+    bars.receiveShadow = true;
+    scene.add(bars);
+  }
+  if (postMatrices.length) {
+    const posts = new THREE.InstancedMesh(railGeometry, riverRailMaterial, postMatrices.length);
+    postMatrices.forEach((matrix, index) => posts.setMatrixAt(index, matrix));
+    posts.castShadow = true;
+    scene.add(posts);
+  }
+}
+function createRiverBankRails() {
+  const samples = sampleRiverCenterline();
+  const bars = [], posts = [];
+  const nearBridge = (x, z) => x >= RIVER_BRIDGE.startX - 30 && x <= RIVER_BRIDGE.endX + 30 && Math.abs(z - RIVER_BRIDGE.z) < RIVER_BRIDGE.width / 2 + 25;
+  const northBridgeCenter = NORTH_RIVER_BRIDGE.start.clone().add(NORTH_RIVER_BRIDGE.end).multiplyScalar(0.5);
+  const nearNorthBridge = (x, z) => Math.hypot(x - northBridgeCenter.x, z - northBridgeCenter.y) < RIVER_HALF_WIDTH + 40;
+  for (let i = 0; i < samples.length - 1; i++) {
+    const a = samples[i], b = samples[i + 1];
+    const midX = (a.x + b.x) / 2, midZ = (a.z + b.z) / 2;
+    if (nearBridge(midX, midZ) || nearNorthBridge(midX, midZ)) continue;
+    const before = samples[Math.max(0, i - 1)], after = samples[Math.min(samples.length - 1, i + 2)];
+    const dx = after.x - before.x, dz = after.z - before.z, length = Math.hypot(dx, dz) || 1;
+    const nx = -dz / length, nz = dx / length;
+    for (const side of [-1, 1]) {
+      const ax = a.x + nx * side * RIVER_BANK_OFFSET, az = a.z + nz * side * RIVER_BANK_OFFSET;
+      const bx = b.x + nx * side * RIVER_BANK_OFFSET, bz = b.z + nz * side * RIVER_BANK_OFFSET;
+      const ay = terrainHeightAt(ax, az), by = terrainHeightAt(bx, bz);
+      bars.push(makeRailMatrix({ x: ax, y: ay + 1.5, z: az }, { x: bx, y: by + 1.5, z: bz }));
+      bars.push(makeRailMatrix({ x: ax, y: ay + 0.75, z: az }, { x: bx, y: by + 0.75, z: bz }));
+      if (i % 2 === 0) {
+        posts.push(new THREE.Matrix4().compose(
+          new THREE.Vector3(ax, ay + 0.8, az), new THREE.Quaternion(), new THREE.Vector3(0.26, 1.9, 0.26)
+        ));
+      }
+      RIVER_BARRIER_SEGMENTS.push({ ax, az, bx, bz, nx: nx * side, nz: nz * side, maxY: Math.max(ay, by) + 2 });
+    }
+  }
+
+  const lakeBars = [], lakePosts = [];
+  const segments = 96;
+  for (let i = 0; i < segments; i++) {
+    const a = i / segments * Math.PI * 2, b = (i + 1) / segments * Math.PI * 2;
+    const mid = (a + b) / 2;
+    if (Math.abs(Math.atan2(Math.sin(mid + 0.44), Math.cos(mid + 0.44))) < 0.22) continue;
+    const ax = LAKE.centerX + Math.cos(a) * LAKE.radiusX * 1.08;
+    const az = LAKE.centerZ + Math.sin(a) * LAKE.radiusZ * 1.08;
+    const bx = LAKE.centerX + Math.cos(b) * LAKE.radiusX * 1.08;
+    const bz = LAKE.centerZ + Math.sin(b) * LAKE.radiusZ * 1.08;
+    const ay = terrainHeightAt(ax, az), by = terrainHeightAt(bx, bz);
+    lakeBars.push(makeRailMatrix({ x: ax, y: ay + 1.5, z: az }, { x: bx, y: by + 1.5, z: bz }));
+    lakeBars.push(makeRailMatrix({ x: ax, y: ay + 0.75, z: az }, { x: bx, y: by + 0.75, z: bz }));
+    if (i % 4 === 0) lakePosts.push(new THREE.Matrix4().compose(
+      new THREE.Vector3(ax, ay + 0.8, az), new THREE.Quaternion(), new THREE.Vector3(0.26, 1.9, 0.26)
+    ));
+    const nx = Math.cos(mid) / LAKE.radiusX, nz = Math.sin(mid) / LAKE.radiusZ;
+    const normalLength = Math.hypot(nx, nz) || 1;
+    RIVER_BARRIER_SEGMENTS.push({ ax, az, bx, bz, nx: nx / normalLength, nz: nz / normalLength, maxY: Math.max(ay, by) + 2 });
+  }
+  addRailInstances(bars.concat(lakeBars), posts.concat(lakePosts));
+}
 const groundSize = 2200;
-const groundTexture = createSurfaceTexture('#31472a', ['#1e301d', '#49623b', '#6e7540'], 36, 36);
+const GROUND_TEXTURE_TILE_M = groundSize / 36;
+const groundTexture = createSurfaceTexture('#31472a', ['#1e301d', '#49623b', '#6e7540'], 1, 1);
 const groundMaterial = new THREE.MeshStandardMaterial({ color: 0x6f8562, map: groundTexture, roughness: 0.92, metalness: 0.02 });
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(groundSize, groundSize),groundMaterial);
-ground.rotation.x = -Math.PI / 2;
-ground.receiveShadow = true;
-scene.add(ground);
+function addGroundTile(minX, maxX, minZ, maxZ, material = groundMaterial) {
+  const width = maxX - minX, depth = maxZ - minZ;
+  const centerX = (minX + maxX) / 2, centerZ = (minZ + maxZ) / 2;
+  const geometry = new THREE.PlaneGeometry(width, depth, Math.ceil(width / 34), Math.ceil(depth / 34));
+  const uv = geometry.attributes.uv, positions = geometry.attributes.position;
+  for (let i = 0; i < uv.count; i++) {
+    const worldX = centerX + positions.getX(i), worldZ = centerZ - positions.getY(i);
+    uv.setXY(i, worldX / GROUND_TEXTURE_TILE_M, worldZ / GROUND_TEXTURE_TILE_M);
+    positions.setZ(i, terrainHeightAt(worldX, worldZ));
+  }
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(centerX, 0, centerZ);
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+addGroundTile(WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX, WORLD_BOUNDS.minZ, 1100);
+addGroundTile(WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX, 1100, WORLD_BOUNDS.maxZ);
+function createRiverWater() {
+  const waterMaterial = new THREE.MeshStandardMaterial({ color: 0x2f8297, roughness: 0.24, metalness: 0.08, transparent: true, opacity: 0.86, side: THREE.DoubleSide });
+  const samples = sampleRiverCenterline();
+  const positions = [], uvs = [], indices = [];
+  for (let i = 0; i < samples.length; i++) {
+    const before = samples[Math.max(0, i - 1)], after = samples[Math.min(samples.length - 1, i + 1)];
+    const dx = after.x - before.x, dz = after.z - before.z, length = Math.hypot(dx, dz) || 1;
+    const nx = -dz / length, nz = dx / length;
+    for (const side of [-1, 1]) {
+      positions.push(samples[i].x + nx * side * RIVER_HALF_WIDTH, RIVER_WATER_Y, samples[i].z + nz * side * RIVER_HALF_WIDTH);
+      uvs.push(i / 8, side > 0 ? 1 : 0);
+    }
+    if (i < samples.length - 1) {
+      const v = i * 2;
+      indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+    }
+  }
+  const riverGeometry = new THREE.BufferGeometry();
+  riverGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  riverGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  riverGeometry.setIndex(indices);
+  riverGeometry.computeVertexNormals();
+  const river = new THREE.Mesh(riverGeometry, waterMaterial);
+  river.receiveShadow = true;
+  river.renderOrder = 2;
+  scene.add(river);
+
+  const lake = new THREE.Mesh(new THREE.CircleGeometry(1, 80), waterMaterial);
+  lake.rotation.x = -Math.PI / 2;
+  lake.scale.set(LAKE.radiusX, LAKE.radiusZ, 1);
+  lake.position.set(LAKE.centerX, RIVER_WATER_Y, LAKE.centerZ);
+  lake.renderOrder = 2;
+  scene.add(lake);
+  createRiverBankRails();
+}
+createRiverWater();
 const grid = new THREE.GridHelper(groundSize, 80, 0x445566, 0x333d4d);
 grid.visible = false;
 scene.add(grid);
 const structures = [];
 const largeDebris = [];
 const HOUSE_CAP = 50;
+const NORTH_CITY_HOUSE_CAP = 32;
 const HOUSE_RESPAWN_INTERVAL = 90;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.85 };
+const CITY_ROAD_REGIONS = [REGIONS.mainCity, REGIONS.northCity];
 const RING_ROAD_RADIUS = 450;
-const BYPASS = { ringDist: 860, runHalf: 760, deckY: 12, width: 12, rampBottomY: 0.08, pierSpacing: 42, rampRunFracs: [-0.4, 0.4] };
+const BYPASS = { ringDist: 860, uMin: -760, uMax: 2960, deckY: 12, width: 12, rampBottomY: 0.08, pierSpacing: 42, rampUs: [-304, 304, 1975, 2425] };
 BYPASS.rampDepth = BYPASS.ringDist - RING_ROAD_RADIUS; // ramps land exactly on the ring road
 const BYPASS_DECK_SURFACE_Y = BYPASS.deckY + 0.35;
 const BYPASS_RAMP_SNAP_TOLERANCE = 2.4;
-const BYPASS_SIDES = ['N', 'S', 'E', 'W'];
+const BYPASS_SIDES = ['W', 'E'];
 const BYPASS_COLLIDERS = [];
 const BYPASS_RAMP_US = { N: [], S: [], E: [], W: [] };
 let BYPASS_SPECIAL_RAMP = null;
@@ -621,14 +855,15 @@ function addRoad(position, size) {
   scene.add(road);
   structures.push({ object: road, type: 'road', destroyed: false });
 }
-function generateRoads(count, spacing, roadLength) {
+function generateRoads(count, spacing, roadLength, centerX = 0, centerZ = 0) {
   const roadWidth = ROAD_LAYOUT.halfWidth * 2;
   for (let i = -count; i <= count; i++) {
-    addRoad(new THREE.Vector3(0, 0, i * spacing), new THREE.Vector3(roadLength, 1, roadWidth));
-    addRoad(new THREE.Vector3(i * spacing, 0, 0), new THREE.Vector3(roadWidth, 1, roadLength));
+    addRoad(new THREE.Vector3(centerX, 0, centerZ + i * spacing), new THREE.Vector3(roadLength, 1, roadWidth));
+    addRoad(new THREE.Vector3(centerX + i * spacing, 0, centerZ), new THREE.Vector3(roadWidth, 1, roadLength));
   }
 }
 generateRoads(ROAD_LAYOUT.count, ROAD_LAYOUT.spacing, ROAD_LAYOUT.length);
+generateRoads(ROAD_LAYOUT.count, ROAD_LAYOUT.spacing, ROAD_LAYOUT.length, REGIONS.northCity.centerX, REGIONS.northCity.centerZ);
 addRoad(new THREE.Vector3(0, 0, groundSize * 0.42), new THREE.Vector3(900, 1, ROAD_LAYOUT.halfWidth * 2));
 addRoad(new THREE.Vector3(groundSize * 0.42, 0, 0), new THREE.Vector3(ROAD_LAYOUT.halfWidth * 2, 1, 900));
 
@@ -679,45 +914,52 @@ function addBypassBarrierSegment(x, surfaceY, z, length, rotationY = 0) {
 }
 function addBypassPierAt(x,z,surfaceY,axis){
   // axis: 'x' | 'z' | angle in radians = direction the two columns are spread along
+  const gy=Math.min(0,terrainHeightAt(x,z));
   const a=axis==='x'?0:axis==='z'?Math.PI/2:axis;
   const capT=0.7,capTop=Math.max(1.4,surfaceY-0.35),capBot=capTop-capT;
-  const colH=Math.max(0.5,capBot),off=BYPASS.width*0.27;
+  const colH=Math.max(0.5,capBot)-gy,off=BYPASS.width*0.27;
   const g=new THREE.Group();
   g.position.set(x,0,z);
   g.rotation.y=-a;
   bypassGroup.add(g);
   for(const s of [-1,1]){
     const col=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.68,colH,12),bypassSupportMat);
-    col.position.set(s*off,colH/2,0);
+    col.position.set(s*off,gy+colH/2,0);
     const foot=new THREE.Mesh(new THREE.BoxGeometry(1.7,0.5,2.3),bypassSupportMat);
-    foot.position.set(s*off,0.25,0);
+    foot.position.set(s*off,gy+0.25,0);
     g.add(col);g.add(foot);
-    BYPASS_COLLIDERS.push({x:x+Math.cos(a)*s*off,z:z+Math.sin(a)*s*off,radius:0.8,topY:colH});
+    BYPASS_COLLIDERS.push({x:x+Math.cos(a)*s*off,z:z+Math.sin(a)*s*off,radius:0.8,topY:Math.max(0.5,capBot)});
   }
   const cap=new THREE.Mesh(new THREE.BoxGeometry(BYPASS.width*0.74,capT,2),bypassPierCapMat);
   cap.position.y=capBot+capT/2;
   g.add(cap);
 }
 function addBypassDeckSide(side) {
-  const axis = bAxis(side), len = BYPASS.runHalf * 2, rampUs = BYPASS.rampRunFracs.map(f => f * BYPASS.runHalf).sort((a, b) => a - b);
-  const c = bWorld(side, 0, 0);
+  const axis = bAxis(side), len = BYPASS.uMax - BYPASS.uMin, uMid = (BYPASS.uMin + BYPASS.uMax) / 2;
+  const rampUs = [...BYPASS.rampUs].sort((a, b) => a - b);
+  const c = bWorld(side, uMid, 0);
   addBypassBox(bSize(side, len, BYPASS.width, 0.7), { x: c.x, y: BYPASS.deckY, z: c.z }, bypassRoadMat);
-  for (const o of [-0.09, 0.09]) { const p = bWorld(side, 0, o); addBypassBox(bSize(side, len, 0.1, 0.03), { x: p.x, y: BYPASS.deckY + 0.39, z: p.z }, bypassYellowLineMat); }
+  for (const o of [-0.09, 0.09]) { const p = bWorld(side, uMid, o); addBypassBox(bSize(side, len, 0.1, 0.03), { x: p.x, y: BYPASS.deckY + 0.39, z: p.z }, bypassYellowLineMat); }
   const eo = BYPASS.width / 2 - 0.8;
-  for (const o of [-eo, eo]) { const p = bWorld(side, 0, o); addBypassBox(bSize(side, len, 0.18, 0.04), { x: p.x, y: BYPASS.deckY + 0.38, z: p.z }, bypassLineMat); }
+  for (const o of [-eo, eo]) { const p = bWorld(side, uMid, o); addBypassBox(bSize(side, len, 0.18, 0.04), { x: p.x, y: BYPASS.deckY + 0.38, z: p.z }, bypassLineMat); }
   const rotY = axis === 'x' ? 0 : Math.PI / 2, gap = 18;
   for (const es of [-1, 1]) {
-    let start = -BYPASS.runHalf;
+    let start = BYPASS.uMin;
     const put = (a, b) => { if (b - a > 0.5) { const p = bWorld(side, (a + b) / 2, es * BYPASS.width / 2); addBypassBarrierSegment(p.x, BYPASS_DECK_SURFACE_Y, p.z, b - a, rotY); } };
     for (const ru of rampUs) { put(start, ru - gap / 2); start = ru + gap / 2; }
-    put(start, BYPASS.runHalf);
+    put(start, BYPASS.uMax);
   }
-  for (let u = -BYPASS.runHalf + 20; u < BYPASS.runHalf; u += BYPASS.pierSpacing) {
+  // end walls so you can't drive off the ends
+  for (const u of [BYPASS.uMin, BYPASS.uMax]) {
+    const p = bWorld(side, u, 0);
+    addBypassBox(bSize(side, 0.6, BYPASS.width, 1.1), { x: p.x, y: BYPASS_DECK_SURFACE_Y + 0.55, z: p.z }, bypassBarrierMat);
+  }
+  for (let u = BYPASS.uMin + 20; u < BYPASS.uMax; u += BYPASS.pierSpacing) {
     if (rampUs.some(r => Math.abs(u - r) < 24)) continue;
     const p = bWorld(side, u, 0);
     addBypassPierAt(p.x, p.z, BYPASS_DECK_SURFACE_Y, axis === 'x' ? 'z' : 'x');
   }
-  for (let u = -BYPASS.runHalf + 40; u < BYPASS.runHalf; u += BYPASS.pierSpacing * 2) for (const es of [-1, 1]) {
+  for (let u = BYPASS.uMin + 40; u < BYPASS.uMax; u += BYPASS.pierSpacing * 2) for (const es of [-1, 1]) {
     const p = bWorld(side, u, es * (BYPASS.width / 2 - 1.3));
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 3.4, 8), lampPoleMaterial);
     pole.position.set(p.x, BYPASS_DECK_SURFACE_Y + 1.7, p.z);
@@ -775,49 +1017,13 @@ function addBypassRampSide(side, rampU) {
 function buildBypassLoop() {
   for (const side of BYPASS_SIDES) {
     addBypassDeckSide(side);
-    const us = BYPASS.rampRunFracs.map(f => f * BYPASS.runHalf);
-    BYPASS_RAMP_US[side] = us;
-    us.forEach((u, i) => { const info = addBypassRampSide(side, u); if (side === 'N' && i === 0) BYPASS_SPECIAL_RAMP = info; });
+    BYPASS_RAMP_US[side] = [...BYPASS.rampUs];
+    BYPASS.rampUs.forEach(u => addBypassRampSide(side, u));
   }
 }
 buildBypassLoop();
 const BYPASS_CURVE_SEGMENTS=[];
-// ---- Smooth curved bypass corners ----
-function addBypassCurveCorner(cx,cz,startAngle,endAngle){
-  const radius=BYPASS.ringDist-BYPASS.runHalf,steps=18,points=[];
-  for(let i=0;i<=steps;i++){
-    const a=THREE.MathUtils.lerp(startAngle,endAngle,i/steps);
-    points.push(new THREE.Vector2(cx+Math.cos(a)*radius,cz+Math.sin(a)*radius));
-  }
-  for(let i=0;i<points.length-1;i++){
-    const a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.y-a.y,len=Math.hypot(dx,dz);
-    if(len<0.01)continue;
-    const angle=Math.atan2(dz,dx);
-    const road=new THREE.Mesh(new THREE.BoxGeometry(len+0.8,0.7,BYPASS.width),bypassRoadMat);
-    road.position.set((a.x+b.x)/2,BYPASS.deckY,(a.y+b.y)/2);
-    road.rotation.y=-angle;
-    bypassGroup.add(road);
-    for(const edge of [-1,1]){
-      const ex=-Math.sin(angle)*edge*(BYPASS.width/2-0.8);
-      const ez=Math.cos(angle)*edge*(BYPASS.width/2-0.8);
-      const barrier=new THREE.Mesh(new THREE.BoxGeometry(len+0.8,0.5,0.25),bypassBarrierMat);
-      barrier.position.set((a.x+b.x)/2+ex,BYPASS_DECK_SURFACE_Y+0.25,(a.y+b.y)/2+ez);
-      barrier.rotation.y=-angle;
-      bypassGroup.add(barrier);
-    }
-    BYPASS_CURVE_SEGMENTS.push({ax:a.x,az:a.y,bx:b.x,bz:b.y,halfWidth:BYPASS.width/2});
-  }
-  for(let i=2;i<points.length-1;i+=4){
-    const p=points[i];
-    addBypassPierAt(p.x,p.y,BYPASS_DECK_SURFACE_Y,THREE.MathUtils.lerp(startAngle,endAngle,i/steps));
-  }
-}
-addBypassCurveCorner(BYPASS.runHalf,-BYPASS.runHalf,-Math.PI/2,0);
-addBypassCurveCorner(BYPASS.runHalf,BYPASS.runHalf,0,Math.PI/2);
-addBypassCurveCorner(-BYPASS.runHalf,BYPASS.runHalf,Math.PI/2,Math.PI);
-addBypassCurveCorner(-BYPASS.runHalf,-BYPASS.runHalf,Math.PI,Math.PI*1.5);
 
-// ---- 1-lane ring road between city and bypass, with random spur branches ----
 function addRingRoadSegment(ax, az, bx, bz, width) {
   const len = Math.hypot(bx - ax, bz - az), g = new THREE.Group();
   g.position.set((ax + bx) / 2, 0, (az + bz) / 2);
@@ -857,7 +1063,8 @@ function isPointOnRingRoad(x, z, margin = 0) {
 }
 
 function nearestBypassCurve(x, z) {
-  if (Math.min(Math.abs(x), Math.abs(z)) < BYPASS.runHalf - 8) return null; // curves only exist in the 4 corners
+  if (!BYPASS_CURVE_SEGMENTS.length) return null;
+  if (!isNearBypassCurveRegion(x, z)) return null;
   let best = null, bestD = Infinity;
   for (const s of BYPASS_CURVE_SEGMENTS) {
     const dx = s.bx - s.ax, dz = s.bz - s.az;
@@ -868,7 +1075,8 @@ function nearestBypassCurve(x, z) {
   return best && best.d <= best.hw ? best : null;
 }
 function isNearBypassCurve(x, z, margin = 0) {
-  if (Math.min(Math.abs(x), Math.abs(z)) < BYPASS.runHalf - 8 - margin) return false;
+  if (!BYPASS_CURVE_SEGMENTS.length) return false;
+  if (!isNearBypassCurveRegion(x, z, margin)) return false;
   for (const s of BYPASS_CURVE_SEGMENTS) {
     const dx = s.bx - s.ax, dz = s.bz - s.az;
     const t = THREE.MathUtils.clamp(((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
@@ -876,11 +1084,15 @@ function isNearBypassCurve(x, z, margin = 0) {
   }
   return false;
 }
+function isNearBypassCurveRegion(x, z, margin = 0) {
+  const nearEnd = value => value <= BYPASS.uMin + 8 + margin || value >= BYPASS.uMax - 8 - margin;
+  return nearEnd(x) && nearEnd(z);
+}
 function getBypassSurfaceY(x, z, currentY = ROAD_SURFACE_Y) {
   const hw = BYPASS.width * 0.5;
   for (const side of BYPASS_SIDES) {
     const { u, v } = bLocal(side, x, z);
-    if (Math.abs(u) <= BYPASS.runHalf && Math.abs(v) <= hw && currentY >= BYPASS.deckY - 2) return BYPASS_DECK_SURFACE_Y;
+    if (u >= BYPASS.uMin && u <= BYPASS.uMax && Math.abs(v) <= hw && currentY >= BYPASS.deckY - 2) return BYPASS_DECK_SURFACE_Y;
     for (const ru of BYPASS_RAMP_US[side]) {
       if (Math.abs(u - ru) > hw || v < -BYPASS.rampDepth || v > 0) continue;
       const rampY = THREE.MathUtils.lerp(BYPASS.rampBottomY, BYPASS_DECK_SURFACE_Y, (v + BYPASS.rampDepth) / BYPASS.rampDepth);
@@ -894,14 +1106,23 @@ function isInBypassFootprint(x, z) {
   const hw = BYPASS.width * 0.5;
   for (const side of BYPASS_SIDES) {
     const { u, v } = bLocal(side, x, z);
-    if (Math.abs(u) <= BYPASS.runHalf && Math.abs(v) <= hw) return true;
+    if (u >= BYPASS.uMin && u <= BYPASS.uMax && Math.abs(v) <= hw) return true;
     for (const ru of BYPASS_RAMP_US[side]) if (Math.abs(u - ru) <= hw && v >= -BYPASS.rampDepth && v <= 0) return true;
   }
   return false;
 }
 
 function getDrivingSurfaceY(x,z,currentY=ROAD_SURFACE_Y){
-  return getBypassSurfaceY(x,z,currentY)??ROAD_SURFACE_Y;
+  const bypassY = getBypassSurfaceY(x,z,currentY);
+  if (bypassY !== null) return bypassY;
+  const northBridgeY = northRiverBridgeSurfaceAt(x,z);
+  if (northBridgeY !== null) return northBridgeY;
+  if (
+    x >= RIVER_BRIDGE.startX && x <= RIVER_BRIDGE.endX &&
+    Math.abs(z - RIVER_BRIDGE.z) <= RIVER_BRIDGE.width / 2
+  ) return bridgeHeightAt(x);
+  if (isPointOnRoad(x, z, 1.2) || isPointOnRuralRoad(x, z, 1.2)) return ROAD_SURFACE_Y;
+  return terrainHeightAt(x, z);
 }
 function addStopSign(x, z, facing) {
   const sign = new THREE.Group();
@@ -974,6 +1195,7 @@ addIntersectionCrosswalks();
 const dirtTrackTexture = createSurfaceTexture('#5c4a34', ['#4a3a28', '#6e5940', '#3f3122'], 8, 40);
 const dirtTrackMaterial = new THREE.MeshStandardMaterial({ color: 0x8a7259, map: dirtTrackTexture, roughness: 1 });
 const OFFROAD_ZONES = [];
+const EXPRESSWAY_SEGMENTS = [];
 function addDirtTrack(points, width = 7) {
   const group = new THREE.Group();
   for (let i = 0; i < points.length - 1; i++) {
@@ -1004,28 +1226,75 @@ function isPointOnDirtTrack(x, z, margin = 0) {
   }
   return false;
 }
-const LAB_POSITION=new THREE.Vector3(-groundSize*0.42,0,-groundSize*0.42);
 const OFFROAD_LEGS = [];
-const VILLAGE_CENTER=new THREE.Vector3(groundSize*0.36,0,groundSize*0.4);
-
-let VILLAGE_CONNECTOR_POINTS=[];
+const LAB_POSITION = new THREE.Vector3(-1740, 0, 2850);
+const VILLAGE_CENTER = new THREE.Vector3(1740, 0, 2850);
+const VILLAGE_CENTERS = [
+  VILLAGE_CENTER,
+  new THREE.Vector3(-1740, 0, 500),
+  new THREE.Vector3(1990, 0, 450)
+];
+const INDUSTRIAL_CENTER = new THREE.Vector3(1360, 0, 900);
+const VILLAGE_CONNECTOR_ROUTES = [];
+function isNearVillage(position, radius) {
+  return VILLAGE_CENTERS.some(center => position.distanceTo(center) < radius);
+}
 function buildOffroadNetwork(){
   const V2=(x,z)=>new THREE.Vector2(x,z);
-  const cityEdge=ROAD_LAYOUT.length/2, ringInner=RING_ROAD_RADIUS-RING_ROAD_WIDTH/2-0.5;
+  const cityEdge=ROAD_LAYOUT.length/2, ringInner=RING_ROAD_RADIUS-RING_ROAD_WIDTH/2-0.5, lip=RING_ROAD_WIDTH/2+0.5;
   for(const o of [-150,0,150]){
     addDirtTrack([V2(cityEdge,o),V2(ringInner,o)],7);
     addDirtTrack([V2(-cityEdge,o),V2(-ringInner,o)],7);
     addDirtTrack([V2(o,cityEdge),V2(o,ringInner)],7);
     addDirtTrack([V2(o,-cityEdge),V2(o,-ringInner)],7);
   }
-  const footLab=bWorld('S',BYPASS_RAMP_US.S[0],-BYPASS.rampDepth);
-  const footVil=bWorld('N',BYPASS_RAMP_US.N[BYPASS_RAMP_US.N.length-1],-BYPASS.rampDepth);
-  const labX=footLab.x-15, vilX=footVil.x+15, lip=RING_ROAD_WIDTH/2+0.5;
-  const leg=(a,b,lift=0)=>{addStraightRoad(a,b,8,lift);OFFROAD_LEGS.push({a,b,width:8});};
-  leg(V2(labX,footLab.z-lip),V2(labX,LAB_POSITION.z));
-  leg(V2(labX,LAB_POSITION.z),V2(LAB_POSITION.x,LAB_POSITION.z),0.02);
-  leg(V2(vilX,footVil.z+lip),V2(vilX,VILLAGE_CENTER.z));
-  leg(V2(vilX,VILLAGE_CENTER.z),V2(VILLAGE_CENTER.x,VILLAGE_CENTER.z),0.02);
+  const segmentCrossesWater=(a,b)=>{
+    const steps=Math.max(1,Math.ceil(a.distanceTo(b)/10));
+    for(let i=0;i<=steps;i++){
+      const t=i/steps;
+      if(isRiverOrLakeAt(THREE.MathUtils.lerp(a.x,b.x,t),THREE.MathUtils.lerp(a.y,b.y,t)))return true;
+    }
+    return false;
+  };
+  const leg=(a,b,lift=0)=>{
+    if(segmentCrossesWater(a,b))console.warn('Road crosses water:',a,b);
+    addStraightRoad(a,b,8,lift);
+    OFFROAD_LEGS.push({a,b,width:8});
+  };
+
+  // north-city ramp feet -> city road grid
+  for(const side of BYPASS_SIDES) for(const u of BYPASS.rampUs){
+    const foot=bWorld(side,u,-BYPASS.rampDepth);
+    if(foot.z<REGIONS.northCity.centerZ-cityEdge)continue;
+    addStraightRoad(V2(Math.sign(foot.x)*cityEdge,foot.z),V2(foot.x+Math.sign(foot.x)*4,foot.z),8);
+  }
+  // direct highway main city -> north city
+  const hwA=V2(0,RING_ROAD_RADIUS+lip), hwB=V2(0,REGIONS.northCity.centerZ-cityEdge);
+  addStraightRoad(hwA,hwB,14);
+  EXPRESSWAY_SEGMENTS.push({a:hwA,b:hwB,halfWidth:7});
+
+  const addRoute=(points)=>{
+    VILLAGE_CONNECTOR_ROUTES.push(points);
+    for(let i=0;i<points.length-1;i++)leg(points[i],points[i+1]);
+  };
+  addRoute([V2(-cityEdge,350),V2(-1100,350),V2(-1100,2850),V2(LAB_POSITION.x,LAB_POSITION.z)]);
+  addRoute([V2(cityEdge,350),V2(1100,350),V2(1100,2450)]);
+  const northVillageBridgeRoute = [V2(1100,2450), NORTH_RIVER_BRIDGE.start, NORTH_RIVER_BRIDGE.end, V2(1400,2850)];
+  VILLAGE_CONNECTOR_ROUTES.push(northVillageBridgeRoute);
+  leg(northVillageBridgeRoute[0], northVillageBridgeRoute[1]);
+  createNorthRiverBridge();
+  leg(northVillageBridgeRoute[2], northVillageBridgeRoute[3]);
+  addRoute([V2(1400,2850),V2(VILLAGE_CENTER.x,VILLAGE_CENTER.z)]);
+  addRoute([V2(-RING_ROAD_RADIUS,0),V2(-1250,0),V2(-1250,500),V2(VILLAGE_CENTERS[1].x,VILLAGE_CENTERS[1].z)]);
+  addRoute([V2(RING_ROAD_RADIUS,0),V2(1050,0),V2(1050,RIVER_BRIDGE.z)]);
+
+  leg(V2(1050,RIVER_BRIDGE.z),V2(RIVER_BRIDGE.startX,RIVER_BRIDGE.z));
+  createRiverBridge();
+  leg(V2(RIVER_BRIDGE.endX,RIVER_BRIDGE.z),V2(2150,RIVER_BRIDGE.z));
+  addRoute([V2(2150,RIVER_BRIDGE.z),V2(2100,RIVER_BRIDGE.z),V2(2100,VILLAGE_CENTERS[2].z),V2(VILLAGE_CENTERS[2].x,VILLAGE_CENTERS[2].z)]);
+  addRoute([V2(2100,RIVER_BRIDGE.z),V2(2100,2850),V2(VILLAGE_CENTER.x,VILLAGE_CENTER.z)]);
+
+  leg(V2(1450,RIVER_BRIDGE.z),V2(INDUSTRIAL_CENTER.x,INDUSTRIAL_CENTER.z));
 }
 buildOffroadNetwork();
 
@@ -1098,17 +1367,36 @@ function resolveWaterTankCollision(){
     vehicle.externalVelocity.z=0;
   }
 }
+function resolveRiverBarrierCollision() {
+  const p = vehicle.position;
+  for (const barrier of RIVER_BARRIER_SEGMENTS) {
+    if (p.y > barrier.maxY + 0.8) continue;
+    const dx = barrier.bx - barrier.ax, dz = barrier.bz - barrier.az;
+    const t = THREE.MathUtils.clamp(((p.x - barrier.ax) * dx + (p.z - barrier.az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    const cx = barrier.ax + dx * t, cz = barrier.az + dz * t;
+    if (Math.hypot(p.x - cx, p.z - cz) >= 2.7) continue;
+    p.x = cx + barrier.nx * 2.7;
+    p.z = cz + barrier.nz * 2.7;
+    vehicle.velocity = 0;
+    vehicle.externalVelocity.x = 0;
+    vehicle.externalVelocity.z = 0;
+  }
+}
 function isPointOnRuralRoad(x,z,r=12){
   if(typeof BYPASS_CURVE_SEGMENTS!=='undefined')for(const s of BYPASS_CURVE_SEGMENTS){
     const dx=s.bx-s.ax,dz=s.bz-s.az,t=THREE.MathUtils.clamp(((x-s.ax)*dx+(z-s.az)*dz)/(dx*dx+dz*dz||1),0,1);
     if(Math.hypot(x-(s.ax+dx*t),z-(s.az+dz*t))<=r+s.halfWidth)return true;
   }
+  for(const s of EXPRESSWAY_SEGMENTS){
+    const dx=s.b.x-s.a.x,dz=s.b.y-s.a.y,t=THREE.MathUtils.clamp(((x-s.a.x)*dx+(z-s.a.y)*dz)/(dx*dx+dz*dz||1),0,1);
+    if(Math.hypot(x-(s.a.x+dx*t),z-(s.a.y+dz*t))<=r+s.halfWidth)return true;
+  }
   if(typeof BYPASS_CITY_CONNECTORS!=='undefined')for(const pts of BYPASS_CITY_CONNECTORS)for(let i=0;i<pts.length-1;i++){
     const a=pts[i],b=pts[i+1],dx=b.x-a.x,dz=b.y-a.y,t=THREE.MathUtils.clamp(((x-a.x)*dx+(z-a.y)*dz)/(dx*dx+dz*dz||1),0,1);
     if(Math.hypot(x-(a.x+dx*t),z-(a.y+dz*t))<=r+4)return true;
   }
-  if(typeof VILLAGE_CONNECTOR_POINTS!=='undefined')for(let i=0;i<VILLAGE_CONNECTOR_POINTS.length-1;i++){
-    const a=VILLAGE_CONNECTOR_POINTS[i],b=VILLAGE_CONNECTOR_POINTS[i+1],dx=b.x-a.x,dz=b.y-a.y,t=THREE.MathUtils.clamp(((x-a.x)*dx+(z-a.y)*dz)/(dx*dx+dz*dz||1),0,1);
+  for(const route of VILLAGE_CONNECTOR_ROUTES)for(let i=0;i<route.length-1;i++){
+    const a=route[i],b=route[i+1],dx=b.x-a.x,dz=b.y-a.y,t=THREE.MathUtils.clamp(((x-a.x)*dx+(z-a.y)*dz)/(dx*dx+dz*dz||1),0,1);
     if(Math.hypot(x-(a.x+dx*t),z-(a.y+dz*t))<=r+4)return true;
   }
   return false;
@@ -1117,7 +1405,7 @@ function nearBypass(x, z, m) {
   const hw = BYPASS.width * 0.5;
   for (const side of BYPASS_SIDES) {
     const { u, v } = bLocal(side, x, z);
-    if (Math.abs(u) <= BYPASS.runHalf + m && Math.abs(v) <= hw + m) return true;
+    if (u >= BYPASS.uMin - m && u <= BYPASS.uMax + m && Math.abs(v) <= hw + m) return true;
     for (const ru of BYPASS_RAMP_US[side]) if (Math.abs(u - ru) <= hw + m && v >= -BYPASS.rampDepth - m && v <= m) return true;
   }
   return isNearBypassCurve(x, z, m);
@@ -1126,11 +1414,15 @@ function farmPlotBlocked(cx, cz, along, across, axis) {
   const hx = (axis === 'x' ? along : across) / 2, hz = (axis === 'x' ? across : along) / 2;
   for (const fx of [-1, 0, 1]) for (const fz of [-1, 0, 1]) {
     const x = cx + fx * hx, z = cz + fz * hz, cheb = Math.max(Math.abs(x), Math.abs(z));
-    if (cheb < RING_ROAD_RADIUS + 10 || cheb > groundSize / 2 - 60) return true;   // never in the city / ring
+    if (cheb < RING_ROAD_RADIUS + 10 || x < WORLD_BOUNDS.minX + 60 || x > WORLD_BOUNDS.maxX - 60 || z < WORLD_BOUNDS.minZ + 60 || z > WORLD_BOUNDS.maxZ - 60) return true;
+    const lakeRadius = Math.hypot((x - LAKE.centerX) / LAKE.radiusX, (z - LAKE.centerZ) / LAKE.radiusZ);
+    if (terrainDistanceToRiver(x, z) < RIVER_BANK_OFFSET + 20 || lakeRadius < 1.16 || terrainHeightAt(x, z) > 2) return true;
+    if (WINDMILL_CLUSTER_ANCHORS.some(anchor => Math.hypot(x - anchor.x, z - anchor.z) < 380)) return true;
     if (isPointOnRoad(x, z, 5) || isPointOnRuralRoad(x, z, 6) || nearBypass(x, z, 10)) return true;
   }
-  if (Math.hypot(cx - VILLAGE_CENTER.x, cz - VILLAGE_CENTER.z) < 150) return true;
+  if (VILLAGE_CENTERS.some(center => Math.hypot(cx - center.x, cz - center.z) < 150)) return true;
   if (Math.hypot(cx - LAB_POSITION.x, cz - LAB_POSITION.z) < 110) return true;
+  if (Math.hypot(cx - INDUSTRIAL_CENTER.x, cz - INDUSTRIAL_CENTER.z) < 180) return true;
   return FARM_PLOTS.some(f => Math.hypot(f.center.x - cx, f.center.y - cz) < Math.min(along, across) * 0.9);
 }
 function generateFarmRow(from, to, opts = {}) {
@@ -1155,12 +1447,23 @@ function generateFarmRow(from, to, opts = {}) {
   }
 }
 function generateFarmRows() {
-  const R = RING_ROAD_RADIUS, V2 = (x, z) => new THREE.Vector2(x, z);
-  generateFarmRow(V2(-380, -R), V2(380, -R));
-  generateFarmRow(V2(-380, R), V2(380, R));
-  generateFarmRow(V2(-R, -380), V2(-R, 380));
-  generateFarmRow(V2(R, -380), V2(R, 380));
-  generateFarmRow(V2(345, VILLAGE_CENTER.z), V2(640, VILLAGE_CENTER.z));
+  for (const side of [-1, 1]) for (let cluster = 0; cluster < 2; cluster++) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const centerX = side * THREE.MathUtils.randFloat(1180, 1760);
+      const centerZ = THREE.MathUtils.randFloat(WORLD_BOUNDS.minZ + 260, WORLD_BOUNDS.maxZ - 500);
+      const halfLength = THREE.MathUtils.randFloat(85, 120);
+      const vertical = Math.random() < 0.5;
+      const from = vertical
+        ? new THREE.Vector2(centerX, centerZ - halfLength)
+        : new THREE.Vector2(centerX - halfLength, centerZ);
+      const to = vertical
+        ? new THREE.Vector2(centerX, centerZ + halfLength)
+        : new THREE.Vector2(centerX + halfLength, centerZ);
+      const previousCount = FARM_PLOTS.length;
+      generateFarmRow(from, to, { across: 46, along: 34, gap: 7, tankEvery: 3 });
+      if (FARM_PLOTS.length > previousCount) break;
+    }
+  }
 }
 const towerSteelMat = new THREE.MeshStandardMaterial({ color: 0xc9cdd0, metalness: 0.55, roughness: 0.5 });
 const towerPanelMat = new THREE.MeshStandardMaterial({ color: 0xe8eaeb, roughness: 0.6 });
@@ -1216,9 +1519,9 @@ function addSignalTower(position) {
   SIGNAL_TOWERS.push(rec);
 }
 function roadsideSpotClear(p, r, away) {
-  const cheb = Math.max(Math.abs(p.x), Math.abs(p.z));
-  if (cheb > groundSize / 2 - 70 || cheb < ROAD_LAYOUT.length / 2 + 30) return false;
-  if (p.distanceTo(LAB_POSITION) < 75 || p.distanceTo(VILLAGE_CENTER) < 150) return false;
+  if (p.x < WORLD_BOUNDS.minX + 70 || p.x > WORLD_BOUNDS.maxX - 70 || p.z < WORLD_BOUNDS.minZ + 70 || p.z > WORLD_BOUNDS.maxZ - 70) return false;
+  if (CITY_ROAD_REGIONS.some(region => Math.max(Math.abs(p.x - region.centerX), Math.abs(p.z - region.centerZ)) < ROAD_LAYOUT.length / 2 + 30)) return false;
+  if (p.distanceTo(LAB_POSITION) < 75 || isNearVillage(p, 150) || p.distanceTo(INDUSTRIAL_CENTER) < 180) return false;
   if (nearBypass(p.x, p.z, r + 14)) return false;
   // test centre + back + sides (not the side facing the road, that's where the driveway is)
   for (const [ox, oz] of [[0, 0], [away.x * r, away.y * r], [-away.y * r, away.x * r], [away.y * r, -away.x * r]])
@@ -1274,6 +1577,57 @@ function addVillage(center, houseCount = 12) {
   }
   if (spots.length) addDirtTrack([new THREE.Vector2(center.x, center.z), ...spots, spots[0]], 5);
 }
+function createIndustrialArea(center) {
+  const warehouseMaterial = new THREE.MeshStandardMaterial({ color: 0x68777c, roughness: 0.78, metalness: 0.28 });
+  const warehouseRoofMaterial = new THREE.MeshStandardMaterial({ color: 0x424c50, roughness: 0.85, metalness: 0.18 });
+  const loadingDoorMaterial = new THREE.MeshStandardMaterial({ color: 0xb5b9b6, roughness: 0.64, metalness: 0.36 });
+  const yard = new THREE.Mesh(new THREE.PlaneGeometry(230, 190), new THREE.MeshStandardMaterial({ color: 0x62635e, roughness: 0.96 }));
+  yard.rotation.x = -Math.PI / 2;
+  yard.position.set(center.x, 0.045, center.z);
+  yard.receiveShadow = true;
+  scene.add(yard);
+  const addWarehouse = (x, z, width, depth, height) => {
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+    const building = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), warehouseMaterial);
+    building.position.y = height / 2;
+    building.castShadow = true;
+    building.receiveShadow = true;
+    group.add(building);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(width + 1, 0.8, depth + 1), warehouseRoofMaterial);
+    roof.position.y = height + 0.3;
+    group.add(roof);
+    for (let i = 0; i < 3; i++) {
+      const door = new THREE.Mesh(new THREE.BoxGeometry(width * 0.16, height * 0.58, 0.16), loadingDoorMaterial);
+      door.position.set((i - 1) * width * 0.28, height * 0.32, depth / 2 + 0.1);
+      group.add(door);
+    }
+    scene.add(group);
+    group.userData.collisionHalfWidth = width / 2;
+    group.userData.collisionHalfDepth = depth / 2;
+    structures.push({ object: group, type: 'building', destroyed: false, cityId: 'industrial' });
+  };
+  addWarehouse(center.x - 38, center.z + 36, 72, 44, 18);
+  addWarehouse(center.x + 46, center.z + 30, 64, 38, 15);
+  addWarehouse(center.x - 14, center.z - 38, 88, 42, 20);
+  const tankGroup = new THREE.Group();
+  tankGroup.position.set(center.x + 75, 0, center.z - 44);
+  for (let i = 0; i < 3; i++) {
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 17 + (i % 2) * 4, 20), warehouseMaterial);
+    tank.position.set(i * 19, 9.5 + (i % 2) * 2, 0);
+    tank.castShadow = true;
+    tankGroup.add(tank);
+  }
+  for (const x of [-65, -54]) {
+    const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.8, 34, 12), warehouseRoofMaterial);
+    stack.position.set(x, 17, -62);
+    tankGroup.add(stack);
+  }
+  scene.add(tankGroup);
+  tankGroup.userData.collisionHalfWidth = 38;
+  tankGroup.userData.collisionHalfDepth = 23;
+  structures.push({ object: tankGroup, type: 'building', destroyed: false, cityId: 'industrial' });
+}
 function computeCityEdgePoint(target) {
   const halfLength = ROAD_LAYOUT.length / 2;
   const scale = halfLength / Math.max(Math.abs(target.x), Math.abs(target.z), 0.001);
@@ -1302,6 +1656,165 @@ function addStraightRoad(from, to, width = 9, lift = 0) {
   scene.add(group);
   RING_ROAD_SEGMENTS.push({ ax: from.x, az: from.y, bx: to.x, bz: to.y, halfWidth: width / 2 });
   return group;
+}
+function bridgeHeightAt(x) {
+  if (x < RIVER_BRIDGE.startX || x > RIVER_BRIDGE.endX) return BRIDGE_APPROACH_Y;
+  if (x < RIVER_BRIDGE.riseStartX) {
+    const t = (x - RIVER_BRIDGE.startX) / (RIVER_BRIDGE.riseStartX - RIVER_BRIDGE.startX);
+    return THREE.MathUtils.lerp(BRIDGE_APPROACH_Y, RIVER_BRIDGE.deckY, t);
+  }
+  if (x <= RIVER_BRIDGE.deckEndX) return RIVER_BRIDGE.deckY;
+  const t = (x - RIVER_BRIDGE.deckEndX) / (RIVER_BRIDGE.endX - RIVER_BRIDGE.deckEndX);
+  return THREE.MathUtils.lerp(RIVER_BRIDGE.deckY, BRIDGE_APPROACH_Y, t);
+}
+function createRiverBridge() {
+  const length = RIVER_BRIDGE.endX - RIVER_BRIDGE.startX;
+  const centerX = (RIVER_BRIDGE.startX + RIVER_BRIDGE.endX) / 2;
+  const geometry = new THREE.PlaneGeometry(length, RIVER_BRIDGE.width, 52, 1);
+  const positions = geometry.attributes.position;
+  for (let i = 0; i < positions.count; i++) positions.setZ(i, bridgeHeightAt(centerX + positions.getX(i)));
+  geometry.computeVertexNormals();
+  const deck = new THREE.Mesh(geometry, roadMaterial);
+  deck.rotation.x = -Math.PI / 2;
+  deck.position.set(centerX, 0, RIVER_BRIDGE.z);
+  deck.receiveShadow = true;
+  deck.castShadow = true;
+  scene.add(deck);
+
+  // underside slab so the deck is visible from below
+  const slab = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x5b5e60, roughness: 0.9, side: THREE.BackSide }));
+  slab.rotation.x = -Math.PI / 2;
+  slab.position.set(centerX, -0.5, RIVER_BRIDGE.z);
+  scene.add(slab);
+
+  // piers stand in the water, under the deck, from the riverbed up
+  const pierMat = new THREE.MeshStandardMaterial({ color: 0x6c6c67, roughness: 0.86 });
+  for (const px of [1660, 1740]) for (const dz of [-4, 4]) {
+    const z = RIVER_BRIDGE.z + dz;
+    const bed = terrainHeightAt(px, z);
+    const h = bridgeHeightAt(px) - 0.5 - bed;
+    const pier = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.5, h, 10), pierMat);
+    pier.position.set(px, bed + h / 2, z);
+    pier.castShadow = true;
+    pier.receiveShadow = true;
+    scene.add(pier);
+  }
+
+  const bridgeBars = [], bridgePosts = [];
+  for (const side of [-1, 1]) {
+    const railZ = RIVER_BRIDGE.z + side * (RIVER_BRIDGE.width / 2 - 0.35);
+    for (let x = RIVER_BRIDGE.startX; x < RIVER_BRIDGE.endX; x += 8) {
+      const endX = Math.min(x + 8, RIVER_BRIDGE.endX);
+      for (const offset of [0.75, 1.5]) {
+        bridgeBars.push(makeRailMatrix(
+          { x, y: bridgeHeightAt(x) + offset, z: railZ },
+          { x: endX, y: bridgeHeightAt(endX) + offset, z: railZ }
+        ));
+      }
+      if (Math.round(x - RIVER_BRIDGE.startX) % 24 === 0) {
+        bridgePosts.push(new THREE.Matrix4().compose(
+          new THREE.Vector3(x, bridgeHeightAt(x) + 0.95, railZ),
+          new THREE.Quaternion(),
+          new THREE.Vector3(0.26, 1.9, 0.26)
+        ));
+      }
+      RIVER_BARRIER_SEGMENTS.push({
+        ax: x, az: railZ, bx: endX, bz: railZ,
+        nx: 0, nz: -side, maxY: bridgeHeightAt((x + endX) / 2) + 2
+      });
+    }
+  }
+  addRailInstances(bridgeBars, bridgePosts);
+
+  RING_ROAD_SEGMENTS.push({
+    ax: RIVER_BRIDGE.startX, az: RIVER_BRIDGE.z,
+    bx: RIVER_BRIDGE.endX, bz: RIVER_BRIDGE.z,
+    halfWidth: RIVER_BRIDGE.width / 2
+  });
+  EXPRESSWAY_SEGMENTS.push({
+    a: new THREE.Vector2(RIVER_BRIDGE.startX, RIVER_BRIDGE.z),
+    b: new THREE.Vector2(RIVER_BRIDGE.endX, RIVER_BRIDGE.z),
+    halfWidth: RIVER_BRIDGE.width / 2
+  });
+}
+function createNorthRiverBridge() {
+  const start = NORTH_RIVER_BRIDGE.start, end = NORTH_RIVER_BRIDGE.end;
+  const dx = end.x - start.x, dz = end.y - start.y;
+  const length = Math.hypot(dx, dz), angle = Math.atan2(dz, dx);
+  const centerX = (start.x + end.x) / 2, centerZ = (start.y + end.y) / 2;
+  const group = new THREE.Group();
+  group.position.set(centerX, NORTH_RIVER_BRIDGE.deckY, centerZ);
+  group.rotation.y = -angle;
+
+  const deck = new THREE.Mesh(
+    new THREE.PlaneGeometry(length, NORTH_RIVER_BRIDGE.width, 24, 2),
+    roadMaterial
+  );
+  deck.rotation.x = -Math.PI / 2;
+  deck.position.y = 0.03;
+  deck.receiveShadow = true;
+  deck.castShadow = true;
+  group.add(deck);
+  const slab = new THREE.Mesh(
+    new THREE.BoxGeometry(length, 0.5, NORTH_RIVER_BRIDGE.width),
+    new THREE.MeshStandardMaterial({ color: 0x5b5e60, roughness: 0.9 })
+  );
+  slab.position.y = -0.25;
+  slab.castShadow = true;
+  slab.receiveShadow = true;
+  group.add(slab);
+  scene.add(group);
+
+  const pierMat = new THREE.MeshStandardMaterial({ color: 0x6c6c67, roughness: 0.86 });
+  const nx = -dz / length, nz = dx / length;
+  for (const t of [0.32, 0.68]) {
+    const centerPierX = THREE.MathUtils.lerp(start.x, end.x, t);
+    const centerPierZ = THREE.MathUtils.lerp(start.y, end.y, t);
+    for (const side of [-1, 1]) {
+      const x = centerPierX + nx * side * 3.4, z = centerPierZ + nz * side * 3.4;
+      const bed = terrainHeightAt(x, z), height = NORTH_RIVER_BRIDGE.deckY - 0.25 - bed;
+      if (height <= 0) continue;
+      const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.95, height, 10), pierMat);
+      pier.position.set(x, bed + height / 2, z);
+      pier.castShadow = true;
+      pier.receiveShadow = true;
+      scene.add(pier);
+    }
+  }
+
+  const bridgeBars = [], bridgePosts = [];
+  for (const side of [-1, 1]) {
+    const railOffset = side * (NORTH_RIVER_BRIDGE.width / 2 - 0.35);
+    const railStart = { x: start.x + nx * railOffset, z: start.y + nz * railOffset };
+    const railEnd = { x: end.x + nx * railOffset, z: end.y + nz * railOffset };
+    for (let i = 0; i < length; i += 8) {
+      const t0 = i / length, t1 = Math.min(i + 8, length) / length;
+      const x0 = THREE.MathUtils.lerp(railStart.x, railEnd.x, t0);
+      const z0 = THREE.MathUtils.lerp(railStart.z, railEnd.z, t0);
+      const x1 = THREE.MathUtils.lerp(railStart.x, railEnd.x, t1);
+      const z1 = THREE.MathUtils.lerp(railStart.z, railEnd.z, t1);
+      for (const offset of [0.75, 1.5]) {
+        bridgeBars.push(makeRailMatrix(
+          { x: x0, y: NORTH_RIVER_BRIDGE.deckY + offset, z: z0 },
+          { x: x1, y: NORTH_RIVER_BRIDGE.deckY + offset, z: z1 }
+        ));
+      }
+      if (i % 24 === 0) bridgePosts.push(new THREE.Matrix4().compose(
+        new THREE.Vector3(x0, NORTH_RIVER_BRIDGE.deckY + 0.95, z0),
+        new THREE.Quaternion(),
+        new THREE.Vector3(0.26, 1.9, 0.26)
+      ));
+      RIVER_BARRIER_SEGMENTS.push({
+        ax: x0, az: z0, bx: x1, bz: z1,
+        nx: -nx * side, nz: -nz * side, maxY: NORTH_RIVER_BRIDGE.deckY + 2
+      });
+    }
+  }
+  addRailInstances(bridgeBars, bridgePosts);
+  RING_ROAD_SEGMENTS.push({
+    ax: start.x, az: start.y, bx: end.x, bz: end.y,
+    halfWidth: NORTH_RIVER_BRIDGE.width / 2
+  });
 }
 let LAB_DISH_YAW = null;
 function labTex(canvas, repeat = false) {
@@ -1641,6 +2154,19 @@ addPerimeterRoad(PERIMETER_RADIUS, 10);
 if (BYPASS_SPECIAL_RAMP) {
   const b = BYPASS_SPECIAL_RAMP.bottomWorld;
   addStraightRoad(new THREE.Vector2(b.x, b.z), new THREE.Vector2(b.x, Math.sign(b.z) * PERIMETER_RADIUS), 9);
+  if (b.z > 0) {
+    const expresswayStart = new THREE.Vector2(b.x, PERIMETER_RADIUS);
+    const citySouthEdge = REGIONS.northCity.centerZ - ROAD_LAYOUT.length / 2;
+    const cityRoadX = REGIONS.northCity.centerX - ROAD_LAYOUT.count * ROAD_LAYOUT.spacing;
+    const expresswaySegments = [
+      [expresswayStart, new THREE.Vector2(b.x, citySouthEdge)],
+      [new THREE.Vector2(b.x, citySouthEdge), new THREE.Vector2(cityRoadX, citySouthEdge)]
+    ];
+    for (const [a, end] of expresswaySegments) {
+      addStraightRoad(a, end, 14);
+      EXPRESSWAY_SEGMENTS.push({ a, b: end, halfWidth: 7 });
+    }
+  }
 }
 const BRANCH_OFFSETS = [-0.6, -0.2, 0.25, 0.65];
 function addPerimeterBranches(radius, depth = 240, width = 7) {
@@ -1664,10 +2190,12 @@ addPerimeterBranches(PERIMETER_RADIUS, PERIMETER_RADIUS - BYPASS.ringDist - BYPA
 function isPointOnRoad(x, z, safetyMargin = 0) {
   const halfLength = ROAD_LAYOUT.length / 2 + safetyMargin;
   const halfWidth = ROAD_LAYOUT.halfWidth + ROAD_SIDEWALK_WIDTH + safetyMargin;
-  for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
-    const offset = i * ROAD_LAYOUT.spacing;
-    if (Math.abs(z - offset) <= halfWidth && Math.abs(x) <= halfLength) return true;
-    if (Math.abs(x - offset) <= halfWidth && Math.abs(z) <= halfLength) return true;
+  for (const region of CITY_ROAD_REGIONS) {
+    for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
+      const offset = i * ROAD_LAYOUT.spacing;
+      if (Math.abs(z - (region.centerZ + offset)) <= halfWidth && Math.abs(x - region.centerX) <= halfLength) return true;
+      if (Math.abs(x - (region.centerX + offset)) <= halfWidth && Math.abs(z - region.centerZ) <= halfLength) return true;
+    }
   }
   if (isInBypassFootprint(x, z) || isNearBypassCurve(x, z, safetyMargin)) return true;
   if (isPointOnRingRoad(x, z, safetyMargin)) return true;
@@ -1675,7 +2203,7 @@ function isPointOnRoad(x, z, safetyMargin = 0) {
   return false;
 }
 function bMat(x,y,z,rx=0,ry=0,rz=0){return new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz)),new THREE.Vector3(1,1,1));}
-function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivewayLength=0){
+function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivewayLength=0,cityId=REGIONS.mainCity.id){
   const building=new THREE.Group();
   building.position.copy(position); building.rotation.y=rotation;
   const swaps=Math.abs(Math.sin(rotation))>0.5;
@@ -1759,9 +2287,9 @@ function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivew
   building.userData.lodFarDetails=mid.flush();
   building.userData.lodDetails=near.flush();
   scene.add(building);
-  structures.push({object:building,type:'building',destroyed:false});
+  structures.push({object:building,type:'building',destroyed:false,cityId});
 }
-function randomHousePlacement(width, depth) {
+function randomHousePlacement(width, depth, region = REGIONS.mainCity) {
   const roadHalfWidth = ROAD_LAYOUT.halfWidth;
   const roadHalfLength = ROAD_LAYOUT.length / 2;
   for (let attempt = 0; attempt < 120; attempt++) {
@@ -1772,10 +2300,12 @@ function randomHousePlacement(width, depth) {
     const side = Math.random() < 0.5 ? -1 : 1;
     const drivewayLength = THREE.MathUtils.randFloat(5, 12);
     const centerOffset = roadHalfWidth + ROAD_SIDEWALK_WIDTH + drivewayLength + depth / 2;
-    const position = isHorizontal ? new THREE.Vector3(alongRoad, 0, roadOffset + side * centerOffset) : new THREE.Vector3(roadOffset + side * centerOffset, 0, alongRoad);
+    const position = isHorizontal
+      ? new THREE.Vector3(region.centerX + alongRoad, 0, region.centerZ + roadOffset + side * centerOffset)
+      : new THREE.Vector3(region.centerX + roadOffset + side * centerOffset, 0, region.centerZ + alongRoad);
     const rotation = isHorizontal ? (side > 0 ? Math.PI : 0) : (side > 0 ? -Math.PI / 2 : Math.PI / 2);
-    const nearSpawn = position.length() < 28;
-    const nearVillage = position.distanceTo(VILLAGE_CENTER) < 90;
+    const nearSpawn = Math.hypot(position.x - region.centerX, position.z - region.centerZ) < 28;
+    const nearVillage = isNearVillage(position, 90);
     const nearLab = position.distanceTo(LAB_POSITION) < 70;
     const candidateRadius = Math.max(width, depth) / 2;
     const nearHouse = structures.some((structure) => (structure.type === 'building' && !structure.destroyed && structure.object.position.distanceTo(position) < candidateRadius + Math.max(structure.object.userData.collisionHalfWidth || 8, structure.object.userData.collisionHalfDepth || 8) + 10));
@@ -1783,12 +2313,12 @@ function randomHousePlacement(width, depth) {
   }
   return null;
 }
-function addRandomHouse() {
+function addRandomHouse(region = REGIONS.mainCity) {
   const width = THREE.MathUtils.randFloat(20, 32);
   const depth = THREE.MathUtils.randFloat(18, 28);
-  const placement = randomHousePlacement(width, depth);
+  const placement = randomHousePlacement(width, depth, region);
   if (!placement) return false;
-  addBuilding(placement.position, width, depth, THREE.MathUtils.randFloat(12, 18), THREE.MathUtils.randInt(0, buildingMaterials.length - 1), placement.rotation, placement.drivewayLength);
+  addBuilding(placement.position, width, depth, THREE.MathUtils.randFloat(12, 18), THREE.MathUtils.randInt(0, buildingMaterials.length - 1), placement.rotation, placement.drivewayLength, region.id);
   return true;
 }
 function createSeededRandom(seed) {
@@ -1803,15 +2333,17 @@ function createSeededRandom(seed) {
 const _originalMathRandom = Math.random;
 let WORLD_SEED = Date.now();
 try {
-  const seedRes = await fetch('https://vortex-horizon.onrender.com/api/world/seed');
+  const seedRes = await fetch(`${API_BASE_URL}/api/world/seed`);
   const seedData = await seedRes.json();
   if (typeof seedData.seed === 'number') WORLD_SEED = seedData.seed;
 } catch (err) {
   console.warn('Could not fetch shared world seed (offline?) - using a local one:', err);
 }
 Math.random = createSeededRandom(WORLD_SEED);
-while (structures.filter((structure) => structure.type === 'building').length < HOUSE_CAP && addRandomHouse()) {}
-addVillage(VILLAGE_CENTER);
+while (structures.filter((structure) => structure.type === 'building' && (structure.cityId || REGIONS.mainCity.id) === REGIONS.mainCity.id).length < HOUSE_CAP && addRandomHouse(REGIONS.mainCity)) {}
+while (structures.filter((structure) => structure.type === 'building' && structure.cityId === REGIONS.northCity.id).length < NORTH_CITY_HOUSE_CAP && addRandomHouse(REGIONS.northCity)) {}
+for(const center of VILLAGE_CENTERS)addVillage(center);
+createIndustrialArea(INDUSTRIAL_CENTER);
 generateFarmRows();
 addRoadsideStructures();
 Math.random = _originalMathRandom;
@@ -1997,7 +2529,8 @@ function updateStructures(dt) {
   }
   if (houseRespawnTimer < HOUSE_RESPAWN_INTERVAL) return;
   houseRespawnTimer = 0;
-  while (structures.filter((structure) => (structure.type === 'building' && !structure.destroyed)).length < HOUSE_CAP && addRandomHouse()) {}
+  while (structures.filter((structure) => structure.type === 'building' && !structure.destroyed && (structure.cityId || REGIONS.mainCity.id) === REGIONS.mainCity.id).length < HOUSE_CAP && addRandomHouse(REGIONS.mainCity)) {}
+  while (structures.filter((structure) => structure.type === 'building' && !structure.destroyed && structure.cityId === REGIONS.northCity.id).length < NORTH_CITY_HOUSE_CAP && addRandomHouse(REGIONS.northCity)) {}
 }
 const cloudLayer = new THREE.Group();
 scene.add(cloudLayer);
@@ -2443,11 +2976,11 @@ function updateWeather(dt) {
 }
 }
 const VEHICLE_TIERS = [
-  { name: 'Sedan', cost: 0, speed: 45, acceleration: 15, coast: 0.8, brake: 10, weight: 1.6, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 1, color: 0x996633, fuelCapacity: 1500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Probe Truck', cost: 5000, speed: 40, acceleration: 10, coast: 0.7, brake: 20, weight: 10, resistance: 50, turn: 2.2, radarRange: 200, probeCapacity: 5, color: 0x496b52, fuelCapacity: 2250, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
-  { name: 'AIV', cost: 15000, speed: 35, acceleration: 10, coast: 0.6, brake: 15, weight: 9, resistance: 100, turn: 2, radarRange: 250, probeCapacity: 2, color: 0x555555, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'TIV', cost: 50000, speed: 33, acceleration: 9, coast: 0.6, brake: 18, weight: 7.5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 1, color: 0x222222, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Dow-6', cost: 125000, speed: 30, acceleration: 5, coast: 0.6, brake: 30, weight: 14, resistance: 25, turn: 1.5, radarRange: 1000, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 4500, fuelConsumption: 2.0, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
+  { name: 'Sedan', cost: 0, speed: 50, acceleration: 15, coast: 0.8, brake: 15, weight: 1.6, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 1, color: 0x996633, fuelCapacity: 1500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Probe Truck', cost: 5000, speed: 43, acceleration: 10, coast: 0.7, brake: 20, weight: 10, resistance: 50, turn: 2.2, radarRange: 200, probeCapacity: 5, color: 0x496b52, fuelCapacity: 2250, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
+  { name: 'AIV', cost: 15000, speed: 40, acceleration: 10, coast: 0.6, brake: 17, weight: 9, resistance: 100, turn: 2, radarRange: 250, probeCapacity: 2, color: 0x555555, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'TIV', cost: 50000, speed: 37, acceleration: 9, coast: 0.6, brake: 20, weight: 7.5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 1, color: 0x222222, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Dow-6', cost: 125000, speed: 35, acceleration: 5, coast: 0.6, brake: 30, weight: 14, resistance: 25, turn: 1.5, radarRange: 1000, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 4500, fuelConsumption: 2.0, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
 ];
 
 const VEHICLE_TIER_INDEX = { SEDAN: 0, PROBE_TRUCK: 1, AIV: 2, TIV: 3, DOW6: 4 };
@@ -3704,6 +4237,8 @@ function syncServerTornadoes(dt) {
 networkSystem.connect();
 const repairSystem = createRepairSystem({
   scene, vehicle, vehicleGroup, groundSize,
+  worldBounds: WORLD_BOUNDS,
+  cityRegions: CITY_ROAD_REGIONS,
   roadLayout: ROAD_LAYOUT,
   structures,
   vehicleTiers: VEHICLE_TIERS,
@@ -3719,6 +4254,7 @@ const fuelSystem = createFuelSystem({
   vehicle,
   vehicleGroup,
   groundSize,
+  cityRegions: CITY_ROAD_REGIONS,
   roadLayout: ROAD_LAYOUT,
   structures,
   vehicleTiers: VEHICLE_TIERS,
@@ -3900,22 +4436,27 @@ const TORNADO_PROBE_RADIUS = 28;
 const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.9, 0.85, 1, 0.2];
 const damageRadiusByTier = [1, 0.875, 0.75, 0.5, 1, 0.5];
 const nearbyRadiusByTier = [1.5, 1.25, 1.0, 1.0, 1.5, 1.0];
-const TORNADO_CHECK_INTERVAL = 60;
+const TORNADO_CHECK_INTERVAL = 120;
 const TORNADO_EXTRA_SPAWN_CHANCE_1 = 0.50;
 const TORNADO_EXTRA_SPAWN_CHANCE_2 = 0.1;
 const TORNADO_MAX_PRIMARY = 3;
 const TORNADO_DIRECTION_INTERVAL = 20;
 const TORNADO_DIRECTION_CHANCE = 0.5;
 const MAX_DIRECTION_CHANGE = THREE.MathUtils.degToRad(30);
-const TORNADO_SPEED_MIN = 3;
-const TORNADO_SPEED_MAX = 6;
+const TORNADO_SPEED_MIN = 6;
+const TORNADO_SPEED_MAX = 9;
 const TORNADO_SPEED_INTERVAL = 30;
 const TORNADO_DAMAGE_INTERVAL = 2;
 const TORNADO_TRAIL_SAMPLE_INTERVAL = 1.2;
 const TORNADO_TRAIL_MAX_AGE = 40;
 const TORNADO_TRAIL_MAX_POINTS = 40;
-const TORNADO_BOUNDARY = groundSize / 2;
 const TORNADO_PERIMETER_MARGIN = 100;
+const TORNADO_BOUNDS = Object.freeze({
+  minX: WORLD_BOUNDS.minX,
+  maxX: WORLD_BOUNDS.maxX,
+  minZ: WORLD_BOUNDS.minZ,
+  maxZ: WORLD_BOUNDS.maxZ
+});
 const TORNADO_OUTER_ZONE_WIDTH = 10;
 const VORTEX_TANGENTIAL_SCALE = 2.8;
 const VORTEX_RADIAL_SUCTION_SCALE = 2.0;
@@ -3942,7 +4483,7 @@ const TORNADO_CLASSES = [
   { name:'EF1', chance:15, size:1.0, windMS:43, reward:100,  repel:1,  repelByTier:[1,0.5,0,0,0.5],  damageByTier:[4,2,0,0,2],   nearbyDamageByTier:[1,0.5,0,0,1],  coreDecelerationByTier:[1,0.5,0,0,1] },
   { name:'EF2', chance:25, size:1.5, windMS:54, reward:400,  repel:2,  repelByTier:[8,4,0,0,4],    damageByTier:[7,3.5,0,0,5],   nearbyDamageByTier:[2,1,0,0,2],  coreDecelerationByTier:[2,1,0,0,2] },
   { name:'EF3', chance:35, size:2.5, windMS:67, reward:800,  repel:10, repelByTier:[25,14,3,0,15],  damageByTier:[15,8,1,0,10], nearbyDamageByTier:[5,2.5,0,0,3],  coreDecelerationByTier:[6,4,2,0,4], coreRepel:150 },
-  { name:'EF4', chance:20, size:4.0, windMS:83, reward:2000, repel:50, repelByTier:[75,41,7,0,45],  damageByTier:[25,16,7,0,20], nearbyDamageByTier:[10,6,2,0,6], coreDecelerationByTier:[10,6.5,3,0,7], coreRepel:250 },
+  { name:'EF4', chance:20, size:4.0, windMS:83, reward:2000, repel:50, repelByTier:[75,41,7,0,45],  damageByTier:[25,16,7,1,20], nearbyDamageByTier:[10,6,2,0,6], coreDecelerationByTier:[10,6.5,3,0,7], coreRepel:250 },
   { name:'EF5', chance:5,  size:6.0, windMS:100,reward:4000, repel:100,repelByTier:[100,57.5,15,0,65],damageByTier:[40,26,12,3,30],nearbyDamageByTier:[20,12.5,5,1,12],coreDecelerationByTier:[15,10,5,2,10], coreRepel:500 },
 ];
 const TIV_UNDEPLOYED_REPEL = { EF1: 0, EF2: 0, EF3: 0, EF4: 3, EF5: 7 , EF6: 10 };
@@ -3968,25 +4509,28 @@ function disposeObject3D(root) {
   });
 }
 function getTornadoSpawnAndDirection() {
-  const perimeter = TORNADO_BOUNDARY - TORNADO_PERIMETER_MARGIN;
   const sides = ['north', 'south', 'east', 'west'];
   const spawnSide = sides[Math.floor(Math.random() * sides.length)];
-  const targetSides = sides.filter(side => side !== spawnSide);
-  const targetSide = targetSides[Math.floor(Math.random() * targetSides.length)];
-  const spawnAlong = THREE.MathUtils.randFloat(-perimeter, perimeter);
-  const targetAlong = THREE.MathUtils.randFloat(-perimeter, perimeter);
-  const edgePoint = (side, along) => {
-    switch (side) {
-      case 'north': return new THREE.Vector2(along, -perimeter);
-      case 'south': return new THREE.Vector2(along, perimeter);
-      case 'east': return new THREE.Vector2(perimeter, along);
-      case 'west': return new THREE.Vector2(-perimeter, along);
-    }
+  const edge = {
+    minX: TORNADO_BOUNDS.minX + TORNADO_PERIMETER_MARGIN,
+    maxX: TORNADO_BOUNDS.maxX - TORNADO_PERIMETER_MARGIN,
+    minZ: TORNADO_BOUNDS.minZ + TORNADO_PERIMETER_MARGIN,
+    maxZ: TORNADO_BOUNDS.maxZ - TORNADO_PERIMETER_MARGIN
   };
-  const spawn = edgePoint(spawnSide, spawnAlong);
-  const target = edgePoint(targetSide, targetAlong);
+  const spawnAlong = ['north', 'south'].includes(spawnSide)
+    ? THREE.MathUtils.randFloat(edge.minX, edge.maxX)
+    : THREE.MathUtils.randFloat(edge.minZ, edge.maxZ);
+  const spawn = new THREE.Vector2(
+    spawnSide === 'east' ? edge.maxX : spawnSide === 'west' ? edge.minX : spawnAlong,
+    spawnSide === 'north' ? edge.maxZ : spawnSide === 'south' ? edge.minZ : spawnAlong
+  );
+  const targetCity = CITY_ROAD_REGIONS[Math.floor(Math.random() * CITY_ROAD_REGIONS.length)];
+  const target = new THREE.Vector2(
+    targetCity.centerX + THREE.MathUtils.randFloat(-180, 180),
+    targetCity.centerZ + THREE.MathUtils.randFloat(-180, 180)
+  );
   const direction = target.clone().sub(spawn).normalize();
-  return { spawn, target, direction, spawnSide, targetSide };
+  return { spawn, target, direction, spawnSide };
 }
 function twHash(x, y, z) {
   const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
@@ -4354,7 +4898,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const seed = Math.random() * 500;
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
   const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0x959b9f,colorBottom: 0x858a8e,turbulence: 0.42,twist: 3.2,seed,opacity: 1});  
-  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(15,4.2,82, 56, 48, true),outerFunnelMaterial);
+  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(22.5,6.3,82, 56, 48, true),outerFunnelMaterial);
   funnel.position.y = 41;
   funnel.castShadow = true;
   funnel.receiveShadow = false;
@@ -4463,7 +5007,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   });
   const formDuration = THREE.MathUtils.randFloat(4, 7) * (tornadoClass.size < 1 ? 0.6 : 1);
   const touchdownDuration = THREE.MathUtils.randFloat(2, 4);
-  const matureDuration = THREE.MathUtils.randFloat(240, 360);
+  const matureDuration = THREE.MathUtils.randFloat(480, 720);
   const weakenDuration = THREE.MathUtils.randFloat(3, 6);
   const liftDuration = THREE.MathUtils.randFloat(4, 7);
   const dissipateDuration = THREE.MathUtils.randFloat(2, 4);
@@ -4514,11 +5058,12 @@ const TREE_FLIGHT_LIFT_BY_CLASS = {EF1: 20,EF2: 30,EF3: 40,EF4: 60,EF5: 80,};
 const TREE_FLIGHT_DURATION = 6;
 let vegetationRespawnTimer = 0;
 function isVegetationPositionClear(position) {
+  if (isRiverOrLakeAt(position.x, position.z)) return false;
   if (SIGNAL_TOWERS.some(t => !t.destroyed && t.group.position.distanceTo(position) < 8)) return false;
   if (FARM_PLOTS.some(f => Math.hypot(f.center.x - position.x, f.center.y - position.z) < Math.hypot(f.width, f.depth) / 2 + 4)) return false;
   if (position.distanceTo(vehicle.position) < 8) return false;
   if (isPointOnRoad(position.x, position.z, 5)) return false;
-  if (position.distanceTo(VILLAGE_CENTER) < 90) return false;
+  if (isNearVillage(position, 90) || position.distanceTo(INDUSTRIAL_CENTER) < 170) return false;
   if (position.distanceTo(LAB_POSITION) < 70) return false;
   if (structures.some((structure) => (structure.type === 'building' && !structure.destroyed && structure.object.position.distanceTo(position) < Math.max(10, (structure.object.userData.collisionHalfWidth || 5) + (structure.object.userData.collisionHalfDepth || 5))))) return false;
   return !tornadoes.some((tornado) => position.distanceTo(tornado.group.position) <= tornado.dangerRadius);
@@ -4526,7 +5071,12 @@ function isVegetationPositionClear(position) {
 function randomVegetationPosition() {
   const position = new THREE.Vector3();
   for (let attempt = 0; attempt < 120; attempt++) {
-    position.set(THREE.MathUtils.randFloatSpread(groundSize * 0.86), 0, THREE.MathUtils.randFloatSpread(groundSize * 0.86));
+    position.set(
+      THREE.MathUtils.randFloat(WORLD_BOUNDS.minX + 154, WORLD_BOUNDS.maxX - 154),
+      0,
+      THREE.MathUtils.randFloat(WORLD_BOUNDS.minZ + 154, WORLD_BOUNDS.maxZ - 154)
+    );
+    position.y = terrainHeightAt(position.x, position.z);
     if (isVegetationPositionClear(position)) return position.clone();
   }
   return null;
@@ -4646,8 +5196,9 @@ function updateVegetation(dt){
   vegetationRespawnTimer=0;
   while(trees.length<TREE_CAP&&addTree()){}
 }
-const WINDMILL_CAP = 14, WINDMILL_RESPAWN_INTERVAL = 120;
+const WINDMILL_CAP = 24, WINDMILL_RESPAWN_INTERVAL = 120;
 const windmills = [];
+const windmillClusterSites = [];
 let windmillRespawnTimer = 0;
 const windmillTowerMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.55, metalness: 0.1 });
 const windmillNacelleMat = new THREE.MeshStandardMaterial({ color: 0xd2d2cc, roughness: 0.5, metalness: 0.15 });
@@ -4675,24 +5226,53 @@ function buildWindmill(position) {
   scene.add(group);
   return { group, hubGroup, spinSpeed: THREE.MathUtils.randFloat(1.2, 2.4), destroyed: false };
 }
-function randomWindmillPosition() {
-  for (let a = 0; a < 150; a++) {
-    const ang = Math.random() * Math.PI * 2;
-    const r = THREE.MathUtils.randFloat(RING_ROAD_RADIUS + 50, BYPASS.ringDist - 80);
-    const p = new THREE.Vector3(Math.cos(ang) * r, 0, Math.sin(ang) * r);
-    if (FARM_PLOTS.some(f => Math.hypot(f.center.x - p.x, f.center.y - p.z) < Math.hypot(f.width, f.depth) / 2 + 12)) continue;
-    if (isPointOnRoad(p.x, p.z, 12)) continue;
-    if (p.distanceTo(VILLAGE_CENTER) < 120 || p.distanceTo(LAB_POSITION) < 100) continue;
-    if (windmills.some(w => !w.destroyed && w.group.position.distanceTo(p) < 45)) continue;
-    if (structures.some(s => s.type === 'building' && !s.destroyed && s.object.position.distanceTo(p) < 30)) continue;
-    return p;
+function isWindmillPositionClear(position) {
+  if (position.x < WORLD_BOUNDS.minX + 90 || position.x > WORLD_BOUNDS.maxX - 90 ||
+      position.z < WORLD_BOUNDS.minZ + 90 || position.z > WORLD_BOUNDS.maxZ - 90) return false;
+  const lakeRadius = Math.hypot((position.x - LAKE.centerX) / LAKE.radiusX, (position.z - LAKE.centerZ) / LAKE.radiusZ);
+  if (isRiverOrLakeAt(position.x, position.z) || terrainDistanceToRiver(position.x, position.z) < RIVER_BANK_OFFSET + 25 || lakeRadius < 1.2) return false;
+  if (isPointOnRoad(position.x, position.z, 20) || isPointOnRuralRoad(position.x, position.z, 20) ||
+      isPointOnDirtTrack(position.x, position.z, 20) || nearBypass(position.x, position.z, 20)) return false;
+  if (FARM_PLOTS.some(f => Math.hypot(f.center.x - position.x, f.center.y - position.z) < Math.hypot(f.width, f.depth) / 2 + 20)) return false;
+  if (isNearVillage(position, 220) || position.distanceTo(LAB_POSITION) < 180 || position.distanceTo(INDUSTRIAL_CENTER) < 240) return false;
+  if (windmills.some(w => !w.destroyed && w.group.position.distanceTo(position) < 60)) return false;
+  if (structures.some(s => s.type === 'building' && !s.destroyed && s.object.position.distanceTo(position) < 45)) return false;
+  return true;
+}
+function generateWindmillClusterSites() {
+  windmillClusterSites.length = 0;
+  for (const anchor of WINDMILL_CLUSTER_ANCHORS) {
+    const centerX = anchor.x + THREE.MathUtils.randFloatSpread(70);
+    const centerZ = anchor.z + THREE.MathUtils.randFloatSpread(70);
+    const count = Math.random() < 0.5 ? 5 : 6;
+    const isLine = Math.random() < 0.5;
+    const angle = anchor.vertical
+      ? Math.PI / 2 + THREE.MathUtils.randFloatSpread(0.4)
+      : Math.random() * Math.PI;
+    const majorRadius = isLine ? (count - 1) * 37 : 168;
+    const minorRadius = isLine ? 12 : 62;
+    for (let i = 0; i < count; i++) {
+      const t = isLine ? (i / (count - 1) - 0.5) * 2 : (i / count) * Math.PI * 2;
+      const baseAlong = isLine ? t * majorRadius : Math.cos(t) * majorRadius;
+      const baseAcross = isLine ? THREE.MathUtils.randFloatSpread(minorRadius) : Math.sin(t) * minorRadius;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const along = baseAlong + (attempt === 0 ? 0 : THREE.MathUtils.randFloatSpread(36));
+        const across = baseAcross + (attempt === 0 ? 0 : THREE.MathUtils.randFloatSpread(36));
+        const x = centerX + along * Math.cos(angle) - across * Math.sin(angle);
+        const z = centerZ + along * Math.sin(angle) + across * Math.cos(angle);
+        const site = new THREE.Vector3(x, terrainHeightAt(x, z), z);
+        if (!isWindmillPositionClear(site) || windmillClusterSites.some(other => other.distanceTo(site) < 55)) continue;
+        windmillClusterSites.push(site);
+        break;
+      }
+    }
   }
-  return null;
 }
 function addWindmill() {
-  const p = randomWindmillPosition();
+  const p = windmillClusterSites.find(site => !windmills.some(w => !w.destroyed && w.site === site));
   if (!p) return false;
   const w = buildWindmill(p);
+  w.site = p;
   windmills.push(w);
   structures.push({ object: w.group, type: 'windmill', destroyed: false, windmillRef: w });
   return true;
@@ -4701,6 +5281,7 @@ function updateWindmills(dt) {
   for (const w of windmills) if (!w.destroyed) w.hubGroup.rotation.z += dt * w.spinSpeed;
 }
 Math.random = createSeededRandom(WORLD_SEED + 2);
+generateWindmillClusterSites();
 while (windmills.length < WINDMILL_CAP && addWindmill()) {}
 Math.random = _originalMathRandom;
 Math.random = createSeededRandom(WORLD_SEED + 1);
@@ -5306,7 +5887,11 @@ function resolveBypassCollision(){
   if(resolveBypassCurveWall(p))return;
   for(const side of BYPASS_SIDES){
     const {u,v}=bLocal(side,p.x,p.z);
-    if(Math.abs(u)>BYPASS.runHalf||Math.abs(v)>BYPASS.width*0.5)continue;
+    if(u<BYPASS.uMin||u>BYPASS.uMax||Math.abs(v)>BYPASS.width*0.5)continue;
+    if(u>BYPASS.uMax-1.6||u<BYPASS.uMin+1.6){
+      const w=bWorld(side,THREE.MathUtils.clamp(u,BYPASS.uMin+1.6,BYPASS.uMax-1.6),v);
+      p.x=w.x;p.z=w.z;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;
+    }
     if(BYPASS_RAMP_US[side].some(ru=>Math.abs(u-ru)<=10))return;
     const limit=BYPASS.width*0.5-1.35;
     if(Math.abs(v)>limit){
@@ -5418,11 +6003,13 @@ function updateVehicle(dt) {
   const accelNow=THREE.MathUtils.clamp((vehicle.velocity-prevVelocity)/Math.max(dt,1e-4)/(tier.acceleration*1.4),-1,1);
   const speedAbs=Math.abs(vehicle.velocity)/tier.speed;
   let slope=0;
-  if(drivingSurfaceY>ROAD_SURFACE_Y+0.05){
-    const fx=Math.sin(vehicle.heading)*2,fz=Math.cos(vehicle.heading)*2;
+  const onRoadSurface=isPointOnRoad(vehicle.position.x,vehicle.position.z,1.2)||isPointOnRuralRoad(vehicle.position.x,vehicle.position.z,1.2);
+  if(!onRoadSurface){
+    const fx=Math.sin(vehicle.heading)*3,fz=Math.cos(vehicle.heading)*3;
     const yA=getDrivingSurfaceY(vehicle.position.x+fx,vehicle.position.z+fz,vehicle.position.y);
     const yB=getDrivingSurfaceY(vehicle.position.x-fx,vehicle.position.z-fz,vehicle.position.y);
-    slope=THREE.MathUtils.clamp(Math.atan2(yA-yB,4),-0.15,0.15);
+    slope=THREE.MathUtils.clamp(Math.atan2(yA-yB,6),-0.22,0.22);
+    vehicle.velocity=THREE.MathUtils.clamp(vehicle.velocity-Math.sin(slope)*9.81*dt,-tier.speed*0.5,tier.speed);
   }
   const rollK=0.05/Math.sqrt(tier.weight);
   [bodyPitch,bodyPitchV]=spring(bodyPitch,bodyPitchV,accelNow*0.03+slope,50,9,dt);
@@ -5449,6 +6036,12 @@ function updateVehicle(dt) {
     resolveWaterTankCollision();
   }
   resolveBypassCollision();
+  resolveRiverBarrierCollision();
+  const correctedSurfaceY=getDrivingSurfaceY(vehicle.position.x,vehicle.position.z,vehicle.position.y);
+  if(vehicle.position.y<correctedSurfaceY){
+    vehicle.position.y=correctedSurfaceY;
+    if(vehicle.externalVelocity.y<0)vehicle.externalVelocity.y=0;
+  }
   tornadoes.forEach((tornado) => {
     const offset=_tOff.copy(vehicle.position).sub(tornado.group.position); offset.y=0;
     const distance=offset.length(); if(distance<0.001)return;
@@ -5658,12 +6251,12 @@ function updateTornado(dt) {
       }
       if (!tornado.parent && !tornado.serverManaged) {
         let reachedBoundary = false;
-        if (Math.abs(tornado.group.position.x) > TORNADO_BOUNDARY) {
-          tornado.group.position.x = Math.sign(tornado.group.position.x) * TORNADO_BOUNDARY;
+        if (tornado.group.position.x < TORNADO_BOUNDS.minX || tornado.group.position.x > TORNADO_BOUNDS.maxX) {
+          tornado.group.position.x = THREE.MathUtils.clamp(tornado.group.position.x, TORNADO_BOUNDS.minX, TORNADO_BOUNDS.maxX);
           reachedBoundary = true;
         }
-        if (Math.abs(tornado.group.position.z) > TORNADO_BOUNDARY) {
-          tornado.group.position.z = Math.sign(tornado.group.position.z) * TORNADO_BOUNDARY;
+        if (tornado.group.position.z < TORNADO_BOUNDS.minZ || tornado.group.position.z > TORNADO_BOUNDS.maxZ) {
+          tornado.group.position.z = THREE.MathUtils.clamp(tornado.group.position.z, TORNADO_BOUNDS.minZ, TORNADO_BOUNDS.maxZ);
           reachedBoundary = true;
         }
         if (reachedBoundary && !tornado.boundaryStopped) {
@@ -5875,9 +6468,10 @@ const minimapCanvas = document.getElementById('minimap');
 const minimapCtx = minimapCanvas.getContext('2d');
 const MINIMAP_RANGE = 150;
 const MAP_LINES=[];
-for(const s of RING_ROAD_SEGMENTS)MAP_LINES.push({ax:s.ax,az:s.az,bx:s.bx,bz:s.bz,w:s.halfWidth*2,kind:'ring'});
+for(const s of RING_ROAD_SEGMENTS)
+  MAP_LINES.push({ax:s.ax,az:s.az,bx:s.bx,bz:s.bz,w:s.halfWidth*2,kind:'ring'});
 for(const side of BYPASS_SIDES){
-  const a=bWorld(side,-BYPASS.runHalf,0),b=bWorld(side,BYPASS.runHalf,0);
+  const a=bWorld(side,BYPASS.uMin,0),b=bWorld(side,BYPASS.uMax,0);
   MAP_LINES.push({ax:a.x,az:a.z,bx:b.x,bz:b.z,w:BYPASS.width,kind:'bypass'});
   for(const ru of BYPASS_RAMP_US[side]){
     const r0=bWorld(side,ru,0),r1=bWorld(side,ru,-BYPASS.rampDepth);
@@ -5897,15 +6491,16 @@ if(typeof BYPASS_CITY_CONNECTORS!=='undefined'){
     MAP_LINES.push({ax:a.x,az:a.y,bx:b.x,bz:b.y,w:8,kind:'connector'});
   }
 }
-if(typeof VILLAGE_CONNECTOR_POINTS!=='undefined'&&VILLAGE_CONNECTOR_POINTS.length){
-  for(let i=0;i<VILLAGE_CONNECTOR_POINTS.length-1;i++){
-    const a=VILLAGE_CONNECTOR_POINTS[i],b=VILLAGE_CONNECTOR_POINTS[i+1];
-    MAP_LINES.push({ax:a.x,az:a.y,bx:b.x,bz:b.y,w:9,kind:'connector'});
-  }
+for(const route of VILLAGE_CONNECTOR_ROUTES)for(let i=0;i<route.length-1;i++){
+  const a=route[i],b=route[i+1];
+  MAP_LINES.push({ax:a.x,az:a.y,bx:b.x,bz:b.y,w:9,kind:'connector'});
 }
 for(const z of OFFROAD_ZONES)MAP_LINES.push({ax:z.a.x,az:z.a.y,bx:z.b.x,bz:z.b.y,w:z.halfWidth*2,kind:'connector',dirt:true});
+for(const s of EXPRESSWAY_SEGMENTS)MAP_LINES.push({ax:s.a.x,az:s.a.y,bx:s.b.x,bz:s.b.y,w:s.halfWidth*2,kind:'connector'});
 const stormRadar = createRadarMap({
   groundSize,
+  worldBounds: WORLD_BOUNDS,
+  cityRegions: CITY_ROAD_REGIONS,
   roadLayout: ROAD_LAYOUT,
   roadSidewalkWidth: ROAD_SIDEWALK_WIDTH,
   vehicle, tornadoes, structures, trees, probeMarkers,
@@ -5913,6 +6508,7 @@ const stormRadar = createRadarMap({
   farmPlots:FARM_PLOTS,
   waterTanks:WATER_TANKS,
   mapLines: MAP_LINES,
+  waterFeatures: { riverCenterline: RIVER_CENTERLINE, riverHalfWidth: RIVER_HALF_WIDTH, lake: LAKE },
   windmills,
   trailMaxAge: TORNADO_TRAIL_MAX_AGE,
   minimapCanvas,
@@ -5921,18 +6517,21 @@ const stormRadar = createRadarMap({
   getStationName: () => VEHICLE_TIERS[currentTierIndex].name.toUpperCase()
 });
 stormRadar.setPOIs('repair', repairSystem.getShopPositions());
-stormRadar.setPOIs('village', [VILLAGE_CENTER]);
+stormRadar.setPOIs('village', VILLAGE_CENTERS);
 stormRadar.setPOIs('lab', [LAB_POSITION]);
+stormRadar.setPOIs('industrial', [INDUSTRIAL_CENTER]);
 stormRadar.setPOIs('gas', fuelSystem.getStationPositions());
 function drawLandmarkMarkers(ctx, worldToLocal) {
-  const villagePos = worldToLocal(VILLAGE_CENTER.x, VILLAGE_CENTER.z);
-  ctx.beginPath();
-  ctx.arc(villagePos.x, villagePos.y, 4, 0, Math.PI * 2);
-  ctx.fillStyle = '#c9a24d';
-  ctx.fill();
-  ctx.strokeStyle = '#1a1a1a';
-  ctx.lineWidth = 1;
-  ctx.stroke();
+  for(const center of VILLAGE_CENTERS){
+    const villagePos = worldToLocal(center.x, center.z);
+    ctx.beginPath();
+    ctx.arc(villagePos.x, villagePos.y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#c9a24d';
+    ctx.fill();
+    ctx.strokeStyle = '#1a1a1a';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
 
   const labPos = worldToLocal(LAB_POSITION.x, LAB_POSITION.z);
   ctx.beginPath();
@@ -6002,11 +6601,37 @@ function updateMinimap() {
       minimapCtx.stroke();
     }
   };
-  for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
-    const offset = i * ROAD_LAYOUT.spacing;
-    strokeRoad(worldToLocal(-ROAD_LAYOUT.length / 2, offset), worldToLocal(ROAD_LAYOUT.length / 2, offset));
-    strokeRoad(worldToLocal(offset, -ROAD_LAYOUT.length / 2), worldToLocal(offset, ROAD_LAYOUT.length / 2));
+  for (const region of CITY_ROAD_REGIONS) {
+    for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
+      const offset = i * ROAD_LAYOUT.spacing;
+      strokeRoad(
+        worldToLocal(region.centerX - ROAD_LAYOUT.length / 2, region.centerZ + offset),
+        worldToLocal(region.centerX + ROAD_LAYOUT.length / 2, region.centerZ + offset)
+      );
+      strokeRoad(
+        worldToLocal(region.centerX + offset, region.centerZ - ROAD_LAYOUT.length / 2),
+        worldToLocal(region.centerX + offset, region.centerZ + ROAD_LAYOUT.length / 2)
+      );
+    }
   }
+  minimapCtx.save();
+  minimapCtx.beginPath();
+  RIVER_CENTERLINE.forEach((point, index) => {
+    const p = worldToLocal(point.x, point.z);
+    if (index === 0) minimapCtx.moveTo(p.x, p.y);
+    else minimapCtx.lineTo(p.x, p.y);
+  });
+  minimapCtx.strokeStyle = '#236c80';
+  minimapCtx.lineWidth = Math.max(2, RIVER_HALF_WIDTH * 2 * scale);
+  minimapCtx.lineCap = 'round';
+  minimapCtx.lineJoin = 'round';
+  minimapCtx.stroke();
+  const lakeMap = worldToLocal(LAKE.centerX, LAKE.centerZ);
+  minimapCtx.beginPath();
+  minimapCtx.ellipse(lakeMap.x, lakeMap.y, LAKE.radiusX * scale, LAKE.radiusZ * scale, 0, 0, Math.PI * 2);
+  minimapCtx.fillStyle = '#236c80';
+  minimapCtx.fill();
+  minimapCtx.restore();
     for (const l of MAP_LINES) {
     const a = worldToLocal(l.ax, l.az), b = worldToLocal(l.bx, l.bz);
     minimapCtx.beginPath();

@@ -24,8 +24,10 @@ ES modules need to be served over `http://`, not opened directly as a file — b
 
 ## What's already working
 
-- Drivable vehicle with hold-to-accelerate, weight-based deceleration, and turning (no physics engine yet — pure kinematics)
-- Up to 3 tornadoes, each with a 4-6 minute mature lifetime; they move at a randomized 1-3 m/s and only stop to fade when their lifetime expires or they reach the world boundary
+- Drivable vehicle with hold-to-accelerate, weight-based deceleration, turning, and custom hill-climbing slope response
+- Expanded world with northwest lab, three outlying villages, an industrial park, low hills, and a protected river-to-lake route with a raised road bridge
+- Rural farmland spread across the east and west, with windmills arranged in widely separated groups of five or six
+- Up to 3 tornadoes, each with an 8-12 minute mature lifetime; they spawn near any edge of the expanded world and move toward either city at a randomized 6-9 m/s
 - Tornado classes with weighted chances: EF1 35% (0.5x size, 200 coins), EF2 30% (1x, 400 coins), EF3 20% (1.5x, 600 coins), EF4 10% (2x, 800 coins), and EF5 5% (2.5x, 1000 coins)
 - 1000 coins earned by dropping probes in the storm's scoring zones
 - Probe drop mechanic with a cooldown

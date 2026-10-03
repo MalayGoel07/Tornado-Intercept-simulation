@@ -30,7 +30,13 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Tornado Game API",lifespan=lifespan,)
 
 ALLOWED_ORIGINS = os.environ.get( "ALLOWED_ORIGINS", "*",).split(",")
-app.add_middleware(CORSMiddleware,allow_origins=ALLOWED_ORIGINS,allow_methods=["GET","POST","PUT","PATCH","DELETE",],allow_headers=["*"],)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["*"],
+)
 app.include_router(player_router)
 app.include_router(world_router)
 

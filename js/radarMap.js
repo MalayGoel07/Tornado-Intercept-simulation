@@ -4,7 +4,7 @@
 // Nothing here touches three.js: it only reads game state through the config object
 // passed to createRadarMap() (see main.js).
 //
-// World convention (same as the old map): screen x = centre - worldX * k, screen y = centre - worldZ * k
+// The full map fits the rectangular world bounds without stretching coordinates.
 //
 // Radar model
 //   * Every radar station (the vehicle, plus any deployed radar probe) has a range R.
@@ -136,17 +136,26 @@ function fbm(x, y, seed, oct) {
 // ---------------------------------------------------------------- module
 export function createRadarMap(cfg) {
   const W = cfg.groundSize;
+  const worldBounds = cfg.worldBounds || { minX: -W / 2, maxX: W / 2, minZ: -W / 2, maxZ: W / 2 };
+  const worldWidth = worldBounds.maxX - worldBounds.minX;
+  const worldDepth = worldBounds.maxZ - worldBounds.minZ;
+  const worldCenterX = (worldBounds.minX + worldBounds.maxX) / 2;
+  const worldCenterZ = (worldBounds.minZ + worldBounds.maxZ) / 2;
   const {vehicle,tornadoes,structures,trees,probeMarkers,farmPlots=[],waterTanks=[]}=cfg;
   const remotePlayers = cfg.remotePlayers || new Map();
   const roadLayout = cfg.roadLayout;
+  const cityRegions = cfg.cityRegions || [{ centerX: 0, centerZ: 0 }];
   const sidewalk = cfg.roadSidewalkWidth || 1.7;
   const trailMaxAge = cfg.trailMaxAge || 40;
   const mapLines = cfg.mapLines || [];
+  const waterFeatures = cfg.waterFeatures || {};
   const windmills = cfg.windmills || [];
   const minimapCanvas = cfg.minimapCanvas || null;
   const minimapRange = cfg.minimapRange || 150;
 
   let time = 0;
+  let lastVehiclePosition = { x: vehicle.position.x, z: vehicle.position.z };
+  let vehicleMovementDirection = null;
   let mode = 'combined'; // 'combined' | 'cloud' | 'wind'
   let open = false;
   let fieldAcc = 999; // force first step
@@ -161,7 +170,7 @@ export function createRadarMap(cfg) {
   let seedCounter = 1;
   const contacts = [];
   const hookBlobs = [];
-  const pois = { gas: [], repair: [], village: [], lab: [] };
+  const pois = { gas: [], repair: [], village: [], lab: [], industrial: [] };
   let detectedCells = [];
   let activityNearby = false;
 
@@ -226,11 +235,11 @@ export function createRadarMap(cfg) {
   function seedOf(t) { let s = seeds.get(t); if (!s) { s = seedCounter++ * 1.618; seeds.set(t, s); } return s; }
 
   function spawnAmbientCell(initial) {
-    const half = W / 2;
     const ang = Math.random() * TAU;
     const c = {
       ambient: true, tornado: null, seen: true,
-      x: (Math.random() * 2 - 1) * half * (initial ? 0.9 : 1.05), z: (Math.random() * 2 - 1) * half * (initial ? 0.9 : 1.05),
+      x: worldCenterX + (Math.random() - 0.5) * worldWidth * (initial ? 0.9 : 1.05),
+      z: worldCenterZ + (Math.random() - 0.5) * worldDepth * (initial ? 0.9 : 1.05),
       fx: Math.cos(ang), fz: Math.sin(ang), vx: Math.cos(ang) * lerp(1.5, 4, Math.random()), vz: Math.sin(ang) * lerp(1.5, 4, Math.random()),
       radius: lerp(90, 150, Math.random()), peak: lerp(0.5, 0.72, Math.random()), level: initial ? Math.random() * 0.4 : 0, target: 0,
       phase: Math.random() * TAU, period: lerp(80, 200, Math.random()), strength: 0
@@ -272,8 +281,10 @@ export function createRadarMap(cfg) {
       if (c.ambient) {
         c.x += c.vx * dt; c.z += c.vz * dt;
         c.target = c.peak * (0.55 + 0.45 * Math.sin(time * TAU / c.period + c.phase));
-        const lim = W / 2 + c.radius;
-        if (Math.abs(c.x) > lim || Math.abs(c.z) > lim) { cells.splice(i, 1); spawnAmbientCell(false); continue; }
+        if (c.x < worldBounds.minX - c.radius || c.x > worldBounds.maxX + c.radius ||
+            c.z < worldBounds.minZ - c.radius || c.z > worldBounds.maxZ + c.radius) {
+          cells.splice(i, 1); spawnAmbientCell(false); continue;
+        }
       } else if (!c.seen) {
         c.tornado = null; c.target = 0; c.x += c.vx * dt; c.z += c.vz * dt;
         if (c.level < 0.02) { cells.splice(i, 1); continue; }
@@ -337,7 +348,8 @@ export function createRadarMap(cfg) {
     for (let j = j0; j < j1; j++) {
       for (let i = 0; i < N; i++) {
         const idx = j * N + i;
-        const x = (0.5 - (i + 0.5) * invN) * W, z = (0.5 - (j + 0.5) * invN) * W;
+        const x = worldBounds.minX + (i + 0.5) * invN * worldWidth;
+        const z = worldBounds.maxZ - (j + 0.5) * invN * worldDepth;
         if (needStatic) { nzS[idx] = vnoise(x * 0.05, z * 0.05, 9); texN[idx] = fbm(x * 0.02, z * 0.02, 11, 3); }
         if (needStatic || noiseRefresh) {
           ambC[idx] = clamp((fbm(x * 0.0045 + t * 0.004, z * 0.0045 - t * 0.003, 3, 3) - 0.45) * 1.6, 0, 0.3);
@@ -437,7 +449,8 @@ export function createRadarMap(cfg) {
     outCtx.putImageData(outImg, 0, 0);
   }
   function sampleGrid(x, z) {
-    const i = Math.floor((0.5 - x / W) * N), j = Math.floor((0.5 - z / W) * N);
+    const i = Math.floor(((x - worldBounds.minX) / worldWidth) * N);
+    const j = Math.floor(((worldBounds.maxZ - z) / worldDepth) * N);
     if (i < 0 || j < 0 || i >= N || j >= N) return -1;
     return j * N + i;
   }
@@ -613,23 +626,60 @@ export function createRadarMap(cfg) {
 
   // =========================================================== basemap (dimmed so weather reads)
   function renderBase() {
-    const S = baseCanvas.width, k = S / W, c = baseCtx;
-    const X = (x) => S / 2 - x * k, Y = (z) => S / 2 - z * k;
+    const S = baseCanvas.width, k = S / worldDepth, c = baseCtx;
+    const mapWidth = worldWidth * k, left = (S - mapWidth) / 2;
+    const X = (x) => left + (x - worldBounds.minX) * k;
+    const Y = (z) => (z - worldBounds.minZ) * k;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = '#071410'; c.fillRect(0, 0, S, S);
     c.strokeStyle = 'rgba(120,200,220,0.07)'; c.lineWidth = 1;
     c.beginPath();
-    for (let w = -W / 2; w <= W / 2; w += 100) { c.moveTo(X(w), 0); c.lineTo(X(w), S); c.moveTo(0, Y(w)); c.lineTo(S, Y(w)); }
+    for (let x = Math.ceil(worldBounds.minX / 100) * 100; x <= worldBounds.maxX; x += 100) {
+      c.moveTo(X(x), Y(worldBounds.maxZ)); c.lineTo(X(x), Y(worldBounds.minZ));
+    }
+    for (let z = Math.ceil(worldBounds.minZ / 100) * 100; z <= worldBounds.maxZ; z += 100) {
+      c.moveTo(X(worldBounds.minX), Y(z)); c.lineTo(X(worldBounds.maxX), Y(z));
+    }
     c.stroke();
+    if (waterFeatures.riverCenterline?.length) {
+      c.save();
+      c.beginPath();
+      waterFeatures.riverCenterline.forEach((point, index) => {
+        if (index === 0) c.moveTo(X(point.x), Y(point.z));
+        else c.lineTo(X(point.x), Y(point.z));
+      });
+      c.strokeStyle = '#236c80';
+      c.lineWidth = waterFeatures.riverHalfWidth * 2 * k;
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.stroke();
+      if (waterFeatures.lake) {
+        c.beginPath();
+        c.ellipse(
+          X(waterFeatures.lake.centerX),
+          Y(waterFeatures.lake.centerZ),
+          waterFeatures.lake.radiusX * k,
+          waterFeatures.lake.radiusZ * k,
+          0, 0, TAU
+        );
+        c.fillStyle = '#236c80';
+        c.fill();
+      }
+      c.restore();
+    }
     // roads
     const rw = Math.max(2.5, roadLayout.halfWidth * 2 * k);
     const half = roadLayout.length / 2;
-    for (let i = -roadLayout.count; i <= roadLayout.count; i++) {
-      const o = i * roadLayout.spacing;
+    for (const region of cityRegions) for (let i = -roadLayout.count; i <= roadLayout.count; i++) {
+      const o = i * roadLayout.spacing, cx = region.centerX || 0, cz = region.centerZ || 0;
       c.strokeStyle = '#1d2a33'; c.lineWidth = rw + sidewalk * 2 * k; c.lineCap = 'butt';
-      c.beginPath(); c.moveTo(X(-half), Y(o)); c.lineTo(X(half), Y(o)); c.moveTo(X(o), Y(-half)); c.lineTo(X(o), Y(half)); c.stroke();
+      c.beginPath();
+      c.moveTo(X(cx - half), Y(cz + o)); c.lineTo(X(cx + half), Y(cz + o));
+      c.moveTo(X(cx + o), Y(cz - half)); c.lineTo(X(cx + o), Y(cz + half)); c.stroke();
       c.strokeStyle = '#2b3b46'; c.lineWidth = rw;
-      c.beginPath(); c.moveTo(X(-half), Y(o)); c.lineTo(X(half), Y(o)); c.moveTo(X(o), Y(-half)); c.lineTo(X(o), Y(half)); c.stroke();
+      c.beginPath();
+      c.moveTo(X(cx - half), Y(cz + o)); c.lineTo(X(cx + half), Y(cz + o));
+      c.moveTo(X(cx + o), Y(cz - half)); c.lineTo(X(cx + o), Y(cz + half)); c.stroke();
     }
     // ring road, bypass loop, ramps
     c.lineCap = 'butt';
@@ -700,7 +750,8 @@ export function createRadarMap(cfg) {
   for (let i = 0; i < CFG.particles; i++) parts.push({ x: 0, z: 0, life: 0, max: 1 });
   function respawn(p) {
     for (let tries = 0; tries < 4; tries++) {
-      const x = (Math.random() - 0.5) * W, z = (Math.random() - 0.5) * W;
+      const x = worldBounds.minX + Math.random() * worldWidth;
+      const z = worldBounds.minZ + Math.random() * worldDepth;
       const idx = sampleGrid(x, z);
       if (idx < 0 || visWBuf[idx] < 0.3 || windBuf[idx] < 15) continue;
       p.x = x; p.z = z; p.max = lerp(1.2, 3, Math.random()); p.life = p.max; return;
@@ -762,6 +813,21 @@ function drawLabIcon(c, x, y, r) {
   c.font = `700 ${Math.round(r * 1.1)}px sans-serif`;
   c.fillText('!', x, y + r * 0.05);
 }
+function drawIndustrialIcon(c, x, y, r) {
+  c.save();
+  c.translate(x, y);
+  c.fillStyle = '#b87945';
+  c.strokeStyle = '#25180f';
+  c.lineWidth = 1;
+  c.fillRect(-r, -r * 0.15, r * 2, r * 1.15);
+  c.strokeRect(-r, -r * 0.15, r * 2, r * 1.15);
+  c.fillStyle = '#d49358';
+  c.fillRect(-r * 0.7, -r * 0.85, r * 0.42, r * 0.7);
+  c.fillRect(r * 0.18, -r * 1.1, r * 0.42, r * 0.95);
+  c.fillStyle = '#17212a';
+  for (const wx of [-0.62, 0, 0.62]) c.fillRect(wx * r, r * 0.18, r * 0.34, r * 0.36);
+  c.restore();
+}
 
   /**
    * Radar-jammed overlay for the full map — the big-canvas counterpart to
@@ -796,8 +862,10 @@ function drawLabIcon(c, x, y, r) {
   }
 
   function drawFull(dt) {
-    const S = canvas.width, k = S / W, c = ctx;
-    const X = (x) => S / 2 - x * k, Y = (z) => S / 2 - z * k;
+    const S = canvas.width, k = S / worldDepth, c = ctx;
+    const mapWidth = worldWidth * k, left = (S - mapWidth) / 2;
+    const X = (x) => left + (x - worldBounds.minX) * k;
+    const Y = (z) => (z - worldBounds.minZ) * k;
     const fs = clamp(S / 70, 10, 16);
     baseTimer += dt;
     if (baseDirty || baseTimer > CFG.baseRefresh) renderBase();
@@ -809,7 +877,11 @@ function drawLabIcon(c, x, y, r) {
 
     // weather fill
     c.globalAlpha = 0.92;
-    c.drawImage(mode === 'wind' ? windOut : cloudOut, 0, 0, S, S);
+    c.save();
+    c.translate(0, S);
+    c.scale(1, -1);
+    c.drawImage(mode === 'wind' ? windOut : cloudOut, left, 0, mapWidth, S);
+    c.restore();
     c.globalAlpha = 1;
 
     // wind streaks
@@ -881,7 +953,7 @@ function drawLabIcon(c, x, y, r) {
         c.strokeStyle = 'rgba(230,240,245,0.65)'; c.lineWidth = 1.5; c.setLineDash([5, 5]);
         c.beginPath(); c.arc(x, y, dr, 0, TAU); c.stroke(); c.setLineDash([]);
       }
-      if (ct.dirX || ct.dirZ) arrowTri(c, x - ct.dirX * dr, y - ct.dirZ * dr, -ct.dirX, -ct.dirZ, 10, 6, '#ffffff');
+      if (ct.dirX || ct.dirZ) arrowTri(c, x + ct.dirX * dr, y + ct.dirZ * dr, ct.dirX, ct.dirZ, 10, 6, '#ffffff');
       if (ct.age < 4) { // spawn / detection pulse
         const f = ct.age / 4;
         c.strokeStyle = `rgba(255,255,255,${1 - f})`; c.lineWidth = 2;
@@ -908,6 +980,10 @@ function drawLabIcon(c, x, y, r) {
     for (const r of pois.repair) drawRepairIcon(c, X(r.x), Y(r.z), ir);
     for (const vpoi of pois.village) drawVillageIcon(c, X(vpoi.x), Y(vpoi.z), ir);
     for (const lpoi of pois.lab) drawLabIcon(c, X(lpoi.x), Y(lpoi.z), ir);
+    for (const ipoi of pois.industrial) {
+      const x = X(ipoi.x), y = Y(ipoi.z);
+      drawIndustrialIcon(c, x, y, ir);
+    }
     // probes
     for (const p of probeMarkers) {
       if (!p.mesh) continue;
@@ -937,10 +1013,11 @@ function drawLabIcon(c, x, y, r) {
       const pulse = 1 + 0.25 * Math.sin(time * 4);
       c.strokeStyle = 'rgba(77,255,136,0.5)'; c.lineWidth = 1.5;
       c.beginPath(); c.arc(x, y, 11 * pulse, 0, TAU); c.stroke();
-      const fx = -Math.sin(vehicle.heading), fy = -Math.cos(vehicle.heading);
+      const fx = vehicleMovementDirection?.x ?? Math.sin(vehicle.heading);
+      const fy = vehicleMovementDirection ? -vehicleMovementDirection.y : Math.cos(vehicle.heading);
       c.strokeStyle = 'rgba(77,255,136,0.6)'; c.setLineDash([3, 4]);
       c.beginPath(); c.moveTo(x, y); c.lineTo(x + fx * S * 0.07, y + fy * S * 0.07); c.stroke(); c.setLineDash([]);
-      c.save(); c.translate(x, y); c.rotate(-vehicle.heading);
+      c.save(); c.translate(x, y); c.rotate(Math.atan2(fx, -fy));
       c.beginPath(); c.moveTo(0, -10); c.lineTo(7, 8); c.lineTo(0, 4); c.lineTo(-7, 8); c.closePath();
       c.fillStyle = '#4dff88'; c.fill(); c.strokeStyle = '#03210f'; c.lineWidth = 1.5; c.stroke(); c.restore();
     }
@@ -1034,11 +1111,13 @@ function drawLabIcon(c, x, y, r) {
   // Draw the cloud layer onto the (heading-up) minimap. Call after the base map, before contacts.
   function drawMinimapWeather(mctx, o) {
     const s = o.scale, cs = o.headingCos, sn = o.headingSin;
-    const a0 = W / 2 - vehicle.position.x, b0 = W / 2 - vehicle.position.z;
-    const kk = s * W / M;
+    const u0 = (vehicle.position.x - worldBounds.minX) * M / worldWidth;
+    const v0 = (worldBounds.maxZ - vehicle.position.z) * M / worldDepth;
+    const wx = worldWidth / M, wz = worldDepth / M;
+    const a = -s * wx * cs, b = -s * wx * sn;
+    const cc = -s * wz * sn, d = s * wz * cs;
     mctx.save();
-    mctx.setTransform(kk * cs, kk * sn, -kk * sn, kk * cs,
-      o.centerX + (-s * cs * a0 + s * sn * b0), o.centerY + (-s * sn * a0 - s * cs * b0));
+    mctx.setTransform(a, b, cc, d, o.centerX - a * u0 - cc * v0, o.centerY - b * u0 - d * v0);
     mctx.imageSmoothingEnabled = true;
     mctx.globalAlpha = 0.72;
     mctx.drawImage(cloudOut, 0, 0);
@@ -1122,6 +1201,13 @@ function drawLabIcon(c, x, y, r) {
   // =========================================================== main update
   function update(dt) {
     time += dt;
+    const moveX = vehicle.position.x - lastVehiclePosition.x;
+    const moveZ = vehicle.position.z - lastVehiclePosition.z;
+    const moveLength = Math.hypot(moveX, moveZ);
+    vehicleMovementDirection = moveLength > 1e-4
+      ? { x: moveX / moveLength, y: -moveZ / moveLength }
+      : null;
+    lastVehiclePosition = { x: vehicle.position.x, z: vehicle.position.z };
     refreshStations();
     fieldAcc += dt;
     if (fieldRow < 0 && fieldAcc >= CFG.fieldInterval) {
