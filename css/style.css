@@ -499,6 +499,29 @@ button { font-family: inherit; }
   font-weight: 600;
 }
 
+.engineToggleButton {
+  min-width: 112px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #842f35, #511d22);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.engineToggleButton.is-on {
+  background: linear-gradient(135deg, #287a4d, #175031);
+}
+
+.engineToggleButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 #stormReadout {
   width: 170px;
   padding: 7px 10px;

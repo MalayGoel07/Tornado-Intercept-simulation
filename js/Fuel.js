@@ -25,7 +25,7 @@ function getFuelStats(tier){
   };
 }
 
-export function createFuelSystem({scene,vehicle,vehicleGroup,groundSize,roadLayout,vehicleTiers,structures=[],cityRegions=[{centerX:0,centerZ:0}],getTierIndex,getCoins,spendCoins,isPointOnRoad=()=>false,getNearestTornadoDistance=()=>Infinity}){
+export function createFuelSystem({scene,vehicle,vehicleGroup,groundSize,roadLayout,vehicleTiers,structures=[],cityRegions=[{centerX:0,centerZ:0}],getTierIndex,getCoins,spendCoins,isPointOnRoad=()=>false,getNearestTornadoDistance=()=>Infinity,isEngineStarted=()=>true}){
   const fuelStateByTier=vehicleTiers.map(tier=>{const stats=getFuelStats(tier);return{fuel:stats.fuelCapacity,usingEmergencyReserve:false};});
   function currentTier(){return vehicleTiers[getTierIndex()];}
   function currentStats(){return getFuelStats(currentTier());}
@@ -710,6 +710,10 @@ export function createFuelSystem({scene,vehicle,vehicleGroup,groundSize,roadLayo
   let lastVelocity=0;
 
   function consumeFuel(dt){
+    if(!isEngineStarted()){
+      lastVelocity=vehicle.velocity;
+      return;
+    }
     const stats=currentStats();
     const state=currentState();
     const tier=currentTier();

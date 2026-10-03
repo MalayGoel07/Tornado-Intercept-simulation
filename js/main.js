@@ -268,6 +268,7 @@ drivingSound.loop = true;
 drivingSound.volume = 0.6;
 let engineStarted = false;
 let vehicleWasMoving = false;
+const engineToggleButton = document.getElementById('engineToggleButton');
 const gameStarted = sessionStorage.getItem("gameStarted");
 
 if (gameStarted === "true") {
@@ -2976,11 +2977,11 @@ function updateWeather(dt) {
 }
 }
 const VEHICLE_TIERS = [
-  { name: 'Sedan', cost: 0, speed: 50, acceleration: 15, coast: 0.8, brake: 15, weight: 1.6, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 1, color: 0x996633, fuelCapacity: 1500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Probe Truck', cost: 5000, speed: 43, acceleration: 10, coast: 0.7, brake: 20, weight: 10, resistance: 50, turn: 2.2, radarRange: 200, probeCapacity: 5, color: 0x496b52, fuelCapacity: 2250, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
-  { name: 'AIV', cost: 15000, speed: 40, acceleration: 10, coast: 0.6, brake: 17, weight: 9, resistance: 100, turn: 2, radarRange: 250, probeCapacity: 2, color: 0x555555, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'TIV', cost: 50000, speed: 37, acceleration: 9, coast: 0.6, brake: 20, weight: 7.5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 1, color: 0x222222, fuelCapacity: 3500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Dow-6', cost: 125000, speed: 35, acceleration: 5, coast: 0.6, brake: 30, weight: 14, resistance: 25, turn: 1.5, radarRange: 1000, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 4500, fuelConsumption: 2.0, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
+  { name: 'Sedan', cost: 0, speed: 50, acceleration: 15, coast: 0.8, brake: 15, weight: 1.6, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 1, color: 0x996633, fuelCapacity: 2000, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Probe Truck', cost: 5000, speed: 43, acceleration: 10, coast: 0.7, brake: 20, weight: 10, resistance: 25, turn: 2.2, radarRange: 200, probeCapacity: 5, color: 0x496b52, fuelCapacity: 2500, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
+  { name: 'AIV', cost: 15000, speed: 40, acceleration: 10, coast: 0.6, brake: 17, weight: 9, resistance: 100, turn: 2, radarRange: 250, probeCapacity: 2, color: 0x555555, fuelCapacity: 4000, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'TIV', cost: 50000, speed: 37, acceleration: 9, coast: 0.6, brake: 20, weight: 7.5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 1, color: 0x222222, fuelCapacity: 4500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Dow-6', cost: 125000, speed: 35, acceleration: 5, coast: 0.6, brake: 30, weight: 14, resistance: 50, turn: 1.5, radarRange: 1000, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 8000, fuelConsumption: 2.0, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
 ];
 
 const VEHICLE_TIER_INDEX = { SEDAN: 0, PROBE_TRUCK: 1, AIV: 2, TIV: 3, DOW6: 4 };
@@ -4020,7 +4021,7 @@ function createDeployButton(id, text, background, onClick) {
   const button = document.createElement('button');
   button.id = id;
   button.textContent = text;
-  button.style.cssText = `position:fixed;right:25px;top:140px;z-index:9999;padding:14px 22px;border:2px solid rgba(255,255,255,0.35);border-radius:10px;background:${background};color:#ffffff;font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 5px 18px rgba(0,0,0,0.45);display:none;`;
+  button.style.cssText = `position:fixed;right:max(12px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);z-index:9999;padding:12px 18px;border:2px solid rgba(255,255,255,0.35);border-radius:10px;background:${background};color:#ffffff;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 5px 18px rgba(0,0,0,0.45);display:none;`;
   button.addEventListener('click', onClick);
   document.body.appendChild(button);
   return button;
@@ -4028,10 +4029,51 @@ function createDeployButton(id, text, background, onClick) {
 const chaserDeploymentButton = createDeployButton('chaserDeployButton', '📡 DEPLOY', 'linear-gradient(135deg, #2a4d7a, #17314f)', () => toggleChaserDeployment());
 tivDeploymentButton = createDeployButton('tivDeploymentButton', '🛡️ DEPLOY TIV', 'linear-gradient(135deg, #252a2e, #111417)', () => toggleTIVDeployment());
 aivDeploymentButton = createDeployButton('aivDeploymentButton', '⚓ DEPLOY AIV', 'linear-gradient(135deg, #555b60, #292d30)', () => toggleAIVDeployment());
+function isDeploymentBusyOrDeployed() {
+  if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6) return chaserDeploymentState !== 'retracted';
+  if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) return tivDeploymentState !== 'retracted';
+  if (currentTierIndex === VEHICLE_TIER_INDEX.AIV) return aivDeploymentState !== 'retracted';
+  return false;
+}
+function updateEngineToggleButton() {
+  if (!engineToggleButton) return;
+  const isMoving = Math.abs(vehicle.velocity) > 0.5 || Math.hypot(vehicle.externalVelocity.x, vehicle.externalVelocity.z) > 0.5;
+  const deploymentLocked = isDeploymentBusyOrDeployed();
+  engineToggleButton.textContent = engineStarted ? 'ENGINE ON' : 'ENGINE OFF';
+  engineToggleButton.classList.toggle('is-on', engineStarted);
+  engineToggleButton.setAttribute('aria-pressed', String(engineStarted));
+  engineToggleButton.disabled = isMoving || deploymentLocked;
+  engineToggleButton.title = deploymentLocked
+    ? 'Engine controls are locked while deployed or deploying'
+    : isMoving
+      ? 'Stop the vehicle before changing engine state'
+      : engineStarted
+        ? 'Turn the engine off'
+        : 'Turn the engine on';
+}
+function toggleEngine() {
+  updateEngineToggleButton();
+  if (engineToggleButton?.disabled) return;
+  engineStarted = !engineStarted;
+  if (engineStarted) {
+    ignitionSound.currentTime = 0;
+    ignitionSound.play().catch(() => {});
+  } else {
+    ignitionSound.pause();
+    ignitionSound.currentTime = 0;
+    stopDrivingAudio();
+  }
+  updateEngineToggleButton();
+  updateTIVDeploymentButton();
+  updateAIVDeploymentButton();
+  updateChaserDeploymentButton();
+}
+engineToggleButton?.addEventListener('click', toggleEngine);
 function toggleTIVDeployment() {
   if (currentTierIndex !== VEHICLE_TIER_INDEX.TIV) return;
   if (tivDeploymentState === 'deploying' || tivDeploymentState === 'retracting') return;
   if (tivDeploymentState === 'retracted') {
+    if (!engineStarted) return;
     vehicle.velocity = 0;
     vehicle.externalVelocity.set(0, 0, 0);
     stopDrivingAudio();
@@ -4058,7 +4100,7 @@ function updateTIVDeploymentButton() {
   if (!tivDeploymentButton) return;
   if (currentTierIndex !== VEHICLE_TIER_INDEX.TIV) { tivDeploymentButton.style.display = 'none'; return; }
   tivDeploymentButton.style.display = 'block';
-  if (tivDeploymentState === 'retracted') { tivDeploymentButton.disabled = false; tivDeploymentButton.textContent = '🛡️ DEPLOY TIV'; }
+  if (tivDeploymentState === 'retracted') { tivDeploymentButton.disabled = !engineStarted; tivDeploymentButton.textContent = engineStarted ? '🛡️ DEPLOY TIV' : 'START ENGINE TO DEPLOY'; }
   else if (tivDeploymentState === 'deploying') { tivDeploymentButton.disabled = true; tivDeploymentButton.textContent = `DEPLOYING... (${Math.ceil(TIV_DEPLOY_TIME - tivDeploymentProgress * TIV_DEPLOY_TIME)}s)`; }
   else if (tivDeploymentState === 'deployed') { tivDeploymentButton.disabled = false; tivDeploymentButton.textContent = '🔓 RETRACT TIV'; }
   else if (tivDeploymentState === 'retracting') { tivDeploymentButton.disabled = true; tivDeploymentButton.textContent = `RETRACTING... (${Math.ceil(tivDeploymentProgress * TIV_DEPLOY_TIME)}s)`; }
@@ -4066,6 +4108,7 @@ function updateTIVDeploymentButton() {
 function toggleAIVDeployment(){
   if(currentTierIndex!==VEHICLE_TIER_INDEX.AIV)return;
   if(aivDeploymentState==='deploying'||aivDeploymentState==='retracting')return;
+  if(aivDeploymentState==='retracted'&&!engineStarted)return;
   vehicle.velocity=0;
   vehicle.externalVelocity.set(0,0,0);
   stopDrivingAudio();
@@ -4103,7 +4146,7 @@ function updateAIVDeploymentButton(){
   if(!aivDeploymentButton)return;
   if(currentTierIndex!==VEHICLE_TIER_INDEX.AIV){aivDeploymentButton.style.display='none';return;}
   aivDeploymentButton.style.display='block';
-  if(aivDeploymentState==='retracted'){aivDeploymentButton.disabled=false;aivDeploymentButton.textContent='⚓ DEPLOY AIV';}
+  if(aivDeploymentState==='retracted'){aivDeploymentButton.disabled=!engineStarted;aivDeploymentButton.textContent=engineStarted?'⚓ DEPLOY AIV':'START ENGINE TO DEPLOY';}
   else if(aivDeploymentState==='deploying'){aivDeploymentButton.disabled=true;aivDeploymentButton.textContent=`DEPLOYING... (${Math.ceil(AIV_DEPLOY_TIME-aivDeploymentProgress*AIV_DEPLOY_TIME)}s)`;}
   else if(aivDeploymentState==='deployed'){aivDeploymentButton.disabled=false;aivDeploymentButton.textContent='🔓 RETRACT AIV';}
   else if(aivDeploymentState==='retracting'){aivDeploymentButton.disabled=true;aivDeploymentButton.textContent=`RETRACTING... (${Math.ceil(aivDeploymentProgress*AIV_DEPLOY_TIME)}s)`;}
@@ -4111,7 +4154,7 @@ function updateAIVDeploymentButton(){
 function toggleChaserDeployment(){
   if(currentTierIndex!==VEHICLE_TIER_INDEX.DOW6)return;
   if(chaserDeploymentState==='deploying'||chaserDeploymentState==='retracting')return;
-  if(chaserDeploymentState==='retracted'){vehicle.velocity=0;vehicle.externalVelocity.set(0,0,0);stopDrivingAudio();chaserDeploymentState='deploying';}
+  if(chaserDeploymentState==='retracted'){if(!engineStarted)return;vehicle.velocity=0;vehicle.externalVelocity.set(0,0,0);stopDrivingAudio();chaserDeploymentState='deploying';}
   else if(chaserDeploymentState==='deployed'){vehicle.velocity=0;vehicle.externalVelocity.set(0,0,0);stopDrivingAudio();chaserDeploymentState='retracting';}
 }
 function updateChaserDeployment(dt){
@@ -4143,7 +4186,7 @@ function updateChaserDeploymentButton(){
   if(!chaserDeploymentButton)return;
   if(currentTierIndex!==VEHICLE_TIER_INDEX.DOW6){chaserDeploymentButton.style.display='none';return;}
   chaserDeploymentButton.style.display='block';
-  if(chaserDeploymentState==='retracted'){chaserDeploymentButton.disabled=false;chaserDeploymentButton.textContent='📡 DEPLOY';}
+  if(chaserDeploymentState==='retracted'){chaserDeploymentButton.disabled=!engineStarted;chaserDeploymentButton.textContent=engineStarted?'📡 DEPLOY':'START ENGINE TO DEPLOY';}
   else if(chaserDeploymentState==='deploying'){chaserDeploymentButton.disabled=true;chaserDeploymentButton.textContent=`DEPLOYING... (${Math.ceil(CHASER_DEPLOY_TIME-chaserDeploymentProgress*CHASER_DEPLOY_TIME)}s)`;}
   else if(chaserDeploymentState==='deployed'){chaserDeploymentButton.disabled=false;chaserDeploymentButton.textContent='🔓 UNDEPLOY';}
   else if(chaserDeploymentState==='retracting'){chaserDeploymentButton.disabled=true;chaserDeploymentButton.textContent=`RETRACTING... (${Math.ceil(chaserDeploymentProgress*CHASER_DEPLOY_TIME)}s)`;}
@@ -4268,6 +4311,7 @@ const fuelSystem = createFuelSystem({
   },
   isPointOnRoad,
   getNearestTornadoDistance: () =>tornadoes.reduce((best, t) =>Math.min(best,vehicle.position.distanceTo(t.group.position)),Infinity),
+  isEngineStarted: () => engineStarted,
 });
 const vehicleSmokeParticles = [];
 let vehicleSmokeEmitTimer = 0;
@@ -5953,7 +5997,8 @@ function updateVehicle(dt) {
     }
   }
   if (!deploymentLocked) {
-    if (accelerating) vehicle.velocity += tier.acceleration * accelerationScale * dt;
+    if (!engineStarted) vehicle.velocity = 0;
+    else if (accelerating) vehicle.velocity += tier.acceleration * accelerationScale * dt;
     else if (braking) {
       const brakeRate = vehicle.velocity > 0.5 ? (tier.brake ?? tier.acceleration * 1.4) : tier.acceleration;
       vehicle.velocity -= brakeRate * dt;
@@ -5966,12 +6011,9 @@ function updateVehicle(dt) {
   } else vehicle.velocity = 0;
   const steering = updateWheelRotation(dt, deploymentLocked ? 0 : turn, tier);
   const isMoving = Math.abs(vehicle.velocity) > 0.5;
-  if (isMoving && !vehicleWasMoving && !engineStarted) {
-    ignitionSound.currentTime = 0;
-    ignitionSound.play().catch(() => {});
-    engineStarted = true;
+  if (isMoving && !vehicleWasMoving && engineStarted) {
     setTimeout(() => {
-      if (Math.abs(vehicle.velocity) > 0.5 && drivingSound.paused) {
+      if (engineStarted && Math.abs(vehicle.velocity) > 0.5 && drivingSound.paused) {
         drivingSound.currentTime = 0;
         drivingSound.play().catch(() => {});
       }
@@ -5983,9 +6025,9 @@ function updateVehicle(dt) {
     drivingSound.pause();
     drivingSound.currentTime = 0;
     drivingSound.volume = 0.4;
-    engineStarted = false;
   }
   vehicleWasMoving = isMoving;
+  updateEngineToggleButton();
   const steerScale = THREE.MathUtils.clamp(1 - (Math.abs(vehicle.velocity) / tier.speed) * 0.6, 0.35, 1);
   if (!deploymentLocked && Math.abs(vehicle.velocity) > 0.05) vehicle.heading += steering * tier.turn * steerScale * dt * Math.sign(vehicle.velocity);
   vehicleGroup.rotation.y = Math.PI + vehicle.heading;
