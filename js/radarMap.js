@@ -21,13 +21,25 @@ const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); retu
 
 // ---------------------------------------------------------------- tuning
 const CFG = {
+  // Independent map-wide lab radar
+  labOpacity: 0.24,
+  labCloudFloor: 0.05,
+  labCloudFull: 0.30,
+  labWindFloor: 5,
+  labWindFull: 35,
+
+  // Default rotation signal
+  labRotationOpacity: 0.12,
+  labRotationFloor: 0.08,
+  labRotationFull: 0.35,
+
   gridN: 96,              // low-res weather grid (cells per side)
   imageSize: 192,         // upscaled radar image (pixels per side)
   fieldInterval: 0.25,    // seconds between weather field recomputes
   falloffK: 3,            // range falloff strength
   visFloor: 0.10,         // return strength where data starts to appear
   visFull: 0.20,          // return strength where data is fully shown
-  detectSignal: 0.125,    // tornado signature needed to see "rotation"
+  detectSignal: 0.1,    // tornado signature needed to see "rotation"
   identifySignal: 0.20,   // tornado signature needed to read the EF class
   probeRadarRange: 300,   // range of a deployed radar probe (m)
   ambientCells: 3,        // non-tornadic drifting storm cells (0 disables)
@@ -337,7 +349,7 @@ export function createRadarMap(cfg) {
     fld.active.length = 0; fld.tws.length = 0;
     for (const c of cells) {
       if (c.level < 0.01) continue;
-      fld.active.push({ x: c.x, z: c.z, fx: c.fx, fz: c.fz, ia: 1 / (c.radius * 1.3), ib: 1 / (c.radius * 0.85), R: c.radius, level: c.level, spin: c.tornado ? spinOf(c.tornado) : 1 });
+      fld.active.push({ x:c.x,z:c.z,fx:c.fx,fz:c.fz,ia:1/(c.radius*1.3),ib:1/(c.radius*0.85),R:c.radius,level:c.level,spin:c.tornado?spinOf(c.tornado):1,ambient:c.ambient });    
     }
     for (const t of tornadoes) if (t.state !== 'removed') fld.tws.push(tornadoWind(t));
     noiseRefresh = time - lastNoise > CFG.noiseRefresh;
@@ -381,13 +393,14 @@ export function createRadarMap(cfg) {
         if (c > 0.05) c = clamp(c * (0.72 + 0.56 * texN[idx]), 0, 1);
 
         // ---- wind density (mph)
-        let u = ambU[idx], v = ambV[idx];
+        let u = ambU[idx], v = ambV[idx], labRotationSignal = 0;
         for (let k = 0; k < active.length; k++) {
           const a = active[k];
           const dx = x - a.x, dz = z - a.z;
           const d2 = (dx * dx + dz * dz) / (a.R * a.R * 1.5625);
           if (d2 > 5) continue;
           const g = a.level * Math.exp(-1.6 * d2);
+          if (a.ambient) labRotationSignal = Math.max(labRotationSignal, g);
           const d = Math.sqrt(dx * dx + dz * dz) + 0.001;
           u += (-dx / d) * 28 * g + a.spin * (-dz / d) * 14 * g;
           v += (-dz / d) * 28 * g + a.spin * (dx / d) * 14 * g;
@@ -408,14 +421,25 @@ export function createRadarMap(cfg) {
         u *= boost; v *= boost; sp *= boost;
         windU[idx] = u; windV[idx] = v; windBuf[idx] = sp; cloudBuf[idx] = c;
 
-        // ---- radar visibility (range + return strength)
+        
+        // ---- independent lab feed + local radar visibility
         const F = falloffAt(x, z);
         const edge = 1 - F, nz = nzS[idx];
+
+        // Vehicle/probe radar: retain existing range-based detection.
         const sigC = c * F * (1 + (nz - 0.5) * 0.9 * edge);
         const retW = Math.min(1, 0.45 + 0.55 * Math.min(1, Math.max(c * 1.2, sp / 90)));
         const sigW = retW * F * (1 + (nz - 0.5) * 0.6 * edge);
-        visCBuf[idx] = smoothstep(CFG.visFloor, CFG.visFull, sigC);
-        visWBuf[idx] = smoothstep(CFG.visFloor, CFG.visFull, sigW);
+        const localCloudVis = smoothstep(CFG.visFloor, CFG.visFull, sigC);
+        const localWindVis = smoothstep(CFG.visFloor, CFG.visFull, sigW);
+
+        // Lab radar: faint, map-wide weather activity, independent of stations.
+        const labCloudVis = smoothstep(CFG.labCloudFloor, CFG.labCloudFull, c) * CFG.labOpacity;
+        const labWindVis = smoothstep(CFG.labWindFloor, CFG.labWindFull, sp) * CFG.labOpacity;
+        const labRotationVis = smoothstep(0.04, 0.30, labRotationSignal) * CFG.labRotationOpacity;
+
+        visCBuf[idx] = Math.max(localCloudVis, labCloudVis);
+        visWBuf[idx] = Math.max(localWindVis, labWindVis, labRotationVis);
       }
     }
   }
