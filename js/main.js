@@ -18,6 +18,7 @@ import {createAchievementSystem} from './achievment.js';
 import { createNetworkSystem } from './network.js';
 import { createRemotePlayerRenderer } from './remotePlayers.js';
 import { createRemoteProbeRenderer } from './remoteProbes.js';
+import { createIndustrialArea } from './industrial.js';
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
 const gameLoadingScreen = document.getElementById('gameLoadingScreen');
@@ -1578,57 +1579,6 @@ function addVillage(center, houseCount = 12) {
   }
   if (spots.length) addDirtTrack([new THREE.Vector2(center.x, center.z), ...spots, spots[0]], 5);
 }
-function createIndustrialArea(center) {
-  const warehouseMaterial = new THREE.MeshStandardMaterial({ color: 0x68777c, roughness: 0.78, metalness: 0.28 });
-  const warehouseRoofMaterial = new THREE.MeshStandardMaterial({ color: 0x424c50, roughness: 0.85, metalness: 0.18 });
-  const loadingDoorMaterial = new THREE.MeshStandardMaterial({ color: 0xb5b9b6, roughness: 0.64, metalness: 0.36 });
-  const yard = new THREE.Mesh(new THREE.PlaneGeometry(230, 190), new THREE.MeshStandardMaterial({ color: 0x62635e, roughness: 0.96 }));
-  yard.rotation.x = -Math.PI / 2;
-  yard.position.set(center.x, 0.045, center.z);
-  yard.receiveShadow = true;
-  scene.add(yard);
-  const addWarehouse = (x, z, width, depth, height) => {
-    const group = new THREE.Group();
-    group.position.set(x, 0, z);
-    const building = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), warehouseMaterial);
-    building.position.y = height / 2;
-    building.castShadow = true;
-    building.receiveShadow = true;
-    group.add(building);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(width + 1, 0.8, depth + 1), warehouseRoofMaterial);
-    roof.position.y = height + 0.3;
-    group.add(roof);
-    for (let i = 0; i < 3; i++) {
-      const door = new THREE.Mesh(new THREE.BoxGeometry(width * 0.16, height * 0.58, 0.16), loadingDoorMaterial);
-      door.position.set((i - 1) * width * 0.28, height * 0.32, depth / 2 + 0.1);
-      group.add(door);
-    }
-    scene.add(group);
-    group.userData.collisionHalfWidth = width / 2;
-    group.userData.collisionHalfDepth = depth / 2;
-    structures.push({ object: group, type: 'building', destroyed: false, cityId: 'industrial' });
-  };
-  addWarehouse(center.x - 38, center.z + 36, 72, 44, 18);
-  addWarehouse(center.x + 46, center.z + 30, 64, 38, 15);
-  addWarehouse(center.x - 14, center.z - 38, 88, 42, 20);
-  const tankGroup = new THREE.Group();
-  tankGroup.position.set(center.x + 75, 0, center.z - 44);
-  for (let i = 0; i < 3; i++) {
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 17 + (i % 2) * 4, 20), warehouseMaterial);
-    tank.position.set(i * 19, 9.5 + (i % 2) * 2, 0);
-    tank.castShadow = true;
-    tankGroup.add(tank);
-  }
-  for (const x of [-65, -54]) {
-    const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.8, 34, 12), warehouseRoofMaterial);
-    stack.position.set(x, 17, -62);
-    tankGroup.add(stack);
-  }
-  scene.add(tankGroup);
-  tankGroup.userData.collisionHalfWidth = 38;
-  tankGroup.userData.collisionHalfDepth = 23;
-  structures.push({ object: tankGroup, type: 'building', destroyed: false, cityId: 'industrial' });
-}
 function computeCityEdgePoint(target) {
   const halfLength = ROAD_LAYOUT.length / 2;
   const scale = halfLength / Math.max(Math.abs(target.x), Math.abs(target.z), 0.001);
@@ -2344,7 +2294,7 @@ Math.random = createSeededRandom(WORLD_SEED);
 while (structures.filter((structure) => structure.type === 'building' && (structure.cityId || REGIONS.mainCity.id) === REGIONS.mainCity.id).length < HOUSE_CAP && addRandomHouse(REGIONS.mainCity)) {}
 while (structures.filter((structure) => structure.type === 'building' && structure.cityId === REGIONS.northCity.id).length < NORTH_CITY_HOUSE_CAP && addRandomHouse(REGIONS.northCity)) {}
 for(const center of VILLAGE_CENTERS)addVillage(center);
-createIndustrialArea(INDUSTRIAL_CENTER);
+createIndustrialArea(INDUSTRIAL_CENTER, { scene, structures, RIVER_BRIDGE, createBatcher, labTex, labTiledBox, createSurfaceTexture, createLabPanelTexture, createSeededRandom, createTowerBeacon, labFenceMeshMat, labFenceMetalMat, lampPoleMaterial, lampGlowMaterial, labTireMat, labCarPaints, labConcreteRoundMat, litWindowMaterial, labFoliageMat, labFlagMat });
 generateFarmRows();
 addRoadsideStructures();
 Math.random = _originalMathRandom;
@@ -2422,15 +2372,17 @@ function updateLargeDebris(dt) {
     const stormIsActive = debrisTornado && tornadoes.includes(debrisTornado);
     if (debrisTornado && !stormIsActive) piece.life = 0;
     if (stormIsActive) {
+      // Reuse the shared wind model so debris matches the funnel's actual
+      // tangential + suction + updraft + turbulence field. The helper returns
+      // m/s-scale wind; blend it as acceleration toward that wind so pieces
+      // swirl/lift without snapping to full speed instantly.
+      getTornadoWind(debrisTornado, piece.mesh.position, _debrisWind);
+      const blend = THREE.MathUtils.clamp(2.2 * dt, 0, 0.5);
+      piece.mesh.userData.velocity.lerp(_debrisWind, blend);
+      piece.mesh.userData.velocity.y += (14 + debrisTornado.class.size * 5) * dt * 0.35;
       const toTornado = debrisTornado.group.position.clone().sub(piece.mesh.position);
       toTornado.y = 0;
       const distance = toTornado.length();
-      const inwardDirection = distance > 0.001 ? toTornado.multiplyScalar(1 / distance) : new THREE.Vector3();
-      const tangentialDirection = new THREE.Vector3(-inwardDirection.z, 0, inwardDirection.x).multiplyScalar(debrisTornado.spinDirection);
-      const pull = THREE.MathUtils.clamp(30 / Math.max(distance, 2), 1.2, 9);
-      piece.mesh.userData.velocity.addScaledVector(inwardDirection, pull * dt * 10);
-      piece.mesh.userData.velocity.addScaledVector(tangentialDirection, pull * dt * 7);
-      piece.mesh.userData.velocity.y += (14 + debrisTornado.class.size * 5) * dt;
       if (distance <= Math.max(2, debrisTornado.coreRadius * 0.65)) piece.life = 0;
     } else {
       piece.mesh.userData.velocity.y -= 18 * dt;
@@ -4475,8 +4427,8 @@ function applyVehicleTier(index) {
 }
 scene.add(vehicleGroup);
 applyVehicleTier(0);
-const TORNADO_DANGER_RADIUS = 40;
-const TORNADO_PROBE_RADIUS = 28;
+const TORNADO_DANGER_RADIUS = 63.5;
+const TORNADO_PROBE_RADIUS = 44.5;
 const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.9, 0.85, 1, 0.2];
 const damageRadiusByTier = [1, 0.875, 0.75, 0.5, 1, 0.5];
 const nearbyRadiusByTier = [1.5, 1.25, 1.0, 1.0, 1.5, 1.0];
@@ -4501,7 +4453,7 @@ const TORNADO_BOUNDS = Object.freeze({
   minZ: WORLD_BOUNDS.minZ,
   maxZ: WORLD_BOUNDS.maxZ
 });
-const TORNADO_OUTER_ZONE_WIDTH = 10;
+const TORNADO_OUTER_ZONE_WIDTH = 16;
 const VORTEX_TANGENTIAL_SCALE = 2.8;
 const VORTEX_RADIAL_SUCTION_SCALE = 2.0;
 const VORTEX_OUTER_SUCTION_SCALE = 1.2;
@@ -4877,12 +4829,12 @@ function createTornadoSubVortices(tornadoClass, parentGroup) {
   const count = tornadoClass.size > 1.75 ? 3 : tornadoClass.size >= 1.25 ? 2 : 0;
   const list = [];
   if (!parentGroup || count === 0) return list;
-  const subFunnelGeometry = new THREE.CylinderGeometry(3.2, 0.9, 80, 28, 28, true);
+  const subFunnelGeometry = new THREE.CylinderGeometry(5.1, 1.4, 83, 28, 28, true);
   for (let i = 0; i < count; i++) {
     const seed = Math.random() * 500;
     const funnelMaterial = buildFunnelMaterial({colorTop: 0x959b9f, colorBottom: 0x858a8e,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});    
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
-    funnel.position.y = 40;
+    funnel.position.y = 41.5;
     funnel.castShadow = false;
     funnel.receiveShadow = false;
     parentGroup.add(funnel);
@@ -4892,7 +4844,7 @@ function createTornadoSubVortices(tornadoClass, parentGroup) {
     parentGroup.add(dust);
     list.push({
       angle: Math.random() * Math.PI * 2,
-      radius: THREE.MathUtils.randFloat(14, 20) * Math.min(1.15, tornadoClass.size),
+      radius: THREE.MathUtils.randFloat(22.2, 31.7) * Math.min(1.15, tornadoClass.size),
       orbitSpeed: THREE.MathUtils.randFloat(0.7, 1.35),
       spinSpeed: THREE.MathUtils.randFloat(3, 6),
       strength: THREE.MathUtils.randFloat(0.9, 1.35),
@@ -4942,17 +4894,17 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const seed = Math.random() * 500;
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
   const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0x959b9f,colorBottom: 0x858a8e,turbulence: 0.42,twist: 3.2,seed,opacity: 1});  
-  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(22.5,6.3,82, 56, 48, true),outerFunnelMaterial);
-  funnel.position.y = 41;
+  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(35,10,85, 56, 48, true),outerFunnelMaterial);
+  funnel.position.y = 42.5;
   funnel.castShadow = true;
   funnel.receiveShadow = false;
   group.add(funnel);
   const dustMaterial = buildDustMaterial(seed + 71);
-  const tornadoDust = new THREE.Mesh(new THREE.CylinderGeometry(14, 2.5, 2.2, 80, 6, true), dustMaterial);
+  const tornadoDust = new THREE.Mesh(new THREE.CylinderGeometry(22.2, 4.0, 2.2, 80, 6, true), dustMaterial);
   tornadoDust.position.y = 1.1;
   group.add(tornadoDust);
   const hazeMaterial = new THREE.MeshBasicMaterial({ color: 0xcdd6e0, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false });
-  const haze = new THREE.Mesh(new THREE.CircleGeometry(26, 32), hazeMaterial);
+  const haze = new THREE.Mesh(new THREE.CircleGeometry(34.7, 32), hazeMaterial);
   haze.rotation.x = -Math.PI / 2;
   haze.position.y = 0.4;
   group.add(haze);
@@ -4973,7 +4925,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
 
   // FIXED constant, no tornadoClass.size multiplier here — the group's own
   // scale (3*size, size, 3*size) already grows this with class, same as the funnel.
-  const baseRadius = isTinySubtornado ? 34 : 62;
+  const baseRadius = isTinySubtornado ? 54 : 82.7;
   const cloudShells = [];
 
   for (let s = 0; s < shellCount; s++) {
@@ -5017,14 +4969,14 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   cloudShells.push(topShellGroup);
 
   if (!parent) {
-    cloudCluster.position.y = 62;
+    cloudCluster.position.y = 67;
     if (tornadoClass.size < 1) cloudCluster.scale.y /= tornadoClass.size;
     cloudCluster.rotation.y = Math.random() * Math.PI * 2;
     group.add(cloudCluster);
   }
 
   const wallCloudMaterial = buildWallCloudMaterial(seed + 12);
-  const wallCloud = new THREE.Mesh(new THREE.CircleGeometry(11, 40), wallCloudMaterial);
+  const wallCloud = new THREE.Mesh(new THREE.CircleGeometry(14.7, 40), wallCloudMaterial);
   wallCloud.rotation.x = Math.PI / 2;
   wallCloud.position.y = cloudCluster.position.y - 3;
   group.add(wallCloud);
@@ -5033,7 +4985,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   dangerRing.scale.set(1 / 3, 1 / 3, 1 / 3);
   dangerRing.position.y = 0.05;
   group.add(dangerRing);
-  const probeZone = new THREE.Mesh(new THREE.RingGeometry(9, 9.4, 64), new THREE.MeshBasicMaterial({ color: 0x4dff88, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }));
+  const probeZone = new THREE.Mesh(new THREE.RingGeometry(14.3, 14.9, 64), new THREE.MeshBasicMaterial({ color: 0x4dff88, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }));
   probeZone.rotation.x = -Math.PI / 2;
   probeZone.scale.set(1 / 3, 1 / 3, 1 / 3);
   probeZone.position.y = 0.06;
@@ -5948,6 +5900,7 @@ function resolveBypassCollision(){
   }
 }
 const _tOff=new THREE.Vector3(),_tRad=new THREE.Vector3(),_tTan=new THREE.Vector3(),_tFwd=new THREE.Vector3(),_prevPos=new THREE.Vector3(),_gravity=new THREE.Vector3(0,-18.8,0);
+const _debrisWind = new THREE.Vector3();
 const _nearest={tornado:null,distance:Infinity};
 function getNearestTornado(){
   let best=null,bd=Infinity;

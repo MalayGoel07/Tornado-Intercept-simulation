@@ -3,7 +3,7 @@ from typing import Dict, List, Optional
 
 # Mirrors TORNADO_PROBE_RADIUS in main.js - the zone in which a deployed
 # probe is meaningfully "in the storm" for reward purposes.
-PROBE_RADIUS_BASE = 28
+PROBE_RADIUS_BASE = 44.5
 
 # Mirrors the .reward field on TORNADO_CLASSES in main.js.
 TORNADO_CLASS_REWARD = {
