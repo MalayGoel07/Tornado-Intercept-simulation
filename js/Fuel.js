@@ -162,6 +162,15 @@ export function createFuelSystem({
     if (fraction <= FUEL_CRITICAL_FRACTION) fuelBarFillEl.style.background = 'linear-gradient(90deg,#ff5c3d,#c72a1a)';
     else if (fraction <= FUEL_WARNING_FRACTION) fuelBarFillEl.style.background = 'linear-gradient(90deg,#ffcf3d,#c78a1a)';
     else fuelBarFillEl.style.background = 'linear-gradient(90deg,#3ddc5a,#2fa845)';
+    // --- new storm-cab HUD: mirror into hull-style fuel meter (replaces unit-name) ---
+    const newFill = document.getElementById('fuelFill');
+    const newValue = document.getElementById('fuelValue');
+    const newMeter = document.getElementById('fuelMeter');
+    if (newFill) newFill.style.width = `${pct}%`;
+    if (newValue) newValue.textContent = `${pct}`;
+    if (newMeter) newMeter.dataset.level = fraction <= FUEL_CRITICAL_FRACTION ? 'empty' : fraction <= FUEL_WARNING_FRACTION ? 'low' : 'ok';
+    // hide the old floating fuel widget when the new cab HUD is mounted
+    if (newFill && typeof fuelHUD !== 'undefined' && fuelHUD) fuelHUD.style.display = 'none';
     if (fraction <= FUEL_CRITICAL_FRACTION) {
       fuelWarningToast.className = 'critical';
       fuelWarningToast.textContent = 'CRITICAL FUEL — FIND A GAS STATION';
