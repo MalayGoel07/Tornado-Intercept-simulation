@@ -19,6 +19,15 @@ import { createNetworkSystem } from './network.js';
 import { createRemotePlayerRenderer } from './remotePlayers.js';
 import { createRemoteProbeRenderer } from './remoteProbes.js';
 import { createIndustrialArea } from './industrial.js';
+import { createRoadKit } from './roads.js';
+import { createBypassKit } from './bypass.js';
+import {
+  computeServiceLayout, createHouseKit, createHouseManager,
+  worldColliders, resolveColliders,
+  buildGasStationMesh, buildRepairShopMesh,
+  GAS_INTERACTION_RADIUS, REPAIR_INTERACTION_RADIUS, REPAIR_INTERACTION_LOCAL
+} from './buildings.js';
+
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
 const gameLoadingScreen = document.getElementById('gameLoadingScreen');
@@ -212,7 +221,7 @@ ssaoPass.kernelRadius = 2;
 ssaoPass.minDistance = 0.005;
 ssaoPass.maxDistance = 0.06;
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.16, 0.45, 1.05);
-ssaoPass.enabled = false;
+ssaoPass.enabled = true;
 composer.addPass(renderPass);
 composer.addPass(ssaoPass);
 composer.addPass(bloomPass);
@@ -617,7 +626,7 @@ const BYPASS_SIDES = ['W', 'E'];
 const BYPASS_COLLIDERS = [];
 const BYPASS_RAMP_US = { N: [], S: [], E: [], W: [] };
 let BYPASS_SPECIAL_RAMP = null;
-const RING_ROAD_WIDTH = 4;
+const RING_ROAD_WIDTH = 8;
 const RING_ROAD_SEGMENTS = [];
 const RING_SPURS = [];
 const ROAD_SIDEWALK_WIDTH = 1.7;
@@ -638,20 +647,8 @@ const lampGlowMaterial = new THREE.MeshStandardMaterial({ color: 0xffe5a8, emiss
 const streetLamps = [];
 const windowMaterial = new THREE.MeshStandardMaterial({color: 0x9dc8e8,emissive: 0x18334a,emissiveIntensity: 0.35,roughness: 0.28,metalness: 0.15,});
 const roofMaterial = new THREE.MeshStandardMaterial({ color: 0x4c4140, roughness: 1 });
-const doorMaterial = new THREE.MeshStandardMaterial({ color: 0x2d241e, roughness: 0.72, metalness: 0.08 });
-const buildingMaterials = [
-  new THREE.MeshStandardMaterial({ color: 0x9b6f52, roughness: 0.9 }),
-  new THREE.MeshStandardMaterial({ color: 0x687d8c, roughness: 0.85 }),
-  new THREE.MeshStandardMaterial({ color: 0x927f67, roughness: 0.9 }),
-];
-const houseTrimMaterial = new THREE.MeshStandardMaterial({color: 0xd4d0c4,roughness: 0.78});
-const houseRoofMaterial = new THREE.MeshStandardMaterial({color: 0x34383b,roughness: 0.92});
-const houseWoodMaterial = new THREE.MeshStandardMaterial({color: 0x59402e,roughness: 0.8});
-const houseGlassMaterial = new THREE.MeshStandardMaterial({color: 0x9dc8e8,emissive: 0x163044,emissiveIntensity: 0.3,roughness: 0.2,metalness: 0.08});
 const litWindowMaterial = new THREE.MeshStandardMaterial({color: 0xffe3a0,emissive: 0xffb84d,emissiveIntensity: 0,roughness: 0.35,metalness: 0.05});
 const LIT_WINDOW_CHANCE = 0.3;
-const houseGarageMaterial = new THREE.MeshStandardMaterial({color: 0x303437,roughness: 0.75});
-const houseMetalMaterial = new THREE.MeshStandardMaterial({color: 0x73777a,roughness: 0.62,metalness: 0.45});
 const roadCurbMaterial = new THREE.MeshStandardMaterial({ color: 0xbdb9ac, roughness: 0.85 });
 const roadGutterMaterial = new THREE.MeshStandardMaterial({ color: 0x2c2e30, roughness: 0.9 });
 const roadDrainMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1c1e, roughness: 0.6, metalness: 0.4 });
@@ -659,23 +656,6 @@ const stopLineMaterial = new THREE.MeshStandardMaterial({ color: 0xe8e5d8, rough
 const signPostMaterial = new THREE.MeshStandardMaterial({ color: 0x8b8d8f, metalness: 0.7, roughness: 0.35 });
 const stopSignMaterial = new THREE.MeshStandardMaterial({ color: 0xb5121b, roughness: 0.55, metalness: 0.1 });
 const stopSignTrimMaterial = new THREE.MeshStandardMaterial({ color: 0xf1efe6, roughness: 0.5 });
-const sidingTextures = [
-  createSurfaceTexture('#9b6f52', ['#7f5a41', '#b1815f', '#8c6349'], 3, 22),
-  createSurfaceTexture('#687d8c', ['#54656f', '#7a92a3', '#5f717d'], 3, 22),
-  createSurfaceTexture('#927f67', ['#786655', '#a5917a', '#8a7561'], 3, 22),
-];
-buildingMaterials.forEach((mat, i) => { mat.map = sidingTextures[i]; mat.needsUpdate = true; });
-const shingleTexture = createSurfaceTexture('#34383b', ['#25282a', '#404448', '#2c2f31'], 10, 30);
-houseRoofMaterial.map = shingleTexture;
-houseRoofMaterial.needsUpdate = true;
-const brickFoundationTexture = createSurfaceTexture('#8a7e72', ['#6f6459', '#a09284', '#7a6e62'], 20, 4);
-houseTrimMaterial.map = null;
-const foundationMaterial = new THREE.MeshStandardMaterial({ color: 0xb7ada0, map: brickFoundationTexture, roughness: 0.88 });
-const shutterMaterial = new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.75 });
-const gutterMaterial = new THREE.MeshStandardMaterial({ color: 0x54595d, metalness: 0.5, roughness: 0.4 });
-const ventMaterial = new THREE.MeshStandardMaterial({ color: 0x1c1e20, roughness: 0.7, metalness: 0.2 });
-const mailboxPostMaterial = new THREE.MeshStandardMaterial({ color: 0x3c3f42, metalness: 0.4, roughness: 0.5 });
-const mailboxMaterial = new THREE.MeshStandardMaterial({ color: 0x2e5f3b, roughness: 0.55, metalness: 0.15 });
 const _lampMatrix = new THREE.Matrix4();
 const _lampQuat = new THREE.Quaternion();
 const _lampEuler = new THREE.Euler();
@@ -866,8 +846,15 @@ function generateRoads(count, spacing, roadLength, centerX = 0, centerZ = 0) {
 }
 generateRoads(ROAD_LAYOUT.count, ROAD_LAYOUT.spacing, ROAD_LAYOUT.length);
 generateRoads(ROAD_LAYOUT.count, ROAD_LAYOUT.spacing, ROAD_LAYOUT.length, REGIONS.northCity.centerX, REGIONS.northCity.centerZ);
-addRoad(new THREE.Vector3(0, 0, groundSize * 0.42), new THREE.Vector3(900, 1, ROAD_LAYOUT.halfWidth * 2));
-addRoad(new THREE.Vector3(groundSize * 0.42, 0, 0), new THREE.Vector3(ROAD_LAYOUT.halfWidth * 2, 1, 900));
+
+const roadKit = createRoadKit({
+  scene, labTex, createSurfaceTexture, createBatcher, addStreetLamp, streetLamps, terrainHeightAt,
+  isOnOtherRoad: (x, z) => isPointOnRoad(x, z, 0.4),
+  inWater: (x, z) => isRiverOrLakeAt(x, z),
+  nearWater: (x, z) => terrainDistanceToRiver(x, z) < RIVER_BANK_OFFSET + 70 ||
+    Math.hypot((x - LAKE.centerX) / LAKE.radiusX, (z - LAKE.centerZ) / LAKE.radiusZ) < 1.4,
+  onMaterial: (m) => applyWetShader(m, { darken: 0.3, rough: 0.05, metal: 0.55, scale: 0.06 })
+});
 
 const bypassGroup=new THREE.Group();
 scene.add(bypassGroup);
@@ -894,13 +881,6 @@ function bLocal(side, x, z) {
 }
 function bSize(side, along, across, h) {
   return bAxis(side) === 'x' ? { x: along, y: h, z: across } : { x: across, y: h, z: along };
-}
-function addBypassBox(size, pos, material, angle = 0, tiltAxis = 'x') {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), material);
-  m.position.set(pos.x, pos.y, pos.z);
-  if (tiltAxis === 'x') m.rotation.x = angle; else m.rotation.z = angle;
-  bypassGroup.add(m);
-  return m;
 }
 function addBypassBarrierSegment(x, surfaceY, z, length, rotationY = 0) {
   const g = new THREE.Group();
@@ -936,119 +916,36 @@ function addBypassPierAt(x,z,surfaceY,axis){
   cap.position.y=capBot+capT/2;
   g.add(cap);
 }
-function addBypassDeckSide(side) {
-  const axis = bAxis(side), len = BYPASS.uMax - BYPASS.uMin, uMid = (BYPASS.uMin + BYPASS.uMax) / 2;
-  const rampUs = [...BYPASS.rampUs].sort((a, b) => a - b);
-  const c = bWorld(side, uMid, 0);
-  addBypassBox(bSize(side, len, BYPASS.width, 0.7), { x: c.x, y: BYPASS.deckY, z: c.z }, bypassRoadMat);
-  for (const o of [-0.09, 0.09]) { const p = bWorld(side, uMid, o); addBypassBox(bSize(side, len, 0.1, 0.03), { x: p.x, y: BYPASS.deckY + 0.39, z: p.z }, bypassYellowLineMat); }
-  const eo = BYPASS.width / 2 - 0.8;
-  for (const o of [-eo, eo]) { const p = bWorld(side, uMid, o); addBypassBox(bSize(side, len, 0.18, 0.04), { x: p.x, y: BYPASS.deckY + 0.38, z: p.z }, bypassLineMat); }
-  const rotY = axis === 'x' ? 0 : Math.PI / 2, gap = 18;
-  for (const es of [-1, 1]) {
-    let start = BYPASS.uMin;
-    const put = (a, b) => { if (b - a > 0.5) { const p = bWorld(side, (a + b) / 2, es * BYPASS.width / 2); addBypassBarrierSegment(p.x, BYPASS_DECK_SURFACE_Y, p.z, b - a, rotY); } };
-    for (const ru of rampUs) { put(start, ru - gap / 2); start = ru + gap / 2; }
-    put(start, BYPASS.uMax);
-  }
-  // end walls so you can't drive off the ends
-  for (const u of [BYPASS.uMin, BYPASS.uMax]) {
-    const p = bWorld(side, u, 0);
-    addBypassBox(bSize(side, 0.6, BYPASS.width, 1.1), { x: p.x, y: BYPASS_DECK_SURFACE_Y + 0.55, z: p.z }, bypassBarrierMat);
-  }
-  for (let u = BYPASS.uMin + 20; u < BYPASS.uMax; u += BYPASS.pierSpacing) {
-    if (rampUs.some(r => Math.abs(u - r) < 24)) continue;
-    const p = bWorld(side, u, 0);
-    addBypassPierAt(p.x, p.z, BYPASS_DECK_SURFACE_Y, axis === 'x' ? 'z' : 'x');
-  }
-  for (let u = BYPASS.uMin + 40; u < BYPASS.uMax; u += BYPASS.pierSpacing * 2) for (const es of [-1, 1]) {
-    const p = bWorld(side, u, es * (BYPASS.width / 2 - 1.3));
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 3.4, 8), lampPoleMaterial);
-    pole.position.set(p.x, BYPASS_DECK_SURFACE_Y + 1.7, p.z);
-    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), lampGlowMaterial);
-    glow.position.set(p.x, BYPASS_DECK_SURFACE_Y + 3.4, p.z);
-    bypassGroup.add(pole); bypassGroup.add(glow);
-  }
-}
-function addBypassRampSide(side, rampU) {
-  const axis = bAxis(side), depth = BYPASS.rampDepth, bottomY = BYPASS.rampBottomY, topY = BYPASS.deckY;
-  const dy = topY - bottomY, len = Math.hypot(depth, dy), angle = -Math.atan2(dy, depth);
-  // For N/S sides the ramp runs along z (tilt about x); for E/W it runs along x (tilt about z).
-  // A ramp descending toward -x/-z needs the opposite tilt sign, so flip it per side.
-  const tilt = axis === 'x' ? (bSign(side) > 0 ? angle : -angle) : (bSign(side) > 0 ? -angle : angle);
-  const tiltAxis = axis === 'x' ? 'x' : 'z';
-  const rs = (l, w, h) => axis === 'x' ? { x: w, y: h, z: l } : { x: l, y: h, z: w };
-  const cp = bWorld(side, rampU, -depth / 2);
-  addBypassBox(rs(len, BYPASS.width, 0.7), { x: cp.x, y: bottomY + dy / 2, z: cp.z }, bypassRoadMat, tilt, tiltAxis);
-  for (let i = 0; i < 9; i++) {
-    const t = (i + 0.5) / 9, p = bWorld(side, rampU, -depth + depth * t);
-    addBypassBox(rs(6, 0.18, 0.04), { x: p.x, y: bottomY + dy * t + 0.4, z: p.z }, bypassLineMat, tilt, tiltAxis);
-  }
-  const railLen = len - 10;
-  for (const s of [-1, 1]) {
-    const p = bWorld(side, rampU + s * BYPASS.width / 2, -depth + (railLen / 2) * (depth / len));
-    const g = new THREE.Group();
-    g.position.set(p.x, bottomY + dy * (railLen / (2 * len)) + 0.3, p.z);
-    if (tiltAxis === 'x') g.rotation.x = tilt; else g.rotation.z = tilt;
-    bypassGroup.add(g);
-    for (const [h, w, y, mat] of [[0.5, 0.62, 0.25, bypassBarrierMat], [0.36, 0.4, 0.68, bypassBarrierMat], [0.14, 0.26, 0.93, bypassBarrierCapMat]]) {
-      const r = rs(railLen, w, h);
-      const m = new THREE.Mesh(new THREE.BoxGeometry(r.x, r.y, r.z), mat);
-      m.position.y = y; g.add(m);
-    }
-  }
-  const wingLen = depth * 0.4, steps = 6;
-  for (const s of [-1, 1]) for (let i = 0; i < steps; i++) {
-    const vMid = -depth + wingLen * (i + 0.5) / steps, yMid = bottomY + dy * ((vMid + depth) / depth);
-    const h = Math.max(0.15, Math.min(yMid, 3.2)), p = bWorld(side, rampU + s * (BYPASS.width / 2 + 0.35), vMid);
-    const r = rs(wingLen / steps + 0.05, 0.45, h);
-    const m = new THREE.Mesh(new THREE.BoxGeometry(r.x, r.y, r.z), bypassAbutmentMat);
-    m.position.set(p.x, h / 2, p.z);
-    bypassGroup.add(m);
-  }
-  for (let i = 0; i < 9; i++) {
-    const t = (i + 0.5) / 9, y = bottomY + dy * t;
-    if (y < 2) continue;
-    const p = bWorld(side, rampU, -depth + depth * t);
-    addBypassPierAt(p.x, p.z, y + 0.35, axis);
-  }
-  const pad = bWorld(side, rampU, -depth - 4);
-  addBypassBox(rs(18, BYPASS.width + 8, 0.25), { x: pad.x, y: bottomY, z: pad.z }, bypassRoadMat);
-  return { side, rampU, bottomWorld: bWorld(side, rampU, -depth) };
-}
+
+const bypassKit = createBypassKit({
+  BYPASS, bWorld, bAxis, bSign, bypassGroup, deckSurfaceY: BYPASS_DECK_SURFACE_Y, colliders: BYPASS_COLLIDERS,
+  roadKit, createBatcher, addBypassPierAt, addBypassBarrierSegment, lampPoleMaterial, lampGlowMaterial,
+  barrierMat: bypassBarrierMat, barrierCapMat: bypassBarrierCapMat, ringHalf: RING_ROAD_WIDTH / 2
+});
 function buildBypassLoop() {
   for (const side of BYPASS_SIDES) {
-    addBypassDeckSide(side);
+    bypassKit.buildDeckSide(side);
     BYPASS_RAMP_US[side] = [...BYPASS.rampUs];
-    BYPASS.rampUs.forEach(u => addBypassRampSide(side, u));
+    BYPASS.rampUs.forEach(u => bypassKit.buildRampSide(side, u));
   }
 }
 buildBypassLoop();
 const BYPASS_CURVE_SEGMENTS=[];
 
 function addRingRoadSegment(ax, az, bx, bz, width) {
-  const len = Math.hypot(bx - ax, bz - az), g = new THREE.Group();
-  g.position.set((ax + bx) / 2, 0, (az + bz) / 2);
-  g.rotation.y = -Math.atan2(bz - az, bx - ax);
-  const s = new THREE.Mesh(new THREE.PlaneGeometry(len, width), roadMaterial);
-  s.rotation.x = -Math.PI / 2; s.position.y = 0.05; g.add(s);
-  const n = Math.max(2, Math.round(len / 6));
-  for (let i = 0; i < n; i++) {
-    const d = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.12), roadLineMaterial);
-    d.rotation.x = -Math.PI / 2; d.position.set(((i + 0.5) / n - 0.5) * len, 0.09, 0); g.add(d);
-  }
-  scene.add(g);
   RING_ROAD_SEGMENTS.push({ ax, az, bx, bz, halfWidth: width / 2 });
 }
 function buildRingRoad(r) {
   const rnd = createSeededRandom(4242);
   const c = [[-r, -r], [r, -r], [r, r], [-r, r], [-r, -r]];
   for (let i = 0; i < 4; i++) addRingRoadSegment(c[i][0], c[i][1], c[i + 1][0], c[i + 1][1], RING_ROAD_WIDTH);
+  roadKit.addPath(c.slice(0, 4).map(p => ({ x: p[0], z: p[1] })), { width: RING_ROAD_WIDTH, kind: 'rural', radius: 46, closed: true });
   for (let i = 0; i < 12; i++) {
     const side = Math.floor(rnd() * 4), t = (rnd() * 1.8 - 0.9) * r, L = 40 + rnd() * 110, outward = rnd() < 0.5 ? 1 : -1;
     const pts = side === 0 ? [t, -r, 0, -outward] : side === 1 ? [r, t, outward, 0] : side === 2 ? [t, r, 0, outward] : [-r, t, -outward, 0];
     const ex = pts[0] + pts[2] * L, ez = pts[1] + pts[3] * L;
     addRingRoadSegment(pts[0], pts[1], ex, ez, RING_ROAD_WIDTH * 0.85);
+    roadKit.addPath([{ x: pts[0], z: pts[1] }, { x: ex, z: ez }], { width: RING_ROAD_WIDTH * 0.85, kind: 'rural' });
     RING_SPURS.push({ a: new THREE.Vector2(pts[0], pts[1]), b: new THREE.Vector2(ex, ez), width: RING_ROAD_WIDTH * 0.85 });
   }
 }
@@ -1252,51 +1149,57 @@ function buildOffroadNetwork(){
   }
   const segmentCrossesWater=(a,b)=>{
     const steps=Math.max(1,Math.ceil(a.distanceTo(b)/10));
-    for(let i=0;i<=steps;i++){
-      const t=i/steps;
-      if(isRiverOrLakeAt(THREE.MathUtils.lerp(a.x,b.x,t),THREE.MathUtils.lerp(a.y,b.y,t)))return true;
-    }
+    for(let i=0;i<=steps;i++){const t=i/steps;if(isRiverOrLakeAt(THREE.MathUtils.lerp(a.x,b.x,t),THREE.MathUtils.lerp(a.y,b.y,t)))return true;}
     return false;
   };
-  const leg=(a,b,lift=0)=>{
+  const registerLeg=(a,b)=>{
     if(segmentCrossesWater(a,b))console.warn('Road crosses water:',a,b);
-    addStraightRoad(a,b,8,lift);
+    registerRoadSegment(a,b,8);
     OFFROAD_LEGS.push({a,b,width:8});
   };
+  const leg=(a,b)=>{registerLeg(a,b);roadKit.addPath([a,b],{width:8,kind:'rural'});};
+  const km=(a,b)=>(a.distanceTo(b)/1000).toFixed(1)+' km';
+  const signAt=(a,b,dist,title,sub)=>{
+    const ex=b.x-a.x,ez=b.y-a.y,L=Math.hypot(ex,ez),ux=ex/L,uz=ez/L,off=11;
+    roadKit.addSign(a.x+ux*dist-uz*off,a.y+uz*dist+ux*off,Math.atan2(-ux,-uz),title,sub);
+  };
+  const addRoute=(points,label)=>{
+    VILLAGE_CONNECTOR_ROUTES.push(points);
+    for(let i=0;i<points.length-1;i++)registerLeg(points[i],points[i+1]);
+    roadKit.addPath(points,{width:8,kind:'rural',radius:60});
+    if(label)signAt(points[0],points[1],90,label,km(points[0],points[points.length-1]));
+  };
 
-  // north-city ramp feet -> city road grid
   for(const side of BYPASS_SIDES) for(const u of BYPASS.rampUs){
     const foot=bWorld(side,u,-BYPASS.rampDepth);
     if(foot.z<REGIONS.northCity.centerZ-cityEdge)continue;
     addStraightRoad(V2(Math.sign(foot.x)*cityEdge,foot.z),V2(foot.x+Math.sign(foot.x)*4,foot.z),8);
   }
-  // direct highway main city -> north city
   const hwA=V2(0,RING_ROAD_RADIUS+lip), hwB=V2(0,REGIONS.northCity.centerZ-cityEdge);
-  addStraightRoad(hwA,hwB,14);
+  addStraightRoad(hwA,hwB,14,0,{lamps:true});
   EXPRESSWAY_SEGMENTS.push({a:hwA,b:hwB,halfWidth:7});
+  signAt(hwA,hwB,140,'NORTH CITY',km(hwA,hwB));
+  signAt(hwB,hwA,140,'MAIN CITY',km(hwA,hwB));
 
-  const addRoute=(points)=>{
-    VILLAGE_CONNECTOR_ROUTES.push(points);
-    for(let i=0;i<points.length-1;i++)leg(points[i],points[i+1]);
-  };
-  addRoute([V2(-cityEdge,350),V2(-1100,350),V2(-1100,2850),V2(LAB_POSITION.x,LAB_POSITION.z)]);
-  addRoute([V2(cityEdge,350),V2(1100,350),V2(1100,2450)]);
-  const northVillageBridgeRoute = [V2(1100,2450), NORTH_RIVER_BRIDGE.start, NORTH_RIVER_BRIDGE.end, V2(1400,2850)];
+  addRoute([V2(-cityEdge,350),V2(-1100,350),V2(-1100,2850),V2(LAB_POSITION.x,LAB_POSITION.z)],'STORM LAB');
+  addRoute([V2(cityEdge,350),V2(1100,350),V2(1100,2450)],'EAST VILLAGE');
+  const northVillageBridgeRoute=[V2(1100,2450),NORTH_RIVER_BRIDGE.start,NORTH_RIVER_BRIDGE.end,V2(1400,2850)];
   VILLAGE_CONNECTOR_ROUTES.push(northVillageBridgeRoute);
-  leg(northVillageBridgeRoute[0], northVillageBridgeRoute[1]);
+  leg(northVillageBridgeRoute[0],northVillageBridgeRoute[1]);
   createNorthRiverBridge();
-  leg(northVillageBridgeRoute[2], northVillageBridgeRoute[3]);
+  leg(northVillageBridgeRoute[2],northVillageBridgeRoute[3]);
   addRoute([V2(1400,2850),V2(VILLAGE_CENTER.x,VILLAGE_CENTER.z)]);
-  addRoute([V2(-RING_ROAD_RADIUS,0),V2(-1250,0),V2(-1250,500),V2(VILLAGE_CENTERS[1].x,VILLAGE_CENTERS[1].z)]);
-  addRoute([V2(RING_ROAD_RADIUS,0),V2(1050,0),V2(1050,RIVER_BRIDGE.z)]);
-
+  addRoute([V2(-RING_ROAD_RADIUS,0),V2(-1250,0),V2(-1250,500),V2(VILLAGE_CENTERS[1].x,VILLAGE_CENTERS[1].z)],'WEST VILLAGE');
+  addRoute([V2(RING_ROAD_RADIUS,0),V2(1050,0),V2(1050,RIVER_BRIDGE.z)],'RIVER BRIDGE');
   leg(V2(1050,RIVER_BRIDGE.z),V2(RIVER_BRIDGE.startX,RIVER_BRIDGE.z));
   createRiverBridge();
   leg(V2(RIVER_BRIDGE.endX,RIVER_BRIDGE.z),V2(2150,RIVER_BRIDGE.z));
   addRoute([V2(2150,RIVER_BRIDGE.z),V2(2100,RIVER_BRIDGE.z),V2(2100,VILLAGE_CENTERS[2].z),V2(VILLAGE_CENTERS[2].x,VILLAGE_CENTERS[2].z)]);
   addRoute([V2(2100,RIVER_BRIDGE.z),V2(2100,2850),V2(VILLAGE_CENTER.x,VILLAGE_CENTER.z)]);
-
-  leg(V2(1450,RIVER_BRIDGE.z),V2(INDUSTRIAL_CENTER.x,INDUSTRIAL_CENTER.z));
+  const indA=V2(1450,RIVER_BRIDGE.z), indB=V2(INDUSTRIAL_CENTER.x,INDUSTRIAL_CENTER.z);
+  leg(indA,indB);
+  signAt(indA,indB,80,'MERIDIAN WORKS',km(indA,indB));
+  roadKit.finalize();
 }
 buildOffroadNetwork();
 
@@ -1532,6 +1435,48 @@ function roadsideSpotClear(p, r, away) {
       s.object.position.distanceTo(p) < r + (s.type === 'tower' ? 6 : Math.max(s.object.userData.collisionHalfWidth || 8, s.object.userData.collisionHalfDepth || 8)) + 6)) return false;
   return !FARM_PLOTS.some(f => Math.hypot(f.center.x - p.x, f.center.y - p.z) < Math.hypot(f.width, f.depth) / 2 + r + 4);
 }
+
+const houseKit = createHouseKit({
+  scene, structures, lampGlowMaterial, litWindowMaterial,
+  createSurfaceTexture, litWindowChance: LIT_WINDOW_CHANCE
+});
+const { addBuilding, buildingMaterials } = houseKit;
+
+const serviceLayout = computeServiceLayout({
+  roadLayout: ROAD_LAYOUT,
+  cityRegions: CITY_ROAD_REGIONS,
+  sidewalkWidth: ROAD_SIDEWALK_WIDTH,
+  curbWidth: ROAD_CURB_WIDTH,
+  houseCap: { mainCity: HOUSE_CAP, northCity: NORTH_CITY_HOUSE_CAP }
+});   // default seed is fixed, so every multiplayer client gets the identical layout
+
+const houseManager = createHouseManager({addBuilding, structures, slots: serviceLayout.houses});
+const SERVICE_COLLIDERS = [];
+const gasStations = [], repairShops = [];
+
+for (const g of serviceLayout.gasStations) {
+  const b = buildGasStationMesh();
+  b.group.position.set(g.x, 0, g.z);
+  b.group.rotation.y = g.rotationY;
+  scene.add(b.group);
+  SERVICE_COLLIDERS.push(...worldColliders(b.colliders, g.x, g.z, g.rotationY));
+  gasStations.push({ ...g, ...b });   // x, z, name, cityId, group, interactionRadius
+}
+
+for (const r of serviceLayout.repairShops) {
+  const b = buildRepairShopMesh();
+  b.group.position.set(r.x, 0, r.z);
+  b.group.rotation.y = r.rotationY;
+  scene.add(b.group);
+  SERVICE_COLLIDERS.push(...worldColliders(b.colliders, r.x, r.z, r.rotationY));
+  const c = Math.cos(r.rotationY), s = Math.sin(r.rotationY), L = REPAIR_INTERACTION_LOCAL;
+  repairShops.push({            // world-space interaction point (same rotation maths as worldColliders)
+    ...r, ...b,
+    interactX: r.x + L.x * c + L.z * s,
+    interactZ: r.z - L.x * s + L.z * c
+  });
+}
+
 function scatterRoadside(a, b, roadWidth, rnd, spacing, towerChance, houseChance) {
   const dx = b.x - a.x, dz = b.y - a.y, len = Math.hypot(dx, dz);
   if (len < 40) return;
@@ -1585,28 +1530,12 @@ function computeCityEdgePoint(target) {
   return new THREE.Vector2(target.x * scale, target.z * scale);
 }
 const labCityEdge = computeCityEdgePoint(LAB_POSITION);
-function addStraightRoad(from, to, width = 9, lift = 0) {
-  const dx = to.x - from.x, dz = to.y - from.y;
-  const len = Math.hypot(dx, dz);
-  const angle = Math.atan2(dz, dx);
-  const group = new THREE.Group();
-  group.position.set((from.x + to.x) / 2, 0, (from.y + to.y) / 2);
-  group.rotation.y = -angle;
-  const surface = new THREE.Mesh(new THREE.PlaneGeometry(len, width), roadMaterial);
-  surface.rotation.x = -Math.PI / 2;
-  surface.position.y = 0.05 + lift;
-  group.add(surface);
-  const stripeCount = Math.max(2, Math.round(len / 6));
-  for (let i = 0; i < stripeCount; i++) {
-    const t = (i + 0.5) / stripeCount - 0.5;
-    const stripe = new THREE.Mesh(new THREE.PlaneGeometry(3, 0.16), roadLineMaterial);
-    stripe.rotation.x = -Math.PI / 2;
-    stripe.position.set(t * len, 0.09 + lift, 0);
-    group.add(stripe);
-  }
-  scene.add(group);
+function registerRoadSegment(from, to, width) {
   RING_ROAD_SEGMENTS.push({ ax: from.x, az: from.y, bx: to.x, bz: to.y, halfWidth: width / 2 });
-  return group;
+}
+function addStraightRoad(from, to, width = 9, lift = 0, opts = {}) {
+  registerRoadSegment(from, to, width);
+  return roadKit.addPath([from, to], { width, lift, ...opts });
 }
 function bridgeHeightAt(x) {
   if (x < RIVER_BRIDGE.startX || x > RIVER_BRIDGE.endX) return BRIDGE_APPROACH_Y;
@@ -1625,7 +1554,8 @@ function createRiverBridge() {
   const positions = geometry.attributes.position;
   for (let i = 0; i < positions.count; i++) positions.setZ(i, bridgeHeightAt(centerX + positions.getX(i)));
   geometry.computeVertexNormals();
-  const deck = new THREE.Mesh(geometry, roadMaterial);
+  roadKit.remapPlaneUV(geometry,length,RIVER_BRIDGE.width);
+  const deck = new THREE.Mesh(geometry, roadKit.roadMaterial(RIVER_BRIDGE.width,'highway'));
   deck.rotation.x = -Math.PI / 2;
   deck.position.set(centerX, 0, RIVER_BRIDGE.z);
   deck.receiveShadow = true;
@@ -1633,7 +1563,7 @@ function createRiverBridge() {
   scene.add(deck);
 
   // underside slab so the deck is visible from below
-  const slab = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x5b5e60, roughness: 0.9, side: THREE.BackSide }));
+  const slab = new THREE.Mesh(geometry.clone(), new THREE.MeshStandardMaterial({ color: 0x5b5e60, roughness: 0.9, side: THREE.BackSide }));
   slab.rotation.x = -Math.PI / 2;
   slab.position.set(centerX, -0.5, RIVER_BRIDGE.z);
   scene.add(slab);
@@ -1689,6 +1619,7 @@ function createRiverBridge() {
   });
 }
 function createNorthRiverBridge() {
+  
   const start = NORTH_RIVER_BRIDGE.start, end = NORTH_RIVER_BRIDGE.end;
   const dx = end.x - start.x, dz = end.y - start.y;
   const length = Math.hypot(dx, dz), angle = Math.atan2(dz, dx);
@@ -1697,10 +1628,9 @@ function createNorthRiverBridge() {
   group.position.set(centerX, NORTH_RIVER_BRIDGE.deckY, centerZ);
   group.rotation.y = -angle;
 
-  const deck = new THREE.Mesh(
-    new THREE.PlaneGeometry(length, NORTH_RIVER_BRIDGE.width, 24, 2),
-    roadMaterial
-  );
+  const deckGeo = new THREE.PlaneGeometry(length, NORTH_RIVER_BRIDGE.width, 24, 2);
+  roadKit.remapPlaneUV(deckGeo, length, NORTH_RIVER_BRIDGE.width);
+  const deck = new THREE.Mesh(deckGeo, roadKit.roadMaterial(NORTH_RIVER_BRIDGE.width, 'rural'));
   deck.rotation.x = -Math.PI / 2;
   deck.position.y = 0.03;
   deck.receiveShadow = true;
@@ -2101,7 +2031,6 @@ function addPerimeterRoad(radius, width = 10) {
   return corners;
 }
 const PERIMETER_RADIUS = groundSize * 0.46;
-addPerimeterRoad(PERIMETER_RADIUS, 10);
 if (BYPASS_SPECIAL_RAMP) {
   const b = BYPASS_SPECIAL_RAMP.bottomWorld;
   addStraightRoad(new THREE.Vector2(b.x, b.z), new THREE.Vector2(b.x, Math.sign(b.z) * PERIMETER_RADIUS), 9);
@@ -2136,7 +2065,6 @@ function addPerimeterBranches(radius, depth = 240, width = 7) {
     }
   }
 }
-addPerimeterBranches(PERIMETER_RADIUS, PERIMETER_RADIUS - BYPASS.ringDist - BYPASS.width / 2 - 12, 7);
 
 function isPointOnRoad(x, z, safetyMargin = 0) {
   const halfLength = ROAD_LAYOUT.length / 2 + safetyMargin;
@@ -2153,125 +2081,7 @@ function isPointOnRoad(x, z, safetyMargin = 0) {
   if(isPointOnDirtTrack(x, z, safetyMargin))return true;
   return false;
 }
-function bMat(x,y,z,rx=0,ry=0,rz=0){return new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz)),new THREE.Vector3(1,1,1));}
-function addBuilding(position,width,depth,height,materialIndex,rotation=0,drivewayLength=0,cityId=REGIONS.mainCity.id){
-  const building=new THREE.Group();
-  building.position.copy(position); building.rotation.y=rotation;
-  const swaps=Math.abs(Math.sin(rotation))>0.5;
-  building.userData.collisionHalfWidth=(swaps?depth:width)/2;
-  building.userData.collisionHalfDepth=(swaps?width:depth)/2;
-  building.userData.dimensions={width,depth,height,materialIndex};
-  const wallMaterial=buildingMaterials[materialIndex%buildingMaterials.length], twoStory=height>7;
-  const core=createBatcher(building,true), mid=createBatcher(building), near=createBatcher(building);
-  const P=(b,geo,mat,x,y,z,rx=0,ry=0,rz=0)=>b.add(geo,mat,bMat(x,y,z,rx,ry,rz));
-  const B=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
-  if(drivewayLength>0){
-    P(mid,B(2.8,0.045,drivewayLength),drivewayMaterial,0,0.025,depth/2+drivewayLength/2);
-    for(let i=0;i<3;i++)P(mid,B(2.82,0.01,0.03),houseGarageMaterial,0,0.05,depth/2+drivewayLength*((i+1)/4));
-    P(mid,new THREE.CylinderGeometry(0.035,0.045,0.95,8),mailboxPostMaterial,-1.7,0.475,depth/2+drivewayLength-0.3);
-    P(mid,new RoundedBoxGeometry(0.16,0.18,0.36,2,0.05),mailboxMaterial,-1.7,0.98,depth/2+drivewayLength-0.3);
-  }
-  P(core,new THREE.BoxGeometry(width,height,depth,3,3,3),wallMaterial,0,height/2,0);
-  if(twoStory)P(mid,B(width+0.05,0.1,depth+0.05),houseTrimMaterial,0,height*0.52,0);
-  P(mid,B(width+0.18,0.35,depth+0.18),foundationMaterial,0,0.18,0);
-  P(mid,B(width+0.12,0.12,depth+0.12),houseTrimMaterial,0,0.38,0);
-  const ventCount=Math.max(2,Math.round(width/5));
-  for(let i=0;i<ventCount;i++)P(mid,B(0.35,0.14,0.02),ventMaterial,((i+0.5)/ventCount-0.5)*width*0.85,0.28,depth/2+0.1);
-  const roofHeight=THREE.MathUtils.clamp(height*0.22,1.5,2.4), roofAngle=Math.atan2(roofHeight,width*0.5);
-  const roofGeo=B(width*0.59,0.22,depth+0.72);
-  P(core,roofGeo,houseRoofMaterial,-width*0.245,height+roofHeight*0.5,0,0,0,roofAngle);
-  P(core,roofGeo,houseRoofMaterial,width*0.245,height+roofHeight*0.5,0,0,0,-roofAngle);
-  for(const s of [-1,1])P(mid,B(0.09,0.09,depth+0.78),gutterMaterial,s*width*0.497,height-width*0.295*Math.tan(roofAngle)+0.02,0);
-  for(const z of [depth/2+0.38,-depth/2-0.38])P(mid,B(width*0.95,0.12,0.18),houseTrimMaterial,0,height+0.12,z);
-  P(core,B(width*0.1,0.2,depth+0.9),houseMetalMaterial,0,height+roofHeight,0);
-  P(mid,B(width*0.13,0.1,depth+0.96),houseTrimMaterial,0,height+roofHeight+0.1,0);
-  for(const zs of [-1,1])P(near,new THREE.CylinderGeometry(0.28,0.28,0.06,6),ventMaterial,0,height+roofHeight*0.55,zs*(depth/2+0.34),Math.PI/2,0,Math.PI/6);
-  const ww=Math.min(1.35,width*0.19), wh=Math.min(1.25,height*0.2);
-  const addWindow=(x,y,z,ry=0)=>{
-    const M=bMat(x,y,z,0,ry,0), w=(geo,mat,px,py,pz)=>near.add(geo,mat,M.clone().multiply(bMat(px,py,pz))), ft=0.09;
-    w(B(ww,wh,0.07),Math.random()<LIT_WINDOW_CHANCE?litWindowMaterial:houseGlassMaterial,0,0,0.025);
-    w(B(ww+0.16,ft,0.11),houseTrimMaterial,0,wh/2+0.05,0); w(B(ww+0.16,ft,0.11),houseTrimMaterial,0,-wh/2-0.05,0);
-    w(B(ww+0.3,0.06,0.16),houseTrimMaterial,0,-wh/2-0.13,0.03);
-    w(B(ft,wh+0.16,0.11),houseTrimMaterial,-ww/2-0.05,0,0); w(B(ft,wh+0.16,0.11),houseTrimMaterial,ww/2+0.05,0,0);
-    w(B(0.055,wh,0.12),houseTrimMaterial,0,0,0); w(B(ww,0.055,0.12),houseTrimMaterial,0,0,0);
-    for(const s of [-1,1])w(B(ww*0.42,wh+0.16,0.05),shutterMaterial,s*(ww/2+0.05+ww*0.24),0,-0.01);
-  };
-  const fwc=width>12?3:2, floorY=twoStory?[height*0.32,height*0.74]:[height*0.58];
-  for(const fy of floorY)for(let i=0;i<fwc;i++)addWindow(((i+1)/(fwc+1)-0.5)*width*0.72,fy,depth/2+0.055,0);
-  if(width>11)for(const fy of floorY){addWindow(-width*0.25,fy,-depth/2-0.055,Math.PI);addWindow(width*0.25,fy,-depth/2-0.055,Math.PI);}
-  if(depth>7){
-    const n=Math.max(2,Math.floor(depth/5));
-    for(const fy of floorY)for(let i=0;i<n;i++){const z=((i+1)/(n+1)-0.5)*depth*0.72;addWindow(-width/2-0.055,fy,z,Math.PI/2);addWindow(width/2+0.055,fy,z,-Math.PI/2);}
-  }
-  const dw=Math.min(1.15,width*0.15), dh=Math.min(2.25,height*0.4);
-  P(near,B(dw,dh,0.12),doorMaterial,0,dh/2+0.35,depth/2+0.07);
-  P(near,B(dw*0.3,dh*0.35,0.03),houseGlassMaterial,0,dh*0.72+0.35,depth/2+0.135);
-  P(near,B(dw+0.25,0.14,0.16),houseTrimMaterial,0,dh+0.42,depth/2+0.09);
-  P(near,B(0.13,dh,0.16),houseTrimMaterial,-dw/2-0.06,dh/2+0.35,depth/2+0.09);
-  P(near,B(0.13,dh,0.16),houseTrimMaterial,dw/2+0.06,dh/2+0.35,depth/2+0.09);
-  P(mid,new THREE.SphereGeometry(0.055,8,6),houseMetalMaterial,dw*0.27,dh*0.48+0.35,depth/2+0.15);
-  const pw=Math.min(width*0.42,5.5), rh=0.85;
-  P(mid,B(pw,0.18,1.65),houseWoodMaterial,0,0.1,depth/2+0.85);
-  P(mid,B(pw+0.25,0.14,1.8),houseRoofMaterial,0,3,depth/2+0.85);
-  for(const x of [-pw/2+0.35,-pw/6,pw/6,pw/2-0.35])P(mid,B(0.06,rh,0.06),houseTrimMaterial,x,rh/2+0.19,depth/2+1.6);
-  P(mid,B(pw-0.5,0.06,0.06),houseTrimMaterial,0,rh+0.19,depth/2+1.6);
-  for(const x of [-pw/2+0.25,pw/2-0.25])P(mid,B(0.18,1.7,0.18),houseTrimMaterial,x,0.95,depth/2+1.42);
-  P(mid,B(Math.min(1.7,pw*0.45),0.18,0.55),houseTrimMaterial,0,0.1,depth/2+1.9);
-  if(width>11){
-    const gw=width*0.32, gh=3;
-    P(near,B(gw,gh,0.13),houseGarageMaterial,width*0.27,gh/2+0.12,depth/2+0.08);
-    for(let i=0;i<5;i++)P(near,B(gw*0.88,0.045,0.15),houseMetalMaterial,width*0.27,0.35+i*(gh/5),depth/2+0.16);
-    P(mid,B(gw+0.16,0.12,0.17),houseTrimMaterial,width*0.27,gh+0.2,depth/2+0.08);
-    P(mid,B(0.12,0.16,0.08),lampGlowMaterial,width*0.27-gw/2-0.15,gh*0.75+0.12,depth/2+0.1);
-  }
-  if(height>6){
-    const cx=width*0.22,cy=height+roofHeight*0.65,cz=-depth*0.12;
-    P(near,B(0.65,1.5,0.65),houseTrimMaterial,cx,cy,cz);
-    P(mid,B(0.82,0.12,0.82),houseMetalMaterial,cx,cy+0.78,cz);
-    P(mid,B(0.58,0.1,0.58),houseTrimMaterial,cx,cy+0.86,cz);
-  }
-  const acX=-width*0.28,acZ=-depth/2-0.38;
-  P(mid,B(0.85,0.6,0.7),houseMetalMaterial,acX,0.9,acZ);
-  P(mid,B(0.92,0.08,0.76),houseTrimMaterial,acX,1.24,acZ);
-  P(mid,new THREE.CylinderGeometry(0.18,0.18,0.04,12),houseGarageMaterial,acX,0.9,acZ-0.36,Math.PI/2);
-  core.flush();
-  building.userData.lodFarDetails=mid.flush();
-  building.userData.lodDetails=near.flush();
-  scene.add(building);
-  structures.push({object:building,type:'building',destroyed:false,cityId});
-}
-function randomHousePlacement(width, depth, region = REGIONS.mainCity) {
-  const roadHalfWidth = ROAD_LAYOUT.halfWidth;
-  const roadHalfLength = ROAD_LAYOUT.length / 2;
-  for (let attempt = 0; attempt < 120; attempt++) {
-    const isHorizontal = Math.random() < 0.5;
-    const roadOffset = THREE.MathUtils.randInt(-ROAD_LAYOUT.count, ROAD_LAYOUT.count) * ROAD_LAYOUT.spacing;
-    const alongRoad = THREE.MathUtils.randFloat(-roadHalfLength + 22, roadHalfLength - 22);
-    if (Math.abs(alongRoad - Math.round(alongRoad / ROAD_LAYOUT.spacing) * ROAD_LAYOUT.spacing) < 20) continue;
-    const side = Math.random() < 0.5 ? -1 : 1;
-    const drivewayLength = THREE.MathUtils.randFloat(5, 12);
-    const centerOffset = roadHalfWidth + ROAD_SIDEWALK_WIDTH + drivewayLength + depth / 2;
-    const position = isHorizontal
-      ? new THREE.Vector3(region.centerX + alongRoad, 0, region.centerZ + roadOffset + side * centerOffset)
-      : new THREE.Vector3(region.centerX + roadOffset + side * centerOffset, 0, region.centerZ + alongRoad);
-    const rotation = isHorizontal ? (side > 0 ? Math.PI : 0) : (side > 0 ? -Math.PI / 2 : Math.PI / 2);
-    const nearSpawn = Math.hypot(position.x - region.centerX, position.z - region.centerZ) < 28;
-    const nearVillage = isNearVillage(position, 90);
-    const nearLab = position.distanceTo(LAB_POSITION) < 70;
-    const candidateRadius = Math.max(width, depth) / 2;
-    const nearHouse = structures.some((structure) => (structure.type === 'building' && !structure.destroyed && structure.object.position.distanceTo(position) < candidateRadius + Math.max(structure.object.userData.collisionHalfWidth || 8, structure.object.userData.collisionHalfDepth || 8) + 10));
-    if (!nearSpawn && !nearVillage && !nearLab && !nearHouse) return { position, rotation, drivewayLength };
-  }
-  return null;
-}
-function addRandomHouse(region = REGIONS.mainCity) {
-  const width = THREE.MathUtils.randFloat(20, 32);
-  const depth = THREE.MathUtils.randFloat(18, 28);
-  const placement = randomHousePlacement(width, depth, region);
-  if (!placement) return false;
-  addBuilding(placement.position, width, depth, THREE.MathUtils.randFloat(12, 18), THREE.MathUtils.randInt(0, buildingMaterials.length - 1), placement.rotation, placement.drivewayLength, region.id);
-  return true;
-}
+
 function createSeededRandom(seed) {
   let s = seed >>> 0;
   return function () {
@@ -2291,8 +2101,7 @@ try {
   console.warn('Could not fetch shared world seed (offline?) - using a local one:', err);
 }
 Math.random = createSeededRandom(WORLD_SEED);
-while (structures.filter((structure) => structure.type === 'building' && (structure.cityId || REGIONS.mainCity.id) === REGIONS.mainCity.id).length < HOUSE_CAP && addRandomHouse(REGIONS.mainCity)) {}
-while (structures.filter((structure) => structure.type === 'building' && structure.cityId === REGIONS.northCity.id).length < NORTH_CITY_HOUSE_CAP && addRandomHouse(REGIONS.northCity)) {}
+houseManager.populate(); 
 for(const center of VILLAGE_CENTERS)addVillage(center);
 createIndustrialArea(INDUSTRIAL_CENTER, { scene, structures, RIVER_BRIDGE, createBatcher, labTex, labTiledBox, createSurfaceTexture, createLabPanelTexture, createSeededRandom, createTowerBeacon, labFenceMeshMat, labFenceMetalMat, lampPoleMaterial, lampGlowMaterial, labTireMat, labCarPaints, labConcreteRoundMat, litWindowMaterial, labFoliageMat, labFlagMat });
 generateFarmRows();
@@ -2482,8 +2291,11 @@ function updateStructures(dt) {
   }
   if (houseRespawnTimer < HOUSE_RESPAWN_INTERVAL) return;
   houseRespawnTimer = 0;
-  while (structures.filter((structure) => structure.type === 'building' && !structure.destroyed && (structure.cityId || REGIONS.mainCity.id) === REGIONS.mainCity.id).length < HOUSE_CAP && addRandomHouse(REGIONS.mainCity)) {}
-  while (structures.filter((structure) => structure.type === 'building' && !structure.destroyed && structure.cityId === REGIONS.northCity.id).length < NORTH_CITY_HOUSE_CAP && addRandomHouse(REGIONS.northCity)) {}
+  houseRespawnTimer = 0;
+  houseManager.respawn(s =>
+    !tornadoes.some(t => Math.hypot(s.x - t.group.position.x, s.z - t.group.position.z) <= t.dangerRadius + 40) &&
+    Math.hypot(s.x - vehicle.position.x, s.z - vehicle.position.z) > 60   // no pop-in in front of the player
+  );
 }
 const cloudLayer = new THREE.Group();
 scene.add(cloudLayer);
@@ -2843,6 +2655,11 @@ function updateWetGround(dt) {
   const k = THREE.MathUtils.smoothstep(w, 0.05, 0.6);
   roadMaterial.envMapIntensity = k * 1.7;
   groundMaterial.envMapIntensity = k * 0.45;
+  for (const m of roadKit.materials) {
+  m.roughness = THREE.MathUtils.lerp(0.93, 0.34, w);
+  m.envMapIntensity = k * 1.7;
+  if (roadMaterial.envMap && m.envMap !== roadMaterial.envMap) { m.envMap = roadMaterial.envMap; m.needsUpdate = true; }
+}
   if (w <= 0.05) return;
   wetEnvTimer += dt;
   if (wetEnvTarget && wetEnvTimer < 6) return;
@@ -4231,39 +4048,23 @@ function syncServerTornadoes(dt) {
 }
 networkSystem.connect();
 const repairSystem = createRepairSystem({
-  scene, vehicle, vehicleGroup, groundSize,
-  worldBounds: WORLD_BOUNDS,
-  cityRegions: CITY_ROAD_REGIONS,
-  roadLayout: ROAD_LAYOUT,
-  structures,
-  vehicleTiers: VEHICLE_TIERS,
+  vehicle, vehicleGroup, vehicleTiers: VEHICLE_TIERS,
+  shops: repairShops, interactionRadius: REPAIR_INTERACTION_RADIUS,
   getTierIndex: () => currentTierIndex,
   getCoins: () => coins,
-  spendCoins: (amount) => { if (coins < amount) return false; coins -= amount; updateCoinsUI(); return true; },
+  spendCoins: (a) => { if (coins < a) return false; coins -= a; updateCoinsUI(); return true; },
   respawnVehicle,
-  onVehicleDestroyed: () => {},
-  onVehicleRecovered: () => {}
+  onVehicleDestroyed: () => {}, onVehicleRecovered: () => {}
 });
+
 const fuelSystem = createFuelSystem({
-  scene,
-  vehicle,
-  vehicleGroup,
-  groundSize,
-  cityRegions: CITY_ROAD_REGIONS,
-  roadLayout: ROAD_LAYOUT,
-  structures,
-  vehicleTiers: VEHICLE_TIERS,
+  vehicle, vehicleTiers: VEHICLE_TIERS,
+  stations: gasStations, interactionRadius: GAS_INTERACTION_RADIUS,
   getTierIndex: () => currentTierIndex,
   getCoins: () => coins,
-  spendCoins: (amount) => {
-    if (coins < amount) return false;
-    coins -= amount;
-    updateCoinsUI();
-    return true;
-  },
-  isPointOnRoad,
-  getNearestTornadoDistance: () =>tornadoes.reduce((best, t) =>Math.min(best,vehicle.position.distanceTo(t.group.position)),Infinity),
-  isEngineStarted: () => engineStarted,
+  spendCoins: (a) => { if (coins < a) return false; coins -= a; updateCoinsUI(); return true; },
+  getNearestTornadoDistance: () => tornadoes.reduce((b, t) => Math.min(b, vehicle.position.distanceTo(t.group.position)), Infinity),
+  isEngineStarted: () => engineStarted
 });
 const vehicleSmokeParticles = [];
 let vehicleSmokeEmitTimer = 0;
@@ -5054,6 +4855,7 @@ const TREE_FLIGHT_LIFT_BY_CLASS = {EF1: 20,EF2: 30,EF3: 40,EF4: 60,EF5: 80,};
 const TREE_FLIGHT_DURATION = 6;
 let vegetationRespawnTimer = 0;
 function isVegetationPositionClear(position) {
+  if (serviceLayout.isInLot(position.x, position.z, 6)) return false;
   if (isRiverOrLakeAt(position.x, position.z)) return false;
   if (SIGNAL_TOWERS.some(t => !t.destroyed && t.group.position.distanceTo(position) < 8)) return false;
   if (FARM_PLOTS.some(f => Math.hypot(f.center.x - position.x, f.center.y - position.z) < Math.hypot(f.width, f.depth) / 2 + 4)) return false;
@@ -5888,9 +5690,9 @@ function resolveBypassCollision(){
       const w=bWorld(side,THREE.MathUtils.clamp(u,BYPASS.uMin+1.6,BYPASS.uMax-1.6),v);
       p.x=w.x;p.z=w.z;vehicle.velocity=0;vehicle.externalVelocity.x=0;vehicle.externalVelocity.z=0;
     }
-    if(BYPASS_RAMP_US[side].some(ru=>Math.abs(u-ru)<=10))return;
+    const nearRamp=BYPASS_RAMP_US[side].some(ru=>Math.abs(u-ru)<=10);
     const limit=BYPASS.width*0.5-1.35;
-    if(Math.abs(v)>limit){
+    if(Math.abs(v)>limit&&!(nearRamp&&v<0)){
       const fixed=bSign(side)*(BYPASS.ringDist+Math.sign(v)*limit);
       if(bAxis(side)==='x'){p.z=fixed;vehicle.externalVelocity.z=0;}
       else{p.x=fixed;vehicle.externalVelocity.x=0;}
@@ -6026,6 +5828,7 @@ function updateVehicle(dt) {
   }
   if (!isOnBypassDeck()) {
     resolveBuildingCollision();
+    resolveColliders(SERVICE_COLLIDERS, vehicle);
     resolveTreeCollision();
     resolveStreetLampCollision();
     resolveWaterTankCollision();
