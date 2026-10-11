@@ -691,11 +691,12 @@ export function createRadarMap(cfg) {
       }
       c.restore();
     }
-    // roads
+    // roads (arterials full length, others stop at last intersection - matches 3D)
     const rw = Math.max(2.5, roadLayout.halfWidth * 2 * k);
-    const half = roadLayout.length / 2;
     for (const region of cityRegions) for (let i = -roadLayout.count; i <= roadLayout.count; i++) {
       const o = i * roadLayout.spacing, cx = region.centerX || 0, cz = region.centerZ || 0;
+      const ao = Math.abs(o), art = ao < 0.01 || Math.abs(ao - 150) < 0.01;
+      const half = art ? roadLayout.length / 2 : roadLayout.count * roadLayout.spacing + roadLayout.halfWidth;
       c.strokeStyle = '#1d2a33'; c.lineWidth = rw + sidewalk * 2 * k; c.lineCap = 'butt';
       c.beginPath();
       c.moveTo(X(cx - half), Y(cz + o)); c.lineTo(X(cx + half), Y(cz + o));

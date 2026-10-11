@@ -839,11 +839,22 @@ function addRoad(position, size) {
   scene.add(road);
   structures.push({ object: road, type: 'road', destroyed: false });
 }
+function cityRoadHalfLength(offset) {
+  // Only the 3 central avenues (-150,0,150) run full 700m to meet the ring
+  // connectors. All other streets stop flush at the last intersection
+  // (±225 + half asphalt width) so no dead-end stubs stick out into grass.
+  const a = Math.abs(offset);
+  const arterial = a < 0.01 || Math.abs(a - 150) < 0.01;
+  return arterial ? ROAD_LAYOUT.length / 2 : ROAD_LAYOUT.count * ROAD_LAYOUT.spacing + ROAD_LAYOUT.halfWidth;
+}
 function generateRoads(count, spacing, roadLength, centerX = 0, centerZ = 0) {
   const roadWidth = ROAD_LAYOUT.halfWidth * 2;
   for (let i = -count; i <= count; i++) {
-    addRoad(new THREE.Vector3(centerX, 0, centerZ + i * spacing), new THREE.Vector3(roadLength, 1, roadWidth));
-    addRoad(new THREE.Vector3(centerX + i * spacing, 0, centerZ), new THREE.Vector3(roadWidth, 1, roadLength));
+    const offset = i * spacing, half = cityRoadHalfLength(offset);
+    const len = half * 2;
+    void roadLength;
+    addRoad(new THREE.Vector3(centerX, 0, centerZ + offset), new THREE.Vector3(len, 1, roadWidth));
+    addRoad(new THREE.Vector3(centerX + offset, 0, centerZ), new THREE.Vector3(roadWidth, 1, len));
   }
 }
 generateRoads(ROAD_LAYOUT.count, ROAD_LAYOUT.spacing, ROAD_LAYOUT.length);
@@ -938,18 +949,10 @@ function addRingRoadSegment(ax, az, bx, bz, width) {
   RING_ROAD_SEGMENTS.push({ ax, az, bx, bz, halfWidth: width / 2 });
 }
 function buildRingRoad(r) {
-  const rnd = createSeededRandom(4242);
   const c = [[-r, -r], [r, -r], [r, r], [-r, r], [-r, -r]];
   for (let i = 0; i < 4; i++) addRingRoadSegment(c[i][0], c[i][1], c[i + 1][0], c[i + 1][1], RING_ROAD_WIDTH);
   roadKit.addPath(c.slice(0, 4).map(p => ({ x: p[0], z: p[1] })), { width: RING_ROAD_WIDTH, kind: 'rural', radius: 46, closed: true });
-  for (let i = 0; i < 12; i++) {
-    const side = Math.floor(rnd() * 4), t = (rnd() * 1.8 - 0.9) * r, L = 40 + rnd() * 110, outward = rnd() < 0.5 ? 1 : -1;
-    const pts = side === 0 ? [t, -r, 0, -outward] : side === 1 ? [r, t, outward, 0] : side === 2 ? [t, r, 0, outward] : [-r, t, -outward, 0];
-    const ex = pts[0] + pts[2] * L, ez = pts[1] + pts[3] * L;
-    addRingRoadSegment(pts[0], pts[1], ex, ez, RING_ROAD_WIDTH * 0.85);
-    roadKit.addPath([{ x: pts[0], z: pts[1] }, { x: ex, z: ez }], { width: RING_ROAD_WIDTH * 0.85, kind: 'rural' });
-    RING_SPURS.push({ a: new THREE.Vector2(pts[0], pts[1]), b: new THREE.Vector2(ex, ez), width: RING_ROAD_WIDTH * 0.85 });
-  }
+  // Random branched spurs near main city removed - ring stays clean.
 }
 buildRingRoad(RING_ROAD_RADIUS);
 
@@ -1065,17 +1068,30 @@ function addIntersectionCrosswalks() {
   const patchBatcher = createBatcher(scene);
   const stripeBatcher = createBatcher(scene);
   const stopLineBatcher = createBatcher(scene);
+  // Build for every city (main + north). Skip zebra arms / signs that would
+  // float over grass where we trimmed the dead-end stubs (non-arterials end
+  // at ±(225+halfWidth), arterials run full length).
+  for (const region of CITY_ROAD_REGIONS) {
   for (let xIndex = -ROAD_LAYOUT.count; xIndex <= ROAD_LAYOUT.count; xIndex++) {
     for (let zIndex = -ROAD_LAYOUT.count; zIndex <= ROAD_LAYOUT.count; zIndex++) {
-      const x = xIndex * ROAD_LAYOUT.spacing;
-      const z = zIndex * ROAD_LAYOUT.spacing;
+      const x = region.centerX + xIndex * ROAD_LAYOUT.spacing;
+      const z = region.centerZ + zIndex * ROAD_LAYOUT.spacing;
       patchBatcher.add(patchGeo, roadMaterial, crosswalkMat(x, 0.125, z));
+      // Does a road continue from this intersection in each direction?
+      const vHalf = cityRoadHalfLength(xIndex * ROAD_LAYOUT.spacing); // N/S road at this x
+      const hHalf = cityRoadHalfLength(zIndex * ROAD_LAYOUT.spacing); // E/W road at this z
+      const lx = x - region.centerX, lz = z - region.centerZ;
+      const continuesN = (lz - approachOffset) >= -vHalf;
+      const continuesS = (lz + approachOffset) <= vHalf;
+      const continuesW = (lx - approachOffset) >= -hHalf;
+      const continuesE = (lx + approachOffset) <= hHalf;
       for (const direction of [
-        { x: 0, z: -approachOffset, horizontal: true, sx: 0, sz: -stopLineOffset },
-        { x: 0, z: approachOffset, horizontal: true, sx: 0, sz: stopLineOffset },
-        { x: -approachOffset, z: 0, horizontal: false, sx: -stopLineOffset, sz: 0 },
-        { x: approachOffset, z: 0, horizontal: false, sx: stopLineOffset, sz: 0 }
+        { x: 0, z: -approachOffset, horizontal: true, sx: 0, sz: -stopLineOffset, ok: continuesN },
+        { x: 0, z: approachOffset, horizontal: true, sx: 0, sz: stopLineOffset, ok: continuesS },
+        { x: -approachOffset, z: 0, horizontal: false, sx: -stopLineOffset, sz: 0, ok: continuesW },
+        { x: approachOffset, z: 0, horizontal: false, sx: stopLineOffset, sz: 0, ok: continuesE }
       ]) {
+        if (!direction.ok) continue; // road was trimmed here - no zebra over grass
         const stripeGeo = direction.horizontal ? crosswalkStripeHGeo : crosswalkStripeVGeo;
         for (let offset = -crossingLength / 2; offset <= crossingLength / 2; offset += stripeWidth + stripeGap) {
           const sx = x + direction.x + (direction.horizontal ? offset : 0);
@@ -1086,8 +1102,14 @@ function addIntersectionCrosswalks() {
         stopLineBatcher.add(stopLineGeo, stopLineMaterial, crosswalkMat(x + direction.sx, 0.16, z + direction.sz));
       }
       if (!furniture.isSignalized(xIndex, zIndex))
-        for (const corner of [[1, 1], [-1, -1]]) addStopSign(x + corner[0] * signOffset, z + corner[1] * signOffset, Math.atan2(-corner[0], -corner[1]));    
+        for (const corner of [[1, 1], [-1, -1]]) {
+          // Skip outward-facing signs at the trimmed city edge (would float in grass).
+          if (lx !== 0 && Math.sign(corner[0]) === Math.sign(lx) && Math.abs(lx) >= ROAD_LAYOUT.count * ROAD_LAYOUT.spacing) continue;
+          if (lz !== 0 && Math.sign(corner[1]) === Math.sign(lz) && Math.abs(lz) >= ROAD_LAYOUT.count * ROAD_LAYOUT.spacing) continue;
+          addStopSign(x + corner[0] * signOffset, z + corner[1] * signOffset, Math.atan2(-corner[0], -corner[1]));
+        }
       }
+  }
   }
   patchBatcher.flush();
   stripeBatcher.flush();
@@ -1153,12 +1175,23 @@ function isNearVillage(position, radius) {
 }
 function buildOffroadNetwork(){
   const V2=(x,z)=>new THREE.Vector2(x,z);
-  const cityEdge=ROAD_LAYOUT.length/2, ringInner=RING_ROAD_RADIUS-RING_ROAD_WIDTH/2-0.5, lip=RING_ROAD_WIDTH/2+0.5;
-  for(const o of [-150,0,150]){
-    addDirtTrack([V2(cityEdge,o),V2(ringInner,o)],7);
-    addDirtTrack([V2(-cityEdge,o),V2(-ringInner,o)],7);
-    addDirtTrack([V2(o,cityEdge),V2(o,ringInner)],7);
-    addDirtTrack([V2(o,-cityEdge),V2(o,-ringInner)],7);
+  const cityEdge=ROAD_LAYOUT.length/2, lip=RING_ROAD_WIDTH/2+0.5;
+  // Paved city -> ring connectors (matches screenshot: asphalt + shoulder, not dirt).
+  // Perfect joints: same asphalt width as city streets (9.7), deep overlap into
+  // city (+15m) and end exactly at ring centreline so the T has no gap or stub.
+  // Small lift (+0.025) puts connector 1.5cm above city top (0.08) and 2.5cm
+  // above ring (0.07) -> no z-fighting, step invisible from driving cam.
+  // Posts/rails off here - they would spawn inside the junction.
+  {
+    const connW = ROAD_LAYOUT.halfWidth * 2, connLift = 0.06;
+    const connOpts = { kind: 'rural', shoulder: 1.6, posts: false, rails: false, lamps: false };
+    const cIn = cityEdge - 15, cOut = RING_ROAD_RADIUS; // ring centreline
+    for (const o of [-150, 0, 150]) {
+      addStraightRoad(V2(cIn, o), V2(cOut, o), connW, connLift, connOpts);
+      addStraightRoad(V2(-cIn, o), V2(-cOut, o), connW, connLift, connOpts);
+      addStraightRoad(V2(o, cIn), V2(o, cOut), connW, connLift, connOpts);
+      addStraightRoad(V2(o, -cIn), V2(o, -cOut), connW, connLift, connOpts);
+    }
   }
   const segmentCrossesWater=(a,b)=>{
     const steps=Math.max(1,Math.ceil(a.distanceTo(b)/10));
@@ -1170,7 +1203,7 @@ function buildOffroadNetwork(){
     registerRoadSegment(a,b,8);
     OFFROAD_LEGS.push({a,b,width:8});
   };
-  const leg=(a,b)=>{registerLeg(a,b);roadKit.addPath([a,b],{width:8,kind:'rural'});};
+  const leg=(a,b)=>{registerLeg(a,b);roadKit.addPath([a,b],{width:8,kind:'rural',lift:0.02});};
   const km=(a,b)=>(a.distanceTo(b)/1000).toFixed(1)+' km';
   const signAt=(a,b,dist,title,sub)=>{
     const ex=b.x-a.x,ez=b.y-a.y,L=Math.hypot(ex,ez),ux=ex/L,uz=ez/L,off=11;
@@ -1179,17 +1212,19 @@ function buildOffroadNetwork(){
   const addRoute=(points,label)=>{
     VILLAGE_CONNECTOR_ROUTES.push(points);
     for(let i=0;i<points.length-1;i++)registerLeg(points[i],points[i+1]);
-    roadKit.addPath(points,{width:8,kind:'rural',radius:60});
+    roadKit.addPath(points,{width:8,kind:'rural',radius:60,lift:0.02});
     if(label)signAt(points[0],points[1],90,label,km(points[0],points[points.length-1]));
   };
 
   for(const side of BYPASS_SIDES) for(const u of BYPASS.rampUs){
     const foot=bWorld(side,u,-BYPASS.rampDepth);
     if(foot.z<REGIONS.northCity.centerZ-cityEdge)continue;
-    addStraightRoad(V2(Math.sign(foot.x)*cityEdge,foot.z),V2(foot.x+Math.sign(foot.x)*4,foot.z),8);
+    addStraightRoad(V2(Math.sign(foot.x)*cityEdge,foot.z),V2(foot.x+Math.sign(foot.x)*4,foot.z),8,0.04,{posts:false,rails:false});
   }
   const hwA=V2(0,RING_ROAD_RADIUS+lip), hwB=V2(0,REGIONS.northCity.centerZ-cityEdge);
-  addStraightRoad(hwA,hwB,14,0,{lamps:true});
+  // Expressway overlaps ring + city edge: +0.08 lift kills z-fight vs ring (0.07).
+  // 8cm step is invisible from car cam but depth buffer sees clear separation.
+  addStraightRoad(hwA,hwB,14,0.08,{lamps:true,posts:false});
   EXPRESSWAY_SEGMENTS.push({a:hwA,b:hwB,halfWidth:7});
   signAt(hwA,hwB,140,'NORTH CITY',km(hwA,hwB));
   signAt(hwB,hwA,140,'MAIN CITY',km(hwA,hwB));
@@ -2046,7 +2081,7 @@ function addPerimeterRoad(radius, width = 10) {
 const PERIMETER_RADIUS = groundSize * 0.46;
 if (BYPASS_SPECIAL_RAMP) {
   const b = BYPASS_SPECIAL_RAMP.bottomWorld;
-  addStraightRoad(new THREE.Vector2(b.x, b.z), new THREE.Vector2(b.x, Math.sign(b.z) * PERIMETER_RADIUS), 9);
+  addStraightRoad(new THREE.Vector2(b.x, b.z), new THREE.Vector2(b.x, Math.sign(b.z) * PERIMETER_RADIUS), 9, 0.05, { posts: false });
   if (b.z > 0) {
     const expresswayStart = new THREE.Vector2(b.x, PERIMETER_RADIUS);
     const citySouthEdge = REGIONS.northCity.centerZ - ROAD_LAYOUT.length / 2;
@@ -2056,7 +2091,7 @@ if (BYPASS_SPECIAL_RAMP) {
       [new THREE.Vector2(b.x, citySouthEdge), new THREE.Vector2(cityRoadX, citySouthEdge)]
     ];
     for (const [a, end] of expresswaySegments) {
-      addStraightRoad(a, end, 14);
+      addStraightRoad(a, end, 14, 0.08, { posts: false });
       EXPRESSWAY_SEGMENTS.push({ a, b: end, halfWidth: 7 });
     }
   }
@@ -2080,11 +2115,11 @@ function addPerimeterBranches(radius, depth = 240, width = 7) {
 }
 
 function isPointOnRoad(x, z, safetyMargin = 0) {
-  const halfLength = ROAD_LAYOUT.length / 2 + safetyMargin;
   const halfWidth = ROAD_LAYOUT.halfWidth + ROAD_SIDEWALK_WIDTH + safetyMargin;
   for (const region of CITY_ROAD_REGIONS) {
     for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
       const offset = i * ROAD_LAYOUT.spacing;
+      const halfLength = cityRoadHalfLength(offset) + safetyMargin;
       if (Math.abs(z - (region.centerZ + offset)) <= halfWidth && Math.abs(x - region.centerX) <= halfLength) return true;
       if (Math.abs(x - (region.centerX + offset)) <= halfWidth && Math.abs(z - region.centerZ) <= halfLength) return true;
     }
@@ -6520,13 +6555,14 @@ function updateMinimap() {
   for (const region of CITY_ROAD_REGIONS) {
     for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
       const offset = i * ROAD_LAYOUT.spacing;
+      const half = cityRoadHalfLength(offset);
       strokeRoad(
-        worldToLocal(region.centerX - ROAD_LAYOUT.length / 2, region.centerZ + offset),
-        worldToLocal(region.centerX + ROAD_LAYOUT.length / 2, region.centerZ + offset)
+        worldToLocal(region.centerX - half, region.centerZ + offset),
+        worldToLocal(region.centerX + half, region.centerZ + offset)
       );
       strokeRoad(
-        worldToLocal(region.centerX + offset, region.centerZ - ROAD_LAYOUT.length / 2),
-        worldToLocal(region.centerX + offset, region.centerZ + ROAD_LAYOUT.length / 2)
+        worldToLocal(region.centerX + offset, region.centerZ - half),
+        worldToLocal(region.centerX + offset, region.centerZ + half)
       );
     }
   }
