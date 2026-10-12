@@ -356,15 +356,35 @@ export function createStreetFurniture(deps) {
   function buildPoles({ segments, rnd, isClear, spacing = 48, endClear = 62, minGap = 14 }) {
     const placed = [];
     for (const s of segments) {
-      const dx = s.bx - s.ax, dz = s.bz - s.az, L = Math.hypot(dx, dz);
+      const path = s.points || [{ x: s.ax, z: s.az }, { x: s.bx, z: s.bz }];
+      const lengths = [], totalLength = path.slice(1).reduce((sum, p, i) => {
+        const a = path[i], len = Math.hypot(p.x - a.x, p.z - a.z);
+        lengths.push(len);
+        return sum + len;
+      }, 0);
+      const L = totalLength;
       if (L < endClear * 2 + 30) continue;                       // keep clear of smoothed road corners
-      const ux = dx / L, uz = dz / L, yaw = Math.atan2(ux, uz);
-      const lx = uz, lz = -ux;                                   // local +x in world
       const side = rnd() < 0.5 ? -1 : 1, off = s.halfWidth + 4.4;
       let prev = null;
-      for (let d = endClear; d <= L - endClear; d += spacing * (0.92 + rnd() * 0.16)) {
-        const x = s.ax + ux * d + lx * side * off, z = s.az + uz * d + lz * side * off;
-        if (!isClear(x, z) || placed.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < minGap * minGap)) { prev = null; continue; }
+      for (let d = endClear; d <= L - endClear;) {
+        let walked = 0, segmentIndex = 0;
+        while (segmentIndex < lengths.length - 1 && walked + lengths[segmentIndex] < d) {
+          walked += lengths[segmentIndex++];
+        }
+        const a = path[segmentIndex], b = path[segmentIndex + 1];
+        const segmentLength = lengths[segmentIndex] || 1;
+        const t = THREE.MathUtils.clamp((d - walked) / segmentLength, 0, 1);
+        const ux = (b.x - a.x) / segmentLength, uz = (b.z - a.z) / segmentLength;
+        const lx = uz, lz = -ux;                                 // local +x in world
+        const x = a.x + (b.x - a.x) * t + lx * side * off;
+        const z = a.z + (b.z - a.z) * t + lz * side * off;
+        const yaw = Math.atan2(ux, uz);
+        const nextSpacing = spacing * (0.92 + rnd() * 0.16);
+        if (!isClear(x, z) || placed.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < minGap * minGap)) {
+          prev = null;
+          d += nextSpacing;
+          continue;
+        }
         const xfmr = rnd() < 0.2, lampDir = rnd() < 0.18 ? -side : 0;   // lamp arm points toward the road
         const groundY = terrainHeightAt(x, z);
         const group = new THREE.Group();
@@ -377,10 +397,19 @@ export function createStreetFurniture(deps) {
           phase: 0, prev, next: null, wire: null
         };
         if (prev) {                                              // wires from the previous pole to this one (live in prev's frame)
-          const len = Math.hypot(x - prev.x, z - prev.z), dy = groundY - prev.groundY;
+          const dxWorld = x - prev.x, dzWorld = z - prev.z;
+          const len = Math.hypot(dxWorld, dzWorld), dy = groundY - prev.groundY;
+          const prevCos = Math.cos(prev.yaw), prevSin = Math.sin(prev.yaw);
+          const currentCos = Math.cos(yaw), currentSin = Math.sin(yaw);
           const W = createBatcher(prev.group, false);
           const sagBase = len * 0.011;
-          for (const w of POLE_WIRES) W.add(sagTube(V(w.x, w.y, 0), V(w.x, w.y + dy, len), sagBase * w.sag, w.r, 14), MAT.wire);
+          for (const w of POLE_WIRES) {
+            const endXWorld = x + currentCos * w.x;
+            const endZWorld = z - currentSin * w.x;
+            const endX = prevCos * (endXWorld - prev.x) - prevSin * (endZWorld - prev.z);
+            const endZ = prevSin * (endXWorld - prev.x) + prevCos * (endZWorld - prev.z);
+            W.add(sagTube(V(w.x, w.y, 0), V(endX, w.y + dy, endZ), sagBase * w.sag, w.r, 14), MAT.wire);
+          }
           prev.wire = W.flush()[0] || null;
           prev.next = rec;
         }
@@ -388,6 +417,7 @@ export function createStreetFurniture(deps) {
         all.push(rec);
         colliders.push({ x, z, r: 0.32, rec });
         prev = rec;
+        d += nextSpacing;
       }
     }
     return placed.length;

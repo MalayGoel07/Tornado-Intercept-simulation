@@ -630,6 +630,7 @@ const BYPASS_RAMP_US = { N: [], S: [], E: [], W: [] };
 let BYPASS_SPECIAL_RAMP = null;
 const RING_ROAD_WIDTH = 8;
 const RING_ROAD_SEGMENTS = [];
+const RING_ROAD_POLE_PATHS = [];
 const RING_SPURS = [];
 const ROAD_SIDEWALK_WIDTH = 1.7;
 const ROAD_CURB_HEIGHT = 0.16;
@@ -950,7 +951,33 @@ function addRingRoadSegment(ax, az, bx, bz, width) {
 }
 function buildRingRoad(r) {
   const c = [[-r, -r], [r, -r], [r, r], [-r, r], [-r, -r]];
-  for (let i = 0; i < 4; i++) addRingRoadSegment(c[i][0], c[i][1], c[i + 1][0], c[i + 1][1], RING_ROAD_WIDTH);
+  const radius = 46;
+  const rounded = [];
+  for (let i = 0; i < 4; i++) {
+    const prev = c[(i + 3) % 4], corner = c[i], next = c[i + 1];
+    const inX = corner[0] + Math.sign(prev[0] - corner[0]) * radius;
+    const inZ = corner[1] + Math.sign(prev[1] - corner[1]) * radius;
+    const outX = corner[0] + Math.sign(next[0] - corner[0]) * radius;
+    const outZ = corner[1] + Math.sign(next[1] - corner[1]) * radius;
+    if (i === 0) rounded.push({ x: inX, z: inZ });
+    for (let k = 0; k <= 6; k++) {
+      const u = k / 6, w = 1 - u;
+      rounded.push({
+        x: w * w * inX + 2 * w * u * corner[0] + u * u * outX,
+        z: w * w * inZ + 2 * w * u * corner[1] + u * u * outZ
+      });
+    }
+    const nextCorner = c[(i + 1) % 4];
+    rounded.push({
+      x: nextCorner[0] - Math.sign(nextCorner[0] - corner[0]) * radius,
+      z: nextCorner[1] - Math.sign(nextCorner[1] - corner[1]) * radius
+    });
+  }
+  for (let i = 0; i < rounded.length - 1; i++) {
+    const a = rounded[i], b = rounded[i + 1];
+    RING_ROAD_SEGMENTS.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, halfWidth: RING_ROAD_WIDTH / 2 });
+  }
+  RING_ROAD_POLE_PATHS.push({ points: rounded, halfWidth: RING_ROAD_WIDTH / 2 });
   roadKit.addPath(c.slice(0, 4).map(p => ({ x: p[0], z: p[1] })), { width: RING_ROAD_WIDTH, kind: 'rural', radius: 46, closed: true });
   // Random branched spurs near main city removed - ring stays clean.
 }
@@ -2156,14 +2183,14 @@ generateFarmRows();
 addRoadsideStructures();
 Math.random = _originalMathRandom;
 
-function poleSpotClear(x, z) {
+function poleSpotClear(x, z, allowCity = false) {
   if (x < WORLD_BOUNDS.minX + 50 || x > WORLD_BOUNDS.maxX - 50 || z < WORLD_BOUNDS.minZ + 50 || z > WORLD_BOUNDS.maxZ - 50) return false;
   const h = terrainHeightAt(x, z);
   if (h > 1.2 || h < -0.3) return false;
   if (terrainDistanceToRiver(x, z) < RIVER_BANK_OFFSET + 12) return false;
   if (Math.hypot((x - LAKE.centerX) / LAKE.radiusX, (z - LAKE.centerZ) / LAKE.radiusZ) < 1.3) return false;
   if (nearBypass(x, z, 8)) return false;
-  if (CITY_ROAD_REGIONS.some(r => Math.max(Math.abs(x - r.centerX), Math.abs(z - r.centerZ)) < ROAD_LAYOUT.length / 2 + 12)) return false;
+  if (!allowCity && CITY_ROAD_REGIONS.some(r => Math.max(Math.abs(x - r.centerX), Math.abs(z - r.centerZ)) < ROAD_LAYOUT.length / 2 + 12)) return false;
   if (isPointOnRingRoad(x, z, 1.8) || isPointOnDirtTrack(x, z, 1.5)) return false;      // not on a crossing road
   if (Math.hypot(x - LAB_POSITION.x, z - LAB_POSITION.z) < 140 || Math.hypot(x - INDUSTRIAL_CENTER.x, z - INDUSTRIAL_CENTER.z) < 150) return false;
   if (FARM_PLOTS.some(f => Math.hypot(f.center.x - x, f.center.y - z) < Math.hypot(f.width, f.depth) / 2 + 3)) return false;
@@ -2174,10 +2201,29 @@ function poleSpotClear(x, z) {
     return Math.hypot(p.x - x, p.z - z) < r + 8;
   });
 }
+const CITY_POLE_SEGMENTS = [];
+for (const region of CITY_ROAD_REGIONS) {
+  for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
+    const offset = i * ROAD_LAYOUT.spacing;
+    const half = cityRoadHalfLength(offset);
+    CITY_POLE_SEGMENTS.push(
+      { ax: region.centerX, az: region.centerZ + offset - half, bx: region.centerX, bz: region.centerZ + offset + half, halfWidth: ROAD_LAYOUT.halfWidth },
+      { ax: region.centerX + offset - half, az: region.centerZ, bx: region.centerX + offset + half, bz: region.centerZ, halfWidth: ROAD_LAYOUT.halfWidth }
+    );
+  }
+}
 furniture.buildPoles({
-  segments: RING_ROAD_SEGMENTS,                 // ring road, spurs, rural legs, highways - every road already registered
+  segments: [...RING_ROAD_SEGMENTS, ...RING_ROAD_POLE_PATHS], // include the rounded ring path for continuous pole placement
   rnd: createSeededRandom(WORLD_SEED + 404),    // same layout on every multiplayer client
   isClear: poleSpotClear
+});
+furniture.buildPoles({
+  segments: CITY_POLE_SEGMENTS,
+  rnd: createSeededRandom(WORLD_SEED + 405),
+  spacing: 52,
+  endClear: 24,
+  minGap: 18,
+  isClear: (x, z) => poleSpotClear(x, z, true)
 });
 
 function createLargeDebris(position, strength) {
