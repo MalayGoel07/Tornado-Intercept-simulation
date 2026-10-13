@@ -7,15 +7,23 @@ const SEND_HZ=15,SEND_INTERVAL=1/SEND_HZ,INTERP_SMOOTHING=10;
 function parseTier(val){const t=parseInt(val,10);return isNaN(t)?0:t;}
 
 export function createNetworkSystem({userId,authToken,vehicle,getVehicleTier,getVehicleHealth,getDeploymentState,getDevColorTime,onProbeCorrection,onDeploymentIncome}){
-  const remotePlayers=new Map(),remoteTornadoes=new Map(),remoteProbes=new Map(),pendingProbeClaims=new Map();
+  const remotePlayers=new Map(),remoteTornadoes=new Map(),remoteProbes=new Map(),remoteStormCells=new Map(),pendingProbeClaims=new Map();
   let remoteDevEvent={state:'idle',countdown:0,tornadoId:null},remoteWeather=null,socket=null,sendAccumulator=0,connected=false;
   const thunderQueue=[];
 
   function connect(){
     socket=io(SOCKET_URL,{auth:{token:authToken,userId},transports:['websocket']});
     socket.on('connect',()=>{connected=true});
-    socket.on('disconnect',()=>{connected=false});
+    socket.on('disconnect',()=>{connected=false;remoteStormCells.clear()});
     socket.on('connect_error',err=>console.warn('Multiplayer connect failed:',err.message));
+    socket.on('storm_cells',list=>{
+      const t=performance.now();
+      remoteStormCells.clear();
+      if(!Array.isArray(list))return;
+      for(const cell of list){
+        if(cell&&cell.id!=null)remoteStormCells.set(cell.id,{...cell,t});
+      }
+    });
 
     socket.on('players',snapshot=>{
       const seenIds=new Set();
@@ -148,11 +156,12 @@ export function createNetworkSystem({userId,authToken,vehicle,getVehicleTier,get
   function isConnected(){return connected;}
   function disconnect(){if(socket)socket.disconnect();}
   function getRemoteWeather(){return remoteWeather;}
+  function getStormCells(){return [...remoteStormCells.values()];}
   function drainThunder(){return thunderQueue.splice(0);}
 
   return {
     connect,disconnect,update,isConnected,remotePlayers,remoteTornadoes,remoteProbes,
-    getRemoteDevEvent:()=>remoteDevEvent,getRemoteWeather,drainThunder,
+    getRemoteDevEvent:()=>remoteDevEvent,getRemoteWeather,getStormCells,drainThunder,
     triggerDevEvent,triggerDevTornado,deployProbe,removeProbe,finishProbe,
     requestDeploymentIncome
   };

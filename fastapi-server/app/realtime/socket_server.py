@@ -47,6 +47,7 @@ async def connect(sid, environ, auth):
     await sio.emit("weather", weather.payload(), to=sid)
     await sio.emit("player-joined", {"userId": user_id}, skip_sid=sid)
     await sio.emit("tornadoes", tornado_room.snapshot(), to=sid)
+    await sio.emit("storm_cells", tornado_room.cells_snapshot(), to=sid)
     await sio.emit("probes", probe_room.snapshot(), to=sid)
     await sio.emit("dev_event", tornado_room.dev_event_snapshot(), to=sid)
     return True
@@ -206,11 +207,13 @@ async def player_broadcast_loop():
 
 async def tornado_loop():
     last = time.monotonic()
+    cells_broadcast_elapsed = 1.0
     while True:
         await asyncio.sleep(TORNADO_TICK_INTERVAL)
         now = time.monotonic()
         dt = min(now - last, 0.5)
         last = now
+        cells_broadcast_elapsed += dt
         spawned=tornado_room.tick(dt)
         if spawned and not weather.state["raining"] and random.random()<0.5:
             weather.start_rain()
@@ -219,6 +222,9 @@ async def tornado_loop():
         if room.players:
             await sio.emit("tornadoes", tornado_room.snapshot())
             await sio.emit("dev_event", tornado_room.dev_event_snapshot())
+            if cells_broadcast_elapsed >= 1.0:
+                await sio.emit("storm_cells", tornado_room.cells_snapshot())
+                cells_broadcast_elapsed = 0.0
 
 def get_positions():
     return [(player.x, player.z) for player in room.players.values()]

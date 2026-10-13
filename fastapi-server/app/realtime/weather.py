@@ -12,7 +12,20 @@ def start_rain(duration=None):
 def stop_rain():
     state.update(raining=False, started=0.0, duration=0)
 
-async def weather_loop(sio, get_positions=lambda: []):
+
+async def weather_loop(sio, get_positions=lambda: [], drain_lightning=None):
+    """
+    New mode: pass drain_lightning=tornado_room.drain_lightning. Strikes are then produced by the
+    storm cells themselves (right where the storms are), and the old global rain timer is unused.
+    Old mode (drain_lightning=None) behaves exactly as before.
+    """
+    if drain_lightning is not None:
+        while True:
+            await asyncio.sleep(0.5)
+            for strike in drain_lightning():
+                await sio.emit("thunder", strike)
+        return
+
     next_thunder = 0.0
     while True:
         await asyncio.sleep(1)

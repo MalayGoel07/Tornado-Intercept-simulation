@@ -449,7 +449,7 @@ export function createStreetFurniture(deps) {
     }
   }
 
-  function resolveCollision(vehicle, margin = 1.3) {
+  function resolveCollision(vehicle, margin = 1.3, onCollision = null) {
     const p = vehicle.position;
     let hit = false;
     for (const c of colliders) {
@@ -460,9 +460,7 @@ export function createStreetFurniture(deps) {
       if (d >= min || d < 1e-4) continue;
       p.x = c.x + dx / d * min;
       p.z = c.z + dz / d * min;
-      vehicle.velocity = 0;
-      vehicle.externalVelocity.x = 0;
-      vehicle.externalVelocity.z = 0;
+      if (onCollision) onCollision(dx / d, dz / d);
       hit = true;
     }
     return hit;

@@ -42,8 +42,8 @@ const CFG = {
   detectSignal: 0.1,    // tornado signature needed to see "rotation"
   identifySignal: 0.20,   // tornado signature needed to read the EF class
   probeRadarRange: 300,   // range of a deployed radar probe (m)
-  ambientCells: 3,        // non-tornadic drifting storm cells (0 disables)
-  particles: 220,         // wind flow streaks
+  ambientCells: 0,        // non-tornadic drifting storm cells (0 disables)
+  particles: 80,          // wind flow streaks
   sweepPeriod: 3.2,       // seconds per radar sweep
   stormCellMinLevel: 0.45, // cloud level that counts as a "storm cell"
   fieldSlices: 4,          // field recompute is spread over this many frames
@@ -164,6 +164,7 @@ export function createRadarMap(cfg) {
   const windmills = cfg.windmills || [];
   const minimapCanvas = cfg.minimapCanvas || null;
   const minimapRange = cfg.minimapRange || 150;
+  const getServerCells = cfg.getServerCells || (() => []);
 
   let time = 0;
   let lastVehiclePosition = { x: vehicle.position.x, z: vehicle.position.z };
@@ -176,6 +177,7 @@ export function createRadarMap(cfg) {
 
   const stations = [];
   const cells = [];
+  const serverRadarCells = new Map();
   const cellByTornado = new WeakMap();
   const firstSeen = new WeakMap();
   const seeds = new WeakMap();
@@ -263,6 +265,22 @@ export function createRadarMap(cfg) {
 
   function stepCells(dt) {
     for (const c of cells) if (!c.ambient) c.seen = false;
+    for (const s of getServerCells()) {
+      let c = serverRadarCells.get(s.id);
+      const fl = Math.hypot(s.dirX, s.dirZ) || 1;
+      if (!c) {
+        c = {
+          ambient: false, serverCell: true, tornado: null, seen: true,
+          x: s.x, z: s.z, fx: s.dirX / fl, fz: s.dirZ / fl, vx: 0, vz: 0,
+          radius: s.radius, peak: s.intensity, level: 0, target: 0, strength: 0
+        };
+        serverRadarCells.set(s.id, c);
+        cells.push(c);
+      }
+      c.seen = true;
+      c.x = s.x; c.z = s.z; c.fx = s.dirX / fl; c.fz = s.dirZ / fl;
+      c.radius = s.radius; c.target = s.intensity * 0.9;
+    }
     for (const t of tornadoes) {
       if (t.parent || t.state === 'removed') continue;
       let c = cellByTornado.get(t);
@@ -304,6 +322,7 @@ export function createRadarMap(cfg) {
       const rate = c.target > c.level ? 1 / 3 : 1 / 6;
       c.level += (c.target - c.level) * (1 - Math.exp(-dt * rate));
     }
+    for (const [id, c] of serverRadarCells) if (!cells.includes(c)) serverRadarCells.delete(id);
     // hook echo blobs (EF2+ mesocyclone signature)
     hookBlobs.length = 0;
     for (const c of cells) {

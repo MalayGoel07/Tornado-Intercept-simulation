@@ -141,7 +141,7 @@ export function worldColliders(local, ox, oz, rotY) {
       : { type: 'box', x: wx, z: wz, halfWidth: l.hw, halfDepth: l.hd, rotationY: rotY };
   });
 }
-export function resolveColliders(colliders, vehicle, margin = 1.3) {
+export function resolveColliders(colliders, vehicle, margin = 1.3, onCollision = null) {
   const p = vehicle.position;
   let hit = false;
   for (const c of colliders) {
@@ -150,18 +150,25 @@ export function resolveColliders(colliders, vehicle, margin = 1.3) {
       if (d >= min || d < 1e-4) continue;
       p.x = c.x + dx / d * min;
       p.z = c.z + dz / d * min;
+      if (onCollision) onCollision(dx / d, dz / d);
     } else {
       const cs = Math.cos(c.rotationY), sn = Math.sin(c.rotationY);
       const dx = p.x - c.x, dz = p.z - c.z;
       const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
       const ox = c.halfWidth + margin - Math.abs(lx), oz = c.halfDepth + margin - Math.abs(lz);
       if (ox <= 0 || oz <= 0) continue;
-      if (ox < oz) { const px = Math.sign(lx || 1) * ox; p.x += px * cs; p.z -= px * sn; }
-      else { const pz = Math.sign(lz || 1) * oz; p.x += pz * sn; p.z += pz * cs; }
+      if (ox < oz) {
+        const side = Math.sign(lx || 1);
+        const px = side * ox;
+        p.x += px * cs; p.z -= px * sn;
+        if (onCollision) onCollision(side * cs, -side * sn);
+      } else {
+        const side = Math.sign(lz || 1);
+        const pz = side * oz;
+        p.x += pz * sn; p.z += pz * cs;
+        if (onCollision) onCollision(side * sn, side * cs);
+      }
     }
-    vehicle.velocity = 0;
-    vehicle.externalVelocity.x = 0;
-    vehicle.externalVelocity.z = 0;
     hit = true;
   }
   return hit;
@@ -505,6 +512,7 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     building.userData.dimensions = { width, depth, height, materialIndex };
     const wallMaterial = buildingMaterials[materialIndex % buildingMaterials.length], twoStory = height > 7;
     const core = makeBatcher(building, true), mid = makeBatcher(building), near = makeBatcher(building);
+    const roof = makeBatcher(building, true), windows = makeBatcher(building);
     const P = (b, geo, mt, x, y, z, rx = 0, ry = 0, rz = 0) => b.add(geo, mt, mat4(x, y, z, rx, ry, rz));
     const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
     if (drivewayLength > 0) {
@@ -521,8 +529,8 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     for (let i = 0; i < ventCount; i++) P(mid, B(0.35, 0.14, 0.02), ventMaterial, ((i + 0.5) / ventCount - 0.5) * width * 0.85, 0.28, depth / 2 + 0.1);
     const roofHeight = THREE.MathUtils.clamp(height * 0.22, 1.5, 2.4), roofAngle = Math.atan2(roofHeight, width * 0.5);
     const roofGeo = B(width * 0.59, 0.22, depth + 0.72);
-    P(core, roofGeo, houseRoofMaterial, -width * 0.245, height + roofHeight * 0.5, 0, 0, 0, roofAngle);
-    P(core, roofGeo, houseRoofMaterial, width * 0.245, height + roofHeight * 0.5, 0, 0, 0, -roofAngle);
+    P(roof, roofGeo, houseRoofMaterial, -width * 0.245, height + roofHeight * 0.5, 0, 0, 0, roofAngle);
+    P(roof, roofGeo, houseRoofMaterial, width * 0.245, height + roofHeight * 0.5, 0, 0, 0, -roofAngle);
     for (const s of [-1, 1]) P(mid, B(0.09, 0.09, depth + 0.78), gutterMaterial, s * width * 0.497, height - width * 0.295 * Math.tan(roofAngle) + 0.02, 0);
     for (const z of [depth / 2 + 0.38, -depth / 2 - 0.38]) P(mid, B(width * 0.95, 0.12, 0.18), houseTrimMaterial, 0, height + 0.12, z);
     P(core, B(width * 0.1, 0.2, depth + 0.9), houseMetalMaterial, 0, height + roofHeight, 0);
@@ -530,7 +538,7 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     for (const zs of [-1, 1]) P(near, new THREE.CylinderGeometry(0.28, 0.28, 0.06, 6), ventMaterial, 0, height + roofHeight * 0.55, zs * (depth / 2 + 0.34), Math.PI / 2, 0, Math.PI / 6);
     const ww = Math.min(1.35, width * 0.19), wh = Math.min(1.25, height * 0.2);
     const addWindow = (x, y, z, ry = 0) => {
-      const M = mat4(x, y, z, 0, ry, 0), w = (geo, mt, px, py, pz) => near.add(geo, mt, M.clone().multiply(mat4(px, py, pz))), ft = 0.09;
+      const M = mat4(x, y, z, 0, ry, 0), w = (geo, mt, px, py, pz) => windows.add(geo, mt, M.clone().multiply(mat4(px, py, pz))), ft = 0.09;
       w(B(ww, wh, 0.07), Math.random() < litWindowChance ? litWindowMaterial : houseGlassMaterial, 0, 0, 0.025);
       w(B(ww + 0.16, ft, 0.11), houseTrimMaterial, 0, wh / 2 + 0.05, 0); w(B(ww + 0.16, ft, 0.11), houseTrimMaterial, 0, -wh / 2 - 0.05, 0);
       w(B(ww + 0.3, 0.06, 0.16), houseTrimMaterial, 0, -wh / 2 - 0.13, 0.03);
@@ -576,11 +584,16 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     P(mid, B(0.85, 0.6, 0.7), houseMetalMaterial, acX, 0.9, acZ);
     P(mid, B(0.92, 0.08, 0.76), houseTrimMaterial, acX, 1.24, acZ);
     P(mid, new THREE.CylinderGeometry(0.18, 0.18, 0.04, 12), houseGarageMaterial, acX, 0.9, acZ - 0.36, Math.PI / 2);
-    core.flush();
+    const wallMeshes = core.flush();
+    building.userData.damageParts = {
+      walls: wallMeshes,
+      roof: roof.flush(),
+      windows: windows.flush()
+    };
     building.userData.lodFarDetails = mid.flush();
     building.userData.lodDetails = near.flush();
     scene.add(building);
-    const rec = { object: building, type: 'building', destroyed: false, cityId };
+    const rec = { object: building, type: 'building', destroyed: false, damage: 0, damageStage: 0, cityId };
     structures.push(rec);
     return rec;
   }
