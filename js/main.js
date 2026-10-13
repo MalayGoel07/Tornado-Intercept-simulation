@@ -3970,14 +3970,15 @@ buildTwistexStyleCar(vehicleStyleGroups[VEHICLE_TIER_INDEX.SEDAN]);
 buildProbeTruck(vehicleStyleGroups[VEHICLE_TIER_INDEX.PROBE_TRUCK]);
 const aivBody = buildMIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.AIV]);
 aivDeploymentArms = aivBody.userData.aivDeploymentArms;
-const tivBody = buildTIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV]);
+const tivOpts = { ground: ROAD_SURFACE_Y, lamps: { head: lightMat, tail: redLightMat, amber: amberLightMat } };
+const tivBody = buildTIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV], tivOpts);
 buildHeavyDutyChaser(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]);
 buildDevInterceptor(vehicleStyleGroups[DEV_TIER_INDEX]);
 
 vehicleStyleGroups.forEach(group => group.traverse(object => {
   if (object.userData.isVehicleWheel) vehicleWheels.push(object);
 }));
-tivDeploymentArmor = createTIVDeploymentArmor(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV]);
+tivDeploymentArmor = createTIVDeploymentArmor(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV], tivOpts);
 vehicleStyleGroups.forEach(g => { g.position.y = 0; });
 chaserStabilizers = createChaserStabilizers(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]);
 function createDeployButton(id, text, background, onClick) {
