@@ -27,10 +27,11 @@ CLASS_RANK = {
 # Mirrors PROBE_SPECS[...].dataValue in probeResearch.js.
 PROBE_DATA_VALUE = {"dot1": 0.90, "dot5": 1.00, "twistX": 1.10, "radar": 2.0}
 
-# Mirrors MAX_TOTAL_MULT in probeResearch.js (the client's own cap on reward
+# Mirrors the reward multiplier and MAX_TOTAL_MULT in probeResearch.js (the client's own cap on reward
 # per tornado). Seconds of exposure needed for ~100% quality credit is a
 # deliberately simple stand-in for the client's much richer quality formula -
 # this only needs to be a reasonable CEILING, not an exact match.
+PROBE_REWARD_MULTIPLIER = 2
 MAX_TOTAL_MULT = 1.25
 QUALITY_TARGET_SECONDS = 25
 
@@ -99,7 +100,7 @@ class ProbeRoom:
         quality = min(1.0, probe.exposure_seconds / QUALITY_TARGET_SECONDS)
         tornado_reward = TORNADO_CLASS_REWARD.get(probe.max_class_seen, 0)
         data_value = PROBE_DATA_VALUE.get(probe.probe_type, 0.9)
-        return data_value * tornado_reward * MAX_TOTAL_MULT * quality
+        return data_value * tornado_reward * MAX_TOTAL_MULT * PROBE_REWARD_MULTIPLIER * quality
 
     def snapshot(self) -> dict:
         return {pid: p.to_public_dict() for pid, p in self.probes.items()}

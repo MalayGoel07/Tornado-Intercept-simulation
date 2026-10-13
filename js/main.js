@@ -5401,10 +5401,10 @@ const probeMarkers = [];
 const MAX_RADAR_PROBES=3;
 function getOwnedRadarCount(){return (probeInventory.radar||0)+probeMarkers.filter(p=>p.probeType==='radar').length;}
 const PROBE_TYPES=[
-  {id:'dot1',name:'Dot-1',cost:100,payout:300},
-  {id:'dot5',name:'Dot-5',cost:200,payout:600},
-  {id:'twistX',name:'Twist-X',cost:750,payout:3000},
-  {id:'radar',name:'Radar',cost:7500,payout:5000}
+  {id:'dot1',name:'Dot-1',cost:100,payout:600},
+  {id:'dot5',name:'Dot-5',cost:200,payout:1200},
+  {id:'twistX',name:'Twist-X',cost:750,payout:6000},
+  {id:'radar',name:'Radar',cost:7500,payout:10000}
 ];
 const PROBE_HP_BY_TYPE = {dot1: 100,dot5: 125,twistX: 250,radar: 120};
 const PROBE_DAMAGE_BY_CLASS = {EF1: 2,EF2: 5,EF3: 7,EF4: 15,EF5: 20};
@@ -5783,7 +5783,15 @@ renderer.domElement.addEventListener('pointermove', (e) => {
 renderer.domElement.style.cursor = 'grab';
 const garageEl = document.getElementById('garage');
 const garageListEl = document.getElementById('garageList');
-const REDEEM_CODES = { 'STORMCHASER': { unlockAll: true, message: 'All vehicle tiers unlocked!' } };
+const REDEEM_CODES = {
+  'BETATESTCHASERS': { unlockAll: true, message: 'All vehicle tiers unlocked!' },
+  'THANKSFORPLAYING': {
+    coins: 7500,
+    unlockTier: VEHICLE_TIER_INDEX.PROBE_TRUCK,
+    message: '7,500 coins added and Probe Truck unlocked!'
+  },
+  'COINZ': { coins: 5000, message: '5,000 coins added!' }
+};
 let redeemedCodes = [];
 try { redeemedCodes = JSON.parse(localStorage.getItem('redeemedCodes') || '[]'); } catch (err) { redeemedCodes = []; }
 function persistRedeemedCodes() { try { localStorage.setItem('redeemedCodes', JSON.stringify(redeemedCodes)); } catch (err) {} }
@@ -5813,6 +5821,7 @@ function redeemCode(rawCode) {
   if (redeemedCodes.includes(code)) { setFeedback('That code has already been redeemed.', '#ffb52e'); return; }
   const reward = REDEEM_CODES[code];
   if (!reward) { setFeedback('Invalid code.', '#ff5c5c'); return; }
+  if (typeof reward.coins === 'number') { coins += reward.coins; updateCoinsUI(); }
   if (reward.unlockAll) { unlockedTiers = VEHICLE_TIERS.map((_, i) => i); queueSave(userId, snapshotForSave); }
   if (typeof reward.unlockTier === 'number' && !unlockedTiers.includes(reward.unlockTier)) { unlockedTiers.push(reward.unlockTier); queueSave(userId, snapshotForSave); }
   redeemedCodes.push(code);

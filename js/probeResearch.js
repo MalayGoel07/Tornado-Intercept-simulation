@@ -10,6 +10,7 @@ export const PROBE_SPECS={
 const RADAR_PROBE_RANGE=800;
 const RADAR_QUALITY_CAP=100;
 const RADAR_QUALITY_TIME=90;
+const PROBE_REWARD_MULTIPLIER=2;
 const MAX_TOTAL_MULT=1.25;
 const OVERLAP_PENALTY=0.3;
 const IDLE_END_SECONDS=10;
@@ -306,12 +307,13 @@ export function createProbeResearch(cfg){
 
     if(r.remote){
       const radarTarget=RADAR_REWARDS[r.maxTornadoName]||0;
-      raw=radarTarget*(q/100);
+      raw=radarTarget*PROBE_REWARD_MULTIPLIER*(q/100);
 
       if(applyBudget){
         const paid=r.maxTornadoRef?paidByTornado.get(r.maxTornadoRef)||0:0;
-        raw*=1-OVERLAP_PENALTY*clamp(paid/Math.max(radarTarget,1),0,1);
-        raw=Math.max(0,Math.min(raw,radarTarget-paid));
+        const rewardBudget=radarTarget*PROBE_REWARD_MULTIPLIER;
+        raw*=1-OVERLAP_PENALTY*clamp(paid/Math.max(rewardBudget,1),0,1);
+        raw=Math.max(0,Math.min(raw,rewardBudget-paid));
       }
 
       return raw;
@@ -320,13 +322,14 @@ export function createProbeResearch(cfg){
     const dataQualityMultiplier=q/100;
     const dangerMultiplier=1+0.25*clamp((r.max.depthPct-50)/50,0,1)*clamp((q-75)/20,0,1);
 
-    raw=spec.dataValue*tornadoMultiplier*dataQualityMultiplier*dangerMultiplier;
-    raw=Math.min(raw,tornadoMultiplier*MAX_TOTAL_MULT);
+    raw=PROBE_REWARD_MULTIPLIER*spec.dataValue*tornadoMultiplier*dataQualityMultiplier*dangerMultiplier;
+    const rewardBudget=tornadoMultiplier*MAX_TOTAL_MULT*PROBE_REWARD_MULTIPLIER;
+    raw=Math.min(raw,rewardBudget);
 
     if(applyBudget){
       const paid=paidByTornado.get(r.tornadoRef)||0;
-      raw*=1-OVERLAP_PENALTY*clamp(paid/tornadoMultiplier,0,1);
-      raw=Math.max(0,Math.min(raw,tornadoMultiplier*MAX_TOTAL_MULT-paid));
+      raw*=1-OVERLAP_PENALTY*clamp(paid/Math.max(rewardBudget,1),0,1);
+      raw=Math.max(0,Math.min(raw,rewardBudget-paid));
     }
 
     return raw;
