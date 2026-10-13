@@ -3377,7 +3377,7 @@ function buildTwistexStyleCar(group) {
 //   chaserBatcher, chaserMatrix, chaserProfile, chaserStrut, chaserRoundedBox, chaserStripedBar, addWheel
 // Truck front = -z (same convention as every other vehicle).
 
-function buildProbeTruck(group) {
+function buildProbeTruck(group, options = {}) {
   group.scale.set(1, 1, 1);
   const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -3398,7 +3398,13 @@ function buildProbeTruck(group) {
   const archLeft = Math.PI - archRight;
 
   // ---------- materials ----------
-  const paint = bodyMat;
+  const paint = options.remote
+    ? new THREE.MeshStandardMaterial({
+      color: VEHICLE_TIERS[VEHICLE_TIER_INDEX.PROBE_TRUCK].color,
+      metalness: bodyMat.metalness,
+      roughness: bodyMat.roughness
+    })
+    : bodyMat;
   const mk = (color, metalness, roughness) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
   const chromeMat = mk(0xd0d5d9, 0.95, 0.16);
   const alumMat = mk(0xb4babe, 0.75, 0.42);
@@ -3667,7 +3673,7 @@ function chaserStripedBar(parent, w, h, d, x, y, z, stripeFaces, repeat, vertica
   parent.add(mesh);
   return mesh;
 }
-function buildHeavyDutyChaser(group) {
+function buildHeavyDutyChaser(group, options = {}) {
   group.scale.set(0.8, 0.8, 0.8);
   const TIRE_R = 0.72;
   const WHEEL_Y = ROAD_SURFACE_Y + TIRE_R;
@@ -3675,7 +3681,11 @@ function buildHeavyDutyChaser(group) {
   const REAR_AXLES = [2.45, 3.85];
   const DECK_TOP = 1.77;
   const RADAR_Z = 3.05;
-  const paint = bodyMat;
+  const paint = new THREE.MeshStandardMaterial({
+    color: VEHICLE_TIERS[VEHICLE_TIER_INDEX.DOW6].color,
+    metalness: bodyMat.metalness,
+    roughness: bodyMat.roughness
+  });
   const dishBlue = new THREE.MeshStandardMaterial({ color: 0x1a6cff, metalness: 0.35, roughness: 0.38, side: THREE.DoubleSide });
   const noseMat = new THREE.MeshStandardMaterial({ color: 0xdfe3e5, metalness: 0.25, roughness: 0.4 });
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd0d5d9, metalness: 0.95, roughness: 0.16 });
@@ -3849,6 +3859,8 @@ function buildHeavyDutyChaser(group) {
   body.flush();
   spin.flush();
   dishBake.flush();
+  group.userData.radarGroup = radarGroup;
+  if (options.remote) createChaserStabilizers(group);
   return radarGroup;
 }
 function createChaserStabilizers(group) {
@@ -3877,6 +3889,13 @@ function createChaserStabilizers(group) {
   fixed.flush();
   group.add(stabilizerGroup);
   stabilizerGroup.visible = true;
+  stabilizerGroup.userData.applyDeploymentProgress = (progress) => {
+    const t = THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(Number(progress) || 0, 0, 1), 0, 1);
+    stabilizerGroup.visible = true;
+    stabilizerGroup.children.forEach((child) => {
+      if (child.userData.isChaserStabilizerLeg) child.position.y = THREE.MathUtils.lerp(2.0, 1.3, t);
+    });
+  };
   return stabilizerGroup;
 }
 const TIV_DEPLOY_TIME = 5;
@@ -4244,7 +4263,16 @@ const networkSystem = createNetworkSystem({
                 : currentTierIndex === VEHICLE_TIER_INDEX.AIV
                     ? aivDeploymentState
                 : 'retracted',
+    getDeploymentProgress: () =>
+        currentTierIndex === VEHICLE_TIER_INDEX.DOW6
+            ? chaserDeploymentProgress
+            : currentTierIndex === VEHICLE_TIER_INDEX.TIV
+                ? tivDeploymentProgress
+                : currentTierIndex === VEHICLE_TIER_INDEX.AIV
+                    ? aivDeploymentProgress
+                    : 0,
     getDevColorTime,
+    getDevTagVisible: () => hasDevVehicleAccess(),
     onProbeCorrection: (dt) => { coins += dt; updateCoinsUI(); },
     onDeploymentIncome: (amount) => { coins += amount; updateCoinsUI(); },
 
@@ -4338,7 +4366,7 @@ const fuelSystem = createFuelSystem({
 function bumpVehicle(nx, nz) {
  const v = Math.abs(vehicle.velocity);
  if (v > 6) {
-   repairSystem.applyDamage((v - 6) * 0.2, { source: 'crash' });
+   repairSystem.applyDamage((v - 6) * 0.1, { source: 'crash' });
    slamShake = Math.max(slamShake, Math.min(1, v / 40));
  }
  vehicle.externalVelocity.x += nx * v * 0.12;
@@ -4579,6 +4607,7 @@ const TIV_UNDEPLOYED_REPEL = { EF1: 0, EF2: 0, EF3: 0, EF4: 3, EF5: 7 , EF6: 10 
 const TIV_UNDEPLOYED_DANGER_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 3, EF5: 6, EF6: 15 };
 const TIV_UNDEPLOYED_NEARBY_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 1, EF5: 3,EF6: 7 };
 const AIV_DEPLOYED_DAMAGE_MULTIPLIER = 0.5;
+const DOW6_DEPLOYED_DAMAGE_MULTIPLIER = 1.25;
 function chooseTornadoClass() {
   const roll = Math.random() * 100;
   let chanceTotal = 0;
@@ -4845,7 +4874,7 @@ function buildWallCloudMaterial(seed) {
   const uniforms = {
     uTime: { value: 0 },
     uSeed: { value: seed },
-    uColor: { value: new THREE.Color(0xb0b8c2) },
+    uColor: { value: new THREE.Color(0x848a92) },
     uOpacity: { value: 0.7 }
   };
   return new THREE.ShaderMaterial({
@@ -4925,7 +4954,7 @@ function createTornadoSubVortices(tornadoClass, parentGroup) {
   const subFunnelGeometry = new THREE.CylinderGeometry(5.1, 1.4, 83, 28, 28, true);
   for (let i = 0; i < count; i++) {
     const seed = Math.random() * 500;
-    const funnelMaterial = buildFunnelMaterial({colorTop: 0x959b9f, colorBottom: 0x858a8e,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});    
+    const funnelMaterial = buildFunnelMaterial({colorTop: 0x707477, colorBottom: 0x64686b,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
     funnel.position.y = 41.5;
     funnel.castShadow = false;
@@ -4986,7 +5015,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   scene.add(group);
   const seed = Math.random() * 500;
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
-  const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0x959b9f,colorBottom: 0x858a8e,turbulence: 0.42,twist: 3.2,seed,opacity: 1});  
+  const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0x707477,colorBottom: 0x64686b,turbulence: 0.42,twist: 3.2,seed,opacity: 1});
   const funnel = new THREE.Mesh(new THREE.CylinderGeometry(35,10,85, 56, 48, true),outerFunnelMaterial);
   funnel.position.y = 42.5;
   funnel.castShadow = true;
@@ -5008,7 +5037,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const tornadoCloudGeometry = new THREE.SphereGeometry(5, 16, 10);
   const isTinySubtornado = parent && tornadoClass.name === 'EF0.5';
 
-  const shellColors = [0xb8c0c8, 0xc8cfd6, 0xd8dde2, 0xe6eaee, 0xf2f4f6];
+  const shellColors = [0x6e7378, 0x787c81, 0x828588, 0x8a8d8f, 0x929294];
   const shellOpacity = [0.85, 0.7, 0.55, 0.4, 0.25];
   const cloudShellMaterials = shellColors.map((c, i) => new THREE.MeshStandardMaterial({
     color: c, emissive: c, emissiveIntensity: 0.35,
@@ -6043,21 +6072,14 @@ function updateVehicle(dt) {
   const tivUndeployed =currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'deployed';
   const tivLocked = currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'retracted';
   const aivLocked = currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState !== 'retracted';
-  const deploymentLocked = tivLocked || aivLocked;
+  const dow6Locked = currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState !== 'retracted';
+  const deploymentLocked = tivLocked || aivLocked || dow6Locked;
   const forwardInput = virtualInput.forward;
   const accelerating = keys['KeyW'] || keys['ArrowUp'] || forwardInput > 0.1;
   const braking = keys['KeyS'] || keys['ArrowDown'] || forwardInput < -0.1;
   const keyboardTurn = (keys['KeyA'] || keys['ArrowLeft']) ? 1 : (keys['KeyD'] || keys['ArrowRight']) ? -1 : 0;
   const turn = keyboardTurn || -virtualInput.turn;
   const nearestTornado=getNearestTornado();
-  if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState !== 'retracted') {
-    vehicle.velocity = 0;
-    vehicle.externalVelocity.set(0, 0, 0);
-    vehicleGroup.rotation.x = bodyPitch;
-    vehicleGroup.rotation.z = bodyRoll;
-    stepHeavyLift(dt);
-    return;
-  }
   let accelerationScale = 1;
   if (nearestTornado) {
     const t = nearestTornado.tornado;
@@ -6200,6 +6222,9 @@ function updateVehicle(dt) {
             }
             if (currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState === 'deployed') {
               damage *= AIV_DEPLOYED_DAMAGE_MULTIPLIER;
+            }
+            if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState === 'deployed') {
+              damage *= DOW6_DEPLOYED_DAMAGE_MULTIPLIER;
             }
             repairSystem.applyDamage(damage, {source: inDangerZone ? 'core' : 'tornado'});
         }

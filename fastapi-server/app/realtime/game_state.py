@@ -36,9 +36,11 @@ class PlayerState:
     vehicle_tier: int = 0
     vehicle_health: float = 100.0
     deployment_state: str = "retracted"
+    deployment_progress: float = 0.0
     deployment_income_elapsed: float = 0.0
     last_deployment_income_at: float = field(default_factory=time.monotonic)
     dev_color_time: float = 0.0
+    dev_tag_visible: bool = False
     last_update: float = field(default_factory=time.time)
     last_move_time: float = field(default_factory=time.time)
     reject_count: int = 0
@@ -53,7 +55,9 @@ class PlayerState:
             "vehicleTier": self.vehicle_tier,
             "vehicleHealth": self.vehicle_health,
             "deploymentState": self.deployment_state,
+            "deploymentProgress": self.deployment_progress,
             "devColorTime": self.dev_color_time,
+            "devTagVisible": self.dev_tag_visible,
         }
 
 
@@ -117,7 +121,9 @@ class GameRoom:
         player.vehicle_tier = tier
         player.vehicle_health = float(payload.get("vehicleHealth", player.vehicle_health))
         player.deployment_state = deployment_state
+        player.deployment_progress = max(0.0, min(1.0, float(payload.get("deploymentProgress", player.deployment_progress))))
         player.dev_color_time = float(payload.get("devColorTime", player.dev_color_time))
+        player.dev_tag_visible = bool(payload.get("devTagVisible", player.dev_tag_visible))
         player.last_update = now
         return True
 

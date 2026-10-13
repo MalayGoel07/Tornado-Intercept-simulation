@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { buildTIV, createTIVDeploymentArmor } from './vehicles/TIV2.js';
-import { applyDevInterceptorRainbow } from './DevEvent.js';
+import { buildTIV, createTIVDeploymentArmor, deployTIVArmor } from './vehicles/TIV2.js';
+import { addDevTag, applyDevInterceptorRainbow } from './DevEvent.js';
 import { buildMIV, deployAIVArms } from './vehicles/MIV3.js';
 
 function makeNameplate(text) {
@@ -44,21 +44,25 @@ function buildRemoteBody(tier, builders) {
   if (!builder) return group;
 
   // Injected vehicle builders add their complete model to the supplied group.
-  builder(group);
+  builder(group, { remote: true, tier });
   if (tier === 2) {
     group.userData.aivProgress = 0;
     group.userData.aivApplied = -1;
     group.traverse((o) => {
       if (o.userData && o.userData.aivDeploymentArms) group.userData.aivArms = o.userData.aivDeploymentArms;
     });
+    group.userData.aivArms?.forEach((arm) => { arm.visible = true; });
   }
 
   // TIV's deployable armor is a separate part of the real vehicle system.
-  // Remote state currently does not transmit deployment progress, so remote
-  // TIVs are shown in the normal/retracted configuration rather than inventing
-  // a deployment state.
+  // Keep deployable vehicle parts attached to the remote body so their
+  // synchronized progress can be applied during rendering.
   if (tier === 3) {
-    createTIVDeploymentArmor(group);
+    group.userData.tivArmor = createTIVDeploymentArmor(group);
+  }
+  if (tier === 4 && group.userData.applyDeploymentProgress === undefined) {
+    const stabilizers = group.children.find((child) => child.userData?.applyDeploymentProgress);
+    if (stabilizers) group.userData.applyDeploymentProgress = stabilizers.userData.applyDeploymentProgress;
   }
 
   isolateMaterials(group);
@@ -95,6 +99,8 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
 
   function rebuildBody(ghost, tier) {
     ghost.group.remove(ghost.body);
+    const existingDevTag = ghost.group.getObjectByName('devTag');
+    if (existingDevTag) existingDevTag.parent.remove(existingDevTag);
 
     // Do not dispose geometry/materials here. The detailed vehicle builders
     // intentionally share some resources with the local vehicle and/or their
@@ -115,20 +121,49 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
       if(ghost.lastTier!==tier)rebuildBody(ghost,tier);
       if (tier === 2 && ghost.body.userData.aivArms) {
         const ud = ghost.body.userData;
-        const target = (entry.deploymentState === 'deployed' || entry.deploymentState === 'deploying') ? 1 : 0;
-        const step = dt / 3.5; // matches AIV_DEPLOY_TIME in main.js
+        const target = THREE.MathUtils.clamp(Number(entry.deploymentProgress) || 0, 0, 1);
+        const step = dt / 3.5;
         ud.aivProgress = Math.abs(target - ud.aivProgress) <= step ? target : ud.aivProgress + Math.sign(target - ud.aivProgress) * step;
         if (ud.aivProgress !== ud.aivApplied) {
           deployAIVArms(ud.aivArms, ud.aivProgress);
           ud.aivApplied = ud.aivProgress;
         }
       }
+      if (tier === 3 && ghost.body.userData.tivArmor) {
+        const progress = THREE.MathUtils.clamp(Number(entry.deploymentProgress) || 0, 0, 1);
+        ghost.body.userData.tivArmor.visible = true;
+        deployTIVArmor(ghost.body.userData.tivArmor, progress);
+      }
+      if (tier === 4 && ghost.body.userData.applyDeploymentProgress) {
+        ghost.body.userData.applyDeploymentProgress(Number(entry.deploymentProgress) || 0);
+      }
+      if (
+        tier === 4
+        && ghost.body.userData.radarGroup
+        && (entry.deploymentState === 'deployed' || Number(entry.deploymentProgress) >= 1)
+      ) {
+        ghost.body.userData.radarGroup.rotation.y += dt * 1.8;
+      }
+      const velocity = Number(entry.display.velocity) || 0;
+      ghost.body.traverse((obj) => {
+        const wheel = obj.userData;
+        if (!wheel?.isVehicleWheel || !wheel.spin) return;
+        const radius = Number(wheel.spinRadius);
+        if (radius > 0) wheel.spin.rotation.x = (wheel.spin.rotation.x - velocity * dt / radius) % (Math.PI * 2);
+      });
       if (tier === 5) {
   applyDevInterceptorRainbow(
     ghost.body,
     Number(entry.devColorTime) || 0
   );
 }
+      const shouldShowDevTag = entry.devTagVisible === true;
+      const devTag = ghost.group.getObjectByName('devTag');
+      if (shouldShowDevTag && !devTag) {
+        addDevTag(ghost.group);
+      } else if (!shouldShowDevTag && devTag) {
+        devTag.parent.remove(devTag);
+      }
       ghost.group.position.set(Number(entry.display?.x)||0,Number(entry.display?.y)||0,Number(entry.display?.z)||0);
       ghost.group.rotation.y=Math.PI+(Number(entry.display?.heading)||0);
       const healthFrac=THREE.MathUtils.clamp((Number(entry.vehicleHealth)||100)/100,0.2,1);

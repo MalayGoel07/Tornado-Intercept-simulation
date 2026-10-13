@@ -6,7 +6,7 @@ const SEND_HZ=15,SEND_INTERVAL=1/SEND_HZ,INTERP_SMOOTHING=10;
 
 function parseTier(val){const t=parseInt(val,10);return isNaN(t)?0:t;}
 
-export function createNetworkSystem({userId,authToken,vehicle,getVehicleTier,getVehicleHealth,getDeploymentState,getDevColorTime,onProbeCorrection,onDeploymentIncome}){
+export function createNetworkSystem({userId,authToken,vehicle,getVehicleTier,getVehicleHealth,getDeploymentState,getDeploymentProgress,getDevColorTime,getDevTagVisible,onProbeCorrection,onDeploymentIncome}){
   const remotePlayers=new Map(),remoteTornadoes=new Map(),remoteProbes=new Map(),remoteStormCells=new Map(),pendingProbeClaims=new Map();
   let remoteDevEvent={state:'idle',countdown:0,tornadoId:null},remoteWeather=null,socket=null,sendAccumulator=0,connected=false;
   const thunderQueue=[];
@@ -35,16 +35,20 @@ export function createNetworkSystem({userId,authToken,vehicle,getVehicleTier,get
         let entry=remotePlayers.get(id);
         if(!entry){
           entry={
-            display:{x:p.x,y:p.y,z:p.z,heading:p.heading},
-            target:{x:p.x,y:p.y,z:p.z,heading:p.heading},
+            display:{x:p.x,y:p.y,z:p.z,heading:p.heading,velocity:Number(p.velocity)||0},
+            target:{x:p.x,y:p.y,z:p.z,heading:p.heading,velocity:Number(p.velocity)||0},
             vehicleTier:safeTier,vehicleHealth:p.vehicleHealth,
-            deploymentState:p.deploymentState,devColorTime:p.devColorTime??0
+            deploymentState:p.deploymentState,deploymentProgress:Number(p.deploymentProgress)||0,devColorTime:p.devColorTime??0,devTagVisible:!!p.devTagVisible
           };
           remotePlayers.set(id,entry);
         }
         entry.target.x=p.x;entry.target.y=p.y;entry.target.z=p.z;entry.target.heading=p.heading;
+        entry.target.velocity=Number(p.velocity)||0;
         entry.vehicleTier=safeTier;entry.vehicleHealth=p.vehicleHealth;
-        entry.deploymentState=p.deploymentState;entry.devColorTime=p.devColorTime??0;
+        entry.deploymentState=p.deploymentState;
+        entry.deploymentProgress=Number(p.deploymentProgress)||0;
+        entry.devColorTime=p.devColorTime??0;
+        entry.devTagVisible=!!p.devTagVisible;
       }
       for(const knownId of remotePlayers.keys())if(!seenIds.has(knownId))remotePlayers.delete(knownId);
     });
@@ -114,7 +118,9 @@ export function createNetworkSystem({userId,authToken,vehicle,getVehicleTier,get
           vehicleTier:parseTier(typeof getVehicleTier==='function'?getVehicleTier():0),
           vehicleHealth:typeof getVehicleHealth==='function'?getVehicleHealth():100,
           deploymentState:typeof getDeploymentState==='function'?getDeploymentState():null,
-          devColorTime:typeof getDevColorTime==='function'?getDevColorTime():0
+          deploymentProgress:typeof getDeploymentProgress==='function'?getDeploymentProgress():0,
+          devColorTime:typeof getDevColorTime==='function'?getDevColorTime():0,
+          devTagVisible:typeof getDevTagVisible==='function'?getDevTagVisible():false
         });
       }
     }
@@ -124,6 +130,7 @@ export function createNetworkSystem({userId,authToken,vehicle,getVehicleTier,get
       entry.display.x+=(entry.target.x-entry.display.x)*smoothing;
       entry.display.y+=(entry.target.y-entry.display.y)*smoothing;
       entry.display.z+=(entry.target.z-entry.display.z)*smoothing;
+      entry.display.velocity+=(entry.target.velocity-entry.display.velocity)*smoothing;
       let dh=entry.target.heading-entry.display.heading;
       while(dh>Math.PI)dh-=Math.PI*2;
       while(dh<-Math.PI)dh+=Math.PI*2;

@@ -95,8 +95,8 @@ return sum/max(norm,0.0001);
 function buildStartFunnelMaterial(){
     const uniforms={
         uTime:{value:0},
-        uColorTop:{value:new THREE.Color(0x9fb0c2)},
-        uColorBottom:{value:new THREE.Color(0xc9d4de)},
+        uColorTop:{value:new THREE.Color(0x778492)},
+        uColorBottom:{value:new THREE.Color(0x969fa7)},
         uSunDir:{value:new THREE.Vector3(0.4,0.85,0.3)},
         uSunColor:{value:new THREE.Color(0xfff1d8)},
         uTurbulence:{value:0.42},
@@ -207,11 +207,11 @@ tornado.add(cloudGroup);
 const tornadoCloudGeometry=new THREE.SphereGeometry(5,16,10);
 
 const shellColors=[
-    0xb8c0c8,
-    0xc8cfd6,
-    0xd8dde2,
-    0xe6eaee,
-    0xf2f4f6
+    0x8a9096,
+    0x969ba1,
+    0xa2a6aa,
+    0xadb0b3,
+    0xb6b7b9
 ];
 
 const shellOpacity=[
