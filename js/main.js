@@ -3003,6 +3003,8 @@ const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')
     vehicle.health = save.vehicleHealth;
 
     devVehicleAccess = !!save.devVehicleAccess;
+    setDevVehicleAccess(devVehicleAccess);
+    mountDevControls?.();
 
     if (
         devVehicleAccess &&
@@ -6965,53 +6967,39 @@ const devSidebarTab=document.getElementById('devSidebarTab');
 const devSidebar=document.getElementById('devSidebar');
 const devEf6Button=document.getElementById('devEf6Button');
 
-if(!hasDevVehicleAccess()){
-  devSidebarTab.style.display='none';
-  devSidebar.style.display='none';
-}
-
-devSidebarTab?.addEventListener('click',()=>{
-  devSidebar.classList.toggle('open');
-  devSidebarTab.textContent=devSidebar.classList.contains('open')?'‹':'›';
-});
-
-devEf6Button?.addEventListener('click', () => {
-  const sent = networkSystem.triggerDevEvent(
-    'DEVSTORM-EF6-9X4Q'
-  );
-
-  if (!sent) {
-    console.warn(
-      'DEV EF6 event: multiplayer server not connected.'
-    );
-  }
-});
 const devTornadoButtons = document.getElementById('devTornadoButtons');
+function mountDevControls() {
+  if (!devSidebarTab || !devSidebar || !devEf6Button || !devTornadoButtons) return;
+  const enabled = hasDevVehicleAccess();
+  devSidebarTab.style.display = enabled ? '' : 'none';
+  devSidebar.style.display = enabled ? '' : 'none';
+  if (!enabled || devTornadoButtons.childElementCount) return;
 
-if (hasDevVehicleAccess() && devTornadoButtons) {
+  devSidebarTab.addEventListener('click', () => {
+    devSidebar.classList.toggle('open');
+    devSidebarTab.textContent = devSidebar.classList.contains('open') ? '‹' : '›';
+  });
+  devEf6Button.addEventListener('click', () => {
+    if (!networkSystem.triggerDevEvent('DEVSTORM-EF6-9X4Q')) {
+      console.warn('DEV EF6 event: multiplayer server not connected.');
+    }
+  });
   TORNADO_CLASSES
     .filter(tornadoClass => tornadoClass.name !== 'EF6')
     .forEach(tornadoClass => {
       const button = document.createElement('button');
-
       button.className = 'devTornadoButton';
       button.textContent = `SPAWN ${tornadoClass.name}`;
-
       button.addEventListener('click', () => {
-  const sent = networkSystem.triggerDevTornado(
-    tornadoClass.name
-  );
-
-  if (!sent) {
-    console.warn(
-      'DEV tornado: multiplayer server not connected.'
-    );
-  }
-});
-
+        if (!networkSystem.triggerDevTornado(tornadoClass.name)) {
+          console.warn('DEV tornado: multiplayer server not connected.');
+        }
+      });
       devTornadoButtons.appendChild(button);
     });
 }
+
+mountDevControls();
 
 achievementSystem.mountUI();
 reputationSystem.render();

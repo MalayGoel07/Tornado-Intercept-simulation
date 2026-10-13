@@ -19,6 +19,7 @@ export const CORE_DAMAGE_PER_SECOND_BY_CLASS = {
   EF3: [4, 3, 1, 1],
   EF4: [7, 5, 2, 1],
   EF5: [11, 8, 4, 2],
+  EF6: [16, 12, 8, 5],
 };
 
 export const LIGHTNING_DAMAGE = { directRadius: 4, nearRadius: 11, directDamage: 14, nearDamage: 4 };
@@ -250,6 +251,11 @@ export function createRepairSystem(options) {
   }
 
   ui.button.addEventListener('click', tryRepair);
+
+  window.addEventListener('keydown', (event) => {
+    if (event.code !== 'KeyR' || event.repeat || !activeShop || destroyed) return;
+    tryRepair();
+  });
 
   function refreshPanel() {
     const pct = THREE.MathUtils.clamp(vehicle.health / vehicle.maxHealth, 0, 1) * 100;

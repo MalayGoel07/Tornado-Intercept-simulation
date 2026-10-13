@@ -102,12 +102,11 @@
     </div>
     <div class="content">
       <span class="number">05</span>
-      <h2>Upgrade & Repair</h2>
+      <h2>Upgrade Your Equipment</h2>
       <p>Use your coins to improve your equipment and keep your vehicle ready for the next storm.</p>
       <div class="feature-grid">
         <div>🚗 <strong>Garage</strong><small>Change vehicle tier</small></div>
         <div>📡 <strong>Probe Shop</strong><small>Buy & select probes</small></div>
-        <div>🔧 <strong>Repair</strong><small>Restore vehicle health</small></div>
       </div>
     </div>
   </article>
@@ -161,6 +160,31 @@
       <div class="equipment-rule">
         <strong>🔄 Patrol</strong>
         <span>Best suited for patrolling around EF1 and EF2 tornadoes.</span>
+      </div>
+    </article>
+
+    <article class="equipment-card probe-truck">
+      <div class="equipment-icon">🚛</div>
+      <div class="equipment-title">
+        <span>VEHICLE</span>
+        <h3>Probe Truck</h3>
+      </div>
+      <p>The Probe Truck carries more probes than the other field vehicles and is built for mobile tornado sampling.</p>
+      <div class="stat-row">
+        <span>Probe capacity</span>
+        <strong>4</strong>
+      </div>
+      <div class="stat-row">
+        <span>Radar range</span>
+        <strong>200m</strong>
+      </div>
+      <div class="equipment-rule">
+        <strong>📡 Field support</strong>
+        <span>Use its larger probe capacity to establish several sampling points before the storm changes class.</span>
+      </div>
+      <div class="equipment-rule">
+        <strong>⚖️ Trade-off</strong>
+        <span>It is slower and less tornado-resistant than the armored intercept vehicles, so plan an escape route.</span>
       </div>
     </article>
 
@@ -238,6 +262,46 @@
         <span>Position the TIV slightly ahead of a high-class tornado. Money is generated only while the vehicle is within the tornado's range.</span>
       </div>
     </article>
+  </div>
+</section>
+
+<section class="repair-guide">
+  <div class="section-heading">
+    <span class="number">VEHICLE REPAIR</span>
+    <h2>Repair Before the Next Intercept</h2>
+    <p>Storm winds, lightning and collisions reduce vehicle health. Visit a repair shop before damage leaves you unable to continue the chase.</p>
+  </div>
+  <div class="repair-layout">
+    <div class="repair-meter-demo" aria-label="Vehicle health and repair illustration">
+      <div class="repair-meter-title"><span>HULL INTEGRITY</span><strong>68%</strong></div>
+      <div class="repair-meter-track"><div class="repair-meter-fill"></div></div>
+      <span class="repair-meter-note">The health meter drops as your vehicle takes damage.</span>
+    </div>
+    <div class="repair-rules">
+      <div><strong>🔧 Find a repair shop</strong><span>Drive near the repair marker to open the repair panel and see the current repair cost.</span></div>
+      <div><strong>🪙 Pay for the damage</strong><span>Repair cost is based on missing health and your vehicle's tier, weight and value.</span></div>
+      <div><strong>🛠️ Repair controls</strong><span>Click <strong>REPAIR VEHICLE</strong> or press <kbd>R</kbd> while you are near the shop.</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="fuel-guide">
+  <div class="section-heading">
+    <span class="number">VEHICLE FUEL</span>
+    <h2>Keep the Engine Running</h2>
+    <p>Driving consumes fuel. Watch the fuel meter and use a gas station before an intercept leaves you stranded.</p>
+  </div>
+  <div class="fuel-layout">
+    <div class="fuel-meter-demo" aria-label="Fuel meter illustration">
+      <div class="fuel-meter-title"><span>FUEL</span><strong>75%</strong></div>
+      <div class="fuel-meter-track"><div class="fuel-meter-fill"></div></div>
+      <span class="fuel-meter-note">The meter changes color as fuel gets low.</span>
+    </div>
+    <div class="fuel-rules">
+      <div><strong>⛽ Refuel at a station</strong><span>Drive near the gas station and press <kbd>F</kbd> to open the refuel panel.</span></div>
+      <div><strong>🪙 Refueling costs coins</strong><span>You pay for the amount added. Larger vehicles carry more fuel but can cost more to refill.</span></div>
+      <div><strong>⚠️ Low fuel changes your plan</strong><span>Refuel before entering a dangerous area, especially when chasing a growing EF3–EF5 tornado.</span></div>
+    </div>
   </div>
 </section>
 
@@ -333,35 +397,35 @@
       <tbody>
         <tr>
           <td><strong>EF1</strong></td>
-          <td>20%</td>
+          <td>15%</td>
           <td>0.5</td>
           <td>100</td>
           <td>Low</td>
         </tr>
         <tr>
           <td><strong>EF2</strong></td>
-          <td>30%</td>
+          <td>25%</td>
           <td>1.0</td>
           <td>400</td>
           <td>Moderate</td>
         </tr>
         <tr>
           <td><strong>EF3</strong></td>
-          <td>25%</td>
+          <td>35%</td>
           <td>1.75</td>
           <td>800</td>
           <td>High</td>
         </tr>
         <tr>
           <td><strong>EF4</strong></td>
-          <td>15%</td>
+          <td>20%</td>
           <td>3.0</td>
           <td>2,000</td>
           <td>Very High</td>
         </tr>
         <tr>
           <td><strong>EF5</strong></td>
-          <td>10%</td>
+          <td>5%</td>
           <td>5.0</td>
           <td>4,000</td>
           <td>Extreme</td>
@@ -385,6 +449,41 @@
       <span>❤️</span>
       <strong>Protect your vehicle</strong>
       <p>Use the right vehicle and avoid unnecessary exposure to strong storms.</p>
+    </div>
+  </div>
+</section>
+
+<section class="evolution-guide">
+  <div class="section-heading">
+    <span class="number">LIVE STORM EVOLUTION</span>
+    <h2>Watch the Tornado Build</h2>
+    <p>A tornado does not appear at full strength. Its cloud cluster develops from the core outward, and its current EF class can change during the storm.</p>
+  </div>
+
+  <div class="evolution-layout">
+    <div class="evolution-visual" aria-label="Animated tornado cloud evolution">
+      <div class="evo-core">🌪️</div>
+      <div class="evo-cloud evo-cloud-inner">☁️</div>
+      <div class="evo-cloud evo-cloud-middle">☁️</div>
+      <div class="evo-cloud evo-cloud-outer">☁️</div>
+      <span class="evo-label">CORE → OUTER CLOUD</span>
+    </div>
+    <div class="evolution-content">
+      <div class="evolution-tabs" role="tablist" aria-label="Tornado evolution phases">
+        <button class="evolution-tab active" type="button" data-phase="forming" role="tab" aria-selected="true">Forming</button>
+        <button class="evolution-tab" type="button" data-phase="growing" role="tab" aria-selected="false">Growing</button>
+        <button class="evolution-tab" type="button" data-phase="peak" role="tab" aria-selected="false">Peak</button>
+        <button class="evolution-tab" type="button" data-phase="decaying" role="tab" aria-selected="false">Decaying</button>
+      </div>
+      <div class="evolution-panel" data-phase-panel>
+        <strong>Forming · usually near EF1 strength</strong>
+        <p>The funnel begins high in the cloud base. The inner circulation appears first, then the cloud cluster slowly expands outward.</p>
+      </div>
+      <div class="evolution-facts">
+        <div><strong>EF class</strong><span>Changes gradually with current wind strength.</span></div>
+        <div><strong>Cloud shape</strong><span>Inner shells reveal before outer shells.</span></div>
+        <div><strong>Threat</strong><span>Damage, wind and radar signature rise with the current class.</span></div>
+      </div>
     </div>
   </div>
 </section>
