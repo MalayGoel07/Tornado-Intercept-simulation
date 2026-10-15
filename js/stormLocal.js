@@ -12,7 +12,7 @@ const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t
 const MAX_EXTRAPOLATE_S = 5;   // never dead-reckon a cell longer than this if the socket stalls
 
 export function createLocalStorm({ getServerCells, getTornadoes }) {
-  const cells = [];   // working list, reused every frame: {x, z, radius, intensity, wall}
+  const cells = [];   // working list, reused every frame: {id, x, z, radius, intensity, wall}
   const out = { cloud: 0, rain: 0, core: 0, wall: 0, dist: Infinity };
 
   function extrapolate(c, now) {
@@ -27,17 +27,44 @@ export function createLocalStorm({ getServerCells, getTornadoes }) {
       const now = performance.now();
       for (const c of server) {
         const p = extrapolate(c, now);
-        cells.push({ x: p.x, z: p.z, radius: c.radius, intensity: c.intensity, wall: c.wallCloud || 0 });
+        const tornado = c.tornadoId
+          ? getTornadoes().find((t) => t.serverId === c.tornadoId)
+          : null;
+        cells.push({
+          id: c.id,
+          x: p.x,
+          z: p.z,
+          radius: c.radius,
+          intensity: c.intensity,
+          wall: c.wallCloud || 0,
+          dirX: c.dirX,
+          dirZ: c.dirZ,
+          hasTornado: !!c.tornadoId,
+          tornadoId: c.tornadoId,
+          tornadoSize: tornado?.evolutionSize ?? tornado?.class?.size,
+          spinDirection: tornado?.spinDirection ?? 1,
+          ax: tornado?.group.position.x ?? p.x,
+          az: tornado?.group.position.z ?? p.z
+        });
       }
       return;
     }
     for (const t of getTornadoes()) {
       if (t.parent || t.state === 'removed') continue;
       cells.push({
+        id: t.serverId || t,
         x: t.group.position.x, z: t.group.position.z,
-        radius: 450 + 220 * t.class.size,
+        radius: 450 + 220 * (t.evolutionSize ?? t.class.size),
         intensity: clamp(0.5 + 0.5 * (t.lifecycleStrength || 0), 0, 1),
-        wall: 1
+        wall: 1,
+        dirX: t.direction ? t.direction.x : 1,
+        dirZ: t.direction ? t.direction.y : 0,
+        hasTornado: true,
+        tornadoId: t.serverId,
+        tornadoSize: t.evolutionSize ?? t.class.size,
+        spinDirection: t.spinDirection ?? 1,
+        ax: t.group.position.x,
+        az: t.group.position.z
       });
     }
   }

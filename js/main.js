@@ -30,6 +30,9 @@ import {
 } from './buildings.js';
 import { createStreetFurniture } from './streetFurniture.js';
 import { createLocalStorm } from './stormLocal.js';
+import { createCellCloudRig } from './cellcloudrig.js';
+import { createWindowDrops } from './windowDrops.js';
+import { createWindDust } from './windDust.js';
 import { rollEvolutionParams, stepEvolution, sizeAtLevel, windAtSize } from './tornadoEvolution.js';
 
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
@@ -217,7 +220,10 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.style.position = 'relative';
 document.body.appendChild(renderer.domElement);
+const windowDrops = createWindowDrops(renderer.domElement.parentElement);
+const windDust = createWindDust(renderer.domElement.parentElement);
 const composer = new EffectComposer(renderer);
 const renderPass = new RenderPass(scene, camera);
 const ssaoPass = new SSAOPass(scene,camera,Math.floor(window.innerWidth * 0.3),Math.floor(window.innerHeight * 0.3));
@@ -2629,30 +2635,45 @@ function updateSplashes(dt){
   }
   splashMesh.instanceMatrix.needsUpdate=true; splashMesh.instanceColor.needsUpdate=true;
 }
-
-const dropCv=document.createElement('canvas');
-dropCv.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:1';
-document.body.appendChild(dropCv);
-const dropCtx=dropCv.getContext('2d'), drops=[]; let dropAcc=0,dropActive=false;
-const resizeDropCv=()=>{dropCv.width=innerWidth;dropCv.height=innerHeight;}; resizeDropCv(); addEventListener('resize',resizeDropCv);
-function updateLensDrops(dt){
-  const on=rainAmount>0.5&&cameraPitch<0.6;
-  if(!on&&!drops.length){ if(dropActive){dropCtx.clearRect(0,0,dropCv.width,dropCv.height);dropActive=false;} return; }
-  dropActive=true;
-  if(on){
-    dropAcc+=dt*(2+Math.abs(vehicle.velocity)*0.08)*rainAmount;
-    while(dropAcc>=1&&drops.length<50){dropAcc--;drops.push({x:Math.random()*dropCv.width,y:Math.random()*dropCv.height*0.8,r:2+Math.random()*5,life:2.5+Math.random()*3,vy:0});}
-    dropAcc%=1;
+function getWindowRainIntensity() {
+  const localRain = THREE.MathUtils.clamp(localStorm.sample().rain, 0, 1);
+  const remoteWeather = networkSystem.getRemoteWeather();
+  const raining = remoteWeather?.raining === true
+    || rainWanted
+    || localRain > 0.01
+    || rainAmount > 0.01;
+  if (!raining) return 0;
+  return THREE.MathUtils.clamp(Math.max(rainAmount, localRain), 0, 1);
+}
+const _dustWind = new THREE.Vector3(), _dustRight = new THREE.Vector3();
+const _dustState = { intensity: 0, wind: 1 };
+function getTornadoDustState() {
+  let best = 0, bestT = null;
+  const p = vehicle.position;
+  for (const t of tornadoes) {
+    const d = Math.hypot(p.x - t.group.position.x, p.z - t.group.position.z);
+    const reach = t.outerRadius * 1.5;
+    if (d >= reach) continue;
+    const size = t.evolutionSize ?? t.class.size;
+    const k = (1 - THREE.MathUtils.smoothstep(d, t.dangerRadius * 0.5, reach))
+      * (t.lifecycleStrength ?? 1)
+      * THREE.MathUtils.clamp(0.35 + size * 0.2, 0.4, 1);
+    if (k > best) { best = k; bestT = t; }
   }
-  dropCtx.clearRect(0,0,dropCv.width,dropCv.height);
-  for(let i=drops.length-1;i>=0;i--){
-    const d=drops[i]; d.life-=dt;
-    if(d.life<=0){drops.splice(i,1);continue;}
-    if(d.r>4.5){d.vy+=dt*40*(d.r/7);d.y+=d.vy*dt;}
-    const a=Math.min(1,d.life)*0.55, g=dropCtx.createRadialGradient(d.x-d.r*0.3,d.y-d.r*0.3,0,d.x,d.y,d.r);
-    g.addColorStop(0,`rgba(255,255,255,${a})`);g.addColorStop(0.6,`rgba(170,200,230,${a*0.35})`);g.addColorStop(1,'rgba(120,150,190,0)');
-    dropCtx.fillStyle=g;dropCtx.beginPath();dropCtx.ellipse(d.x,d.y,d.r,d.r*1.25,0,0,7);dropCtx.fill();
+  _dustState.intensity = best;
+  if (bestT) {
+    const dx = p.x - bestT.group.position.x;
+    const dz = p.z - bestT.group.position.z;
+    const distance = Math.hypot(dx, dz) || 1;
+    const radialX = dx / distance;
+    const radialZ = dz / distance;
+    const spinDirection = bestT.spinDirection ?? 1;
+    _dustWind.set(-radialZ * spinDirection, 0, radialX * spinDirection);
+    _dustRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    const speed = Math.hypot(_dustWind.x, _dustWind.z) || 1;
+    _dustState.wind = (_dustWind.x * _dustRight.x + _dustWind.z * _dustRight.z) / speed;
   }
+  return _dustState;
 }
 function createLightningBolt(origin, size) {
   const points = [];
@@ -4067,8 +4088,9 @@ chaserStabilizers = createChaserStabilizers(vehicleStyleGroups[VEHICLE_TIER_INDE
 function createDeployButton(id, text, background, onClick) {
   const button = document.createElement('button');
   button.id = id;
-  button.textContent = text;
-  button.style.cssText = `position:fixed;right:max(12px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);z-index:9999;padding:12px 18px;border:2px solid rgba(255,255,255,0.35);border-radius:10px;background:${background};color:#ffffff;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 5px 18px rgba(0,0,0,0.45);display:none;`;
+  button.innerHTML = '<span class="deployment-lamp" aria-hidden="true"></span><span class="deployment-label"></span>';
+  button.querySelector('.deployment-label').textContent = text;
+  button.style.cssText = 'position:fixed;right:max(12px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);z-index:9999;display:none;';
   button.addEventListener('click', onClick);
   document.body.appendChild(button);
   return button;
@@ -4076,6 +4098,14 @@ function createDeployButton(id, text, background, onClick) {
 const chaserDeploymentButton = createDeployButton('chaserDeployButton', '📡 DEPLOY', 'linear-gradient(135deg, #2a4d7a, #17314f)', () => toggleChaserDeployment());
 tivDeploymentButton = createDeployButton('tivDeploymentButton', '🛡️ DEPLOY TIV', 'linear-gradient(135deg, #252a2e, #111417)', () => toggleTIVDeployment());
 aivDeploymentButton = createDeployButton('aivDeploymentButton', '⚓ DEPLOY AIV', 'linear-gradient(135deg, #555b60, #292d30)', () => toggleAIVDeployment());
+function setDeploymentButtonState(button, label, state, disabled) {
+  if (!button) return;
+  const labelEl = button.querySelector('.deployment-label');
+  if (labelEl) labelEl.textContent = label;
+  button.dataset.state = state;
+  button.disabled = disabled;
+  button.setAttribute('aria-pressed', String(state === 'deployed'));
+}
 function isDeploymentBusyOrDeployed() {
   if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6) return chaserDeploymentState !== 'retracted';
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) return tivDeploymentState !== 'retracted';
@@ -4148,10 +4178,10 @@ function updateTIVDeploymentButton() {
   if (!tivDeploymentButton) return;
   if (currentTierIndex !== VEHICLE_TIER_INDEX.TIV) { tivDeploymentButton.style.display = 'none'; return; }
   tivDeploymentButton.style.display = 'block';
-  if (tivDeploymentState === 'retracted') { tivDeploymentButton.disabled = !engineStarted; tivDeploymentButton.textContent = engineStarted ? '🛡️ DEPLOY TIV' : 'START ENGINE TO DEPLOY'; }
-  else if (tivDeploymentState === 'deploying') { tivDeploymentButton.disabled = true; tivDeploymentButton.textContent = `DEPLOYING... (${Math.ceil(TIV_DEPLOY_TIME - tivDeploymentProgress * TIV_DEPLOY_TIME)}s)`; }
-  else if (tivDeploymentState === 'deployed') { tivDeploymentButton.disabled = false; tivDeploymentButton.textContent = '🔓 RETRACT TIV'; }
-  else if (tivDeploymentState === 'retracting') { tivDeploymentButton.disabled = true; tivDeploymentButton.textContent = `RETRACTING... (${Math.ceil(tivDeploymentProgress * TIV_DEPLOY_TIME)}s)`; }
+  if (tivDeploymentState === 'retracted') setDeploymentButtonState(tivDeploymentButton, engineStarted ? 'TIV OFF' : 'START ENGINE', 'retracted', !engineStarted);
+  else if (tivDeploymentState === 'deploying') setDeploymentButtonState(tivDeploymentButton, `TIV ARMING ${Math.ceil(TIV_DEPLOY_TIME - tivDeploymentProgress * TIV_DEPLOY_TIME)}s`, 'transitioning', true);
+  else if (tivDeploymentState === 'deployed') setDeploymentButtonState(tivDeploymentButton, 'TIV ON', 'deployed', false);
+  else if (tivDeploymentState === 'retracting') setDeploymentButtonState(tivDeploymentButton, `TIV DISARMING ${Math.ceil(tivDeploymentProgress * TIV_DEPLOY_TIME)}s`, 'transitioning', true);
 }
 function toggleAIVDeployment(){
   if (heavyLift.phase !== 'idle') return;
@@ -4195,10 +4225,10 @@ function updateAIVDeploymentButton(){
   if(!aivDeploymentButton)return;
   if(currentTierIndex!==VEHICLE_TIER_INDEX.AIV){aivDeploymentButton.style.display='none';return;}
   aivDeploymentButton.style.display='block';
-  if(aivDeploymentState==='retracted'){aivDeploymentButton.disabled=!engineStarted;aivDeploymentButton.textContent=engineStarted?'⚓ DEPLOY AIV':'START ENGINE TO DEPLOY';}
-  else if(aivDeploymentState==='deploying'){aivDeploymentButton.disabled=true;aivDeploymentButton.textContent=`DEPLOYING... (${Math.ceil(AIV_DEPLOY_TIME-aivDeploymentProgress*AIV_DEPLOY_TIME)}s)`;}
-  else if(aivDeploymentState==='deployed'){aivDeploymentButton.disabled=false;aivDeploymentButton.textContent='🔓 RETRACT AIV';}
-  else if(aivDeploymentState==='retracting'){aivDeploymentButton.disabled=true;aivDeploymentButton.textContent=`RETRACTING... (${Math.ceil(aivDeploymentProgress*AIV_DEPLOY_TIME)}s)`;}
+  if(aivDeploymentState==='retracted')setDeploymentButtonState(aivDeploymentButton,engineStarted?'AIV OFF':'START ENGINE','retracted',!engineStarted);
+  else if(aivDeploymentState==='deploying')setDeploymentButtonState(aivDeploymentButton,`AIV ARMING ${Math.ceil(AIV_DEPLOY_TIME-aivDeploymentProgress*AIV_DEPLOY_TIME)}s`,'transitioning',true);
+  else if(aivDeploymentState==='deployed')setDeploymentButtonState(aivDeploymentButton,'AIV ON','deployed',false);
+  else if(aivDeploymentState==='retracting')setDeploymentButtonState(aivDeploymentButton,`AIV DISARMING ${Math.ceil(aivDeploymentProgress*AIV_DEPLOY_TIME)}s`,'transitioning',true);
 }
 function toggleChaserDeployment(){
   if (heavyLift.phase !== 'idle') return;
@@ -4236,10 +4266,10 @@ function updateChaserDeploymentButton(){
   if(!chaserDeploymentButton)return;
   if(currentTierIndex!==VEHICLE_TIER_INDEX.DOW6){chaserDeploymentButton.style.display='none';return;}
   chaserDeploymentButton.style.display='block';
-  if(chaserDeploymentState==='retracted'){chaserDeploymentButton.disabled=!engineStarted;chaserDeploymentButton.textContent=engineStarted?'📡 DEPLOY':'START ENGINE TO DEPLOY';}
-  else if(chaserDeploymentState==='deploying'){chaserDeploymentButton.disabled=true;chaserDeploymentButton.textContent=`DEPLOYING... (${Math.ceil(CHASER_DEPLOY_TIME-chaserDeploymentProgress*CHASER_DEPLOY_TIME)}s)`;}
-  else if(chaserDeploymentState==='deployed'){chaserDeploymentButton.disabled=false;chaserDeploymentButton.textContent='🔓 UNDEPLOY';}
-  else if(chaserDeploymentState==='retracting'){chaserDeploymentButton.disabled=true;chaserDeploymentButton.textContent=`RETRACTING... (${Math.ceil(chaserDeploymentProgress*CHASER_DEPLOY_TIME)}s)`;}
+  if(chaserDeploymentState==='retracted')setDeploymentButtonState(chaserDeploymentButton,engineStarted?'STABILIZERS: OFF':'START ENGINE','retracted',!engineStarted);
+  else if(chaserDeploymentState==='deploying')setDeploymentButtonState(chaserDeploymentButton,`STABILIZERS ARMING ${Math.ceil(CHASER_DEPLOY_TIME-chaserDeploymentProgress*CHASER_DEPLOY_TIME)}s`,'transitioning',true);
+  else if(chaserDeploymentState==='deployed')setDeploymentButtonState(chaserDeploymentButton,'STABILIZERS: ON','deployed',false);
+  else if(chaserDeploymentState==='retracting')setDeploymentButtonState(chaserDeploymentButton,`STABILIZERS DISARMING ${Math.ceil(chaserDeploymentProgress*CHASER_DEPLOY_TIME)}s`,'transitioning',true);
 }
 function stopDrivingAudio() {
   if (drivingSound) { drivingSound.pause(); drivingSound.currentTime = 0; }
@@ -4353,6 +4383,14 @@ const localStorm = createLocalStorm({
   getServerCells: () => networkSystem.getStormCells(),   // added in Part 2
   getTornadoes: () => tornadoes
 });
+const cellCloudRig = createCellCloudRig({
+  scene,
+  getTornadoSize: (cell) => {
+    if (Number.isFinite(cell.tornadoSize)) return cell.tornadoSize;
+    const tornado = tornadoes.find((t) => t.serverId === cell.tornadoId);
+    return tornado?.evolutionSize ?? tornado?.class?.size ?? 1;
+  }
+});
 
 const fuelSystem = createFuelSystem({
   vehicle, vehicleTiers: VEHICLE_TIERS,
@@ -4366,7 +4404,9 @@ const fuelSystem = createFuelSystem({
 function bumpVehicle(nx, nz) {
  const v = Math.abs(vehicle.velocity);
  if (v > 6) {
-   repairSystem.applyDamage((v - 6) * 0.1, { source: 'crash' });
+   if (currentTierIndex !== DEV_TIER_INDEX) {
+     repairSystem.applyDamage((v - 6) * 0.1, { source: 'crash' });
+   }
    slamShake = Math.max(slamShake, Math.min(1, v / 40));
  }
  vehicle.externalVelocity.x += nx * v * 0.12;
@@ -4739,7 +4779,7 @@ function buildFunnelMaterial(opts) {
     uColorTop: { value: new THREE.Color(opts.colorTop) },
     uColorBottom: { value: new THREE.Color(opts.colorBottom) },
     uSunDir: { value: new THREE.Vector3(0.4, 0.85, 0.3) },
-    uSunColor: { value: new THREE.Color(0xfff1d8) },
+    uSunColor: { value: new THREE.Color(0xe4e9ee) },
     uTurbulence: { value: opts.turbulence },
     uTwist: { value: opts.twist },
     uSeed: { value: opts.seed },
@@ -4815,7 +4855,7 @@ function buildFunnelMaterial(opts) {
 function buildDustMaterial(seed) {
   const uniforms = {
     uTime: { value: 0 },
-    uColor: { value: new THREE.Color(0xd8d2c4) },
+    uColor: { value: new THREE.Color(0x9aa0a6) },
     uSeed: { value: seed },
     uRadiusScale: { value: 0.2 },
     uOpacity: { value: 0.55 },
@@ -4912,8 +4952,8 @@ function buildWallCloudMaterial(seed) {
 const TORNADO_DEBRIS_TYPES = [
   { geometry: new THREE.BoxGeometry(1, 0.6, 1), color: 0x4a4f55, massScale: 1.4, riseScale: 0.5 },
   { geometry: new THREE.BoxGeometry(1, 0.08, 0.35), color: 0x6b8f4d, massScale: 0.3, riseScale: 1.4 },
-  { geometry: new THREE.IcosahedronGeometry(0.5, 0), color: 0x5c5346, massScale: 2.2, riseScale: 0.25 },
-  { geometry: new THREE.CylinderGeometry(0.06, 0.06, 1.2, 5), color: 0x5a4632, massScale: 0.7, riseScale: 0.8 }
+  { geometry: new THREE.IcosahedronGeometry(0.5, 0), color: 0x555b61, massScale: 2.2, riseScale: 0.25 },
+  { geometry: new THREE.CylinderGeometry(0.06, 0.06, 1.2, 5), color: 0x626970, massScale: 0.7, riseScale: 0.8 }
 ];
 function createTornadoDebrisSystem(tornadoClass, group) {
   const totalCount = Math.max(12, Math.round(18 + tornadoClass.size * 10));
@@ -4960,7 +5000,7 @@ function createTornadoSubVortices(tornadoClass, parentGroup) {
     funnel.castShadow = false;
     funnel.receiveShadow = false;
     parentGroup.add(funnel);
-    const dustMaterial = new THREE.MeshBasicMaterial({ color: 0xb8b4ac, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+    const dustMaterial = new THREE.MeshBasicMaterial({ color: 0x9299a0, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
     const dust = new THREE.Mesh(new THREE.RingGeometry(0.3, THREE.MathUtils.randFloat(0.9, 1.6), 28), dustMaterial);
     dust.rotation.x = -Math.PI / 2;
     parentGroup.add(dust);
@@ -7180,11 +7220,18 @@ function animate() {
   syncServerWeather();
   updateRain(dt);
   updateSplashes(dt);
-  updateLensDrops(dt);
+  windowDrops.update(dt, getWindowRainIntensity());
+  const ds = getTornadoDustState();
+  windDust.update(dt, ds.intensity, ds.wind);
   updateDayNightCycle(dt);
   updateWeather(dt);
   updateProbes(dt);
   syncServerTornadoes(dt);
+  cellCloudRig.update(
+    dt,
+    localStorm.getCells(),
+    THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8
+  );
   remotePlayerRenderer.update(networkSystem.remotePlayers);
   remoteProbeRenderer.update(networkSystem.remoteProbes);
   uiUpdateAccumulator += dt;

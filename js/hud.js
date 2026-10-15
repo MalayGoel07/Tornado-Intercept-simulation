@@ -265,14 +265,32 @@ const CSS = String.raw`
 
 @keyframes stormHudLamp { 50% { filter: brightness(.55); } }
 
-/* deploy buttons are created from main.js with inline styles, so they live outside the root and need !important */
+/* deployment controls are created from main.js and use the same status-lamp language as the engine control */
 #chaserDeployButton, #tivDeploymentButton, #aivDeploymentButton {
   right: calc(14px + env(safe-area-inset-right, 0px)) !important; top: 50% !important;
-  padding: 14px 20px !important; border: 0 !important; border-radius: 4px !important;
-  font: 700 16px/1.1 'Barlow Condensed', 'Arial Narrow', sans-serif !important; letter-spacing: .03em;
-  color: #17140a !important;
-  background: repeating-linear-gradient(-45deg, rgba(0,0,0,0) 0 10px, rgba(0,0,0,.09) 10px 20px), linear-gradient(180deg, #ecc83e, #c99e1a) !important;
-  box-shadow: 0 0 0 3px #15191b, 0 0 0 5px #e0b62d, 0 8px 18px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.5) !important;
+  min-width: 152px !important; min-height: 42px !important; padding: 10px 14px 10px 34px !important;
+  position: fixed !important; border: 1px solid #060808 !important; border-radius: 3px !important;
+  font: 700 13px/1 'Barlow Condensed', 'Arial Narrow', sans-serif !important; letter-spacing: .06em;
+  text-align: left !important; color: var(--paper) !important;
+  background: linear-gradient(180deg, #3a444a, #1e2529) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 3px 8px rgba(0,0,0,.6) !important;
+}
+#chaserDeployButton .deployment-lamp, #tivDeploymentButton .deployment-lamp, #aivDeploymentButton .deployment-lamp {
+  position: absolute; left: 13px; top: 50%; width: 11px; height: 11px; transform: translateY(-50%);
+  border-radius: 50%; background: radial-gradient(circle at 40% 35%, #ffb5ad, #b52b22 55%, #4b1110);
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.8), 0 0 0 2px #0a0c0d;
+}
+#chaserDeployButton[data-state="deployed"] .deployment-lamp,
+#tivDeploymentButton[data-state="deployed"] .deployment-lamp,
+#aivDeploymentButton[data-state="deployed"] .deployment-lamp {
+  background: radial-gradient(circle at 40% 35%, #c9ffd9, #4dff88 55%, #168a43);
+  box-shadow: 0 0 10px #4dff88, 0 0 0 2px #0a0c0d;
+}
+#chaserDeployButton[data-state="transitioning"] .deployment-lamp,
+#tivDeploymentButton[data-state="transitioning"] .deployment-lamp,
+#aivDeploymentButton[data-state="transitioning"] .deployment-lamp {
+  background: radial-gradient(circle at 40% 35%, #fff2bb, #d69b20 55%, #60400d);
+  box-shadow: 0 0 8px #e4ad35, 0 0 0 2px #0a0c0d;
 }
 #chaserDeployButton:disabled, #tivDeploymentButton:disabled, #aivDeploymentButton:disabled { filter: grayscale(.65) brightness(.7); cursor: not-allowed !important; }
 `;
