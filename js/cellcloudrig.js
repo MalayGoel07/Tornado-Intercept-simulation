@@ -16,19 +16,19 @@ const TUNE = {
   funnelHeight: 85,        // CylinderGeometry height in createTornado
   funnelTopRadius: 105,    // 35 * 3, multiplied by tornado.size
   minBase: 110,            // lowest the deck base ever sits (m)
-  deckRadiusFrac: 0.75,    // deck radius = this * cell radius ...
+  deckRadiusFrac: 1.05,    // visual cloud coverage; radar still uses the server cell radius
   deckMinFunnelMul: 1.3,   // ... but never narrower than this * funnel top radius
-  wallRadiusFrac: 0.16,    // wall cloud radius = this * cell radius
+  wallRadiusFrac: 0.20,    // wall cloud radius = this * cell radius
   spin: 0.10,              // rad/s, mesocyclone rotation of the deck
   follow: 1.2              // how fast base/radius chase their targets (1/s)
 };
 
 // inner -> outer. r0..r1 in deck radii, thick in metres. Colours/opacity are the main look knobs.
 const SHELLS = [
-  { n: 32,  r0: 0.08, r1: 0.48, color: 0x7d8996, opacity: 0.72, thick: 48 },
-  { n: 70,  r0: 0.25, r1: 0.60, color: 0x66727e, opacity: 0.66, thick: 44 },
-  { n: 100, r0: 0.50, r1: 0.85, color: 0x525d68, opacity: 0.58, thick: 38 },
-  { n: 130, r0: 0.75, r1: 1.00, color: 0x3f4852, opacity: 0.48, thick: 32 }
+  { n: 40,  r0: 0.08, r1: 0.48, color: 0x7d8996, opacity: 0.72, thick: 48 },
+  { n: 88,  r0: 0.25, r1: 0.60, color: 0x66727e, opacity: 0.66, thick: 44 },
+  { n: 126, r0: 0.50, r1: 0.85, color: 0x525d68, opacity: 0.58, thick: 38 },
+  { n: 164, r0: 0.75, r1: 1.00, color: 0x3f4852, opacity: 0.48, thick: 32 }
 ];
 const WALL = { n: 36, color: 0x2e353d, opacity: 0.85 };
 

@@ -269,6 +269,28 @@ rainAudio.volume = 0.2;
 const tornadoAudio = new Audio('../audio/tornado.mp3');
 tornadoAudio.loop = true;
 tornadoAudio.volume = 0;
+let tornadoSpawnAlertActive = false;
+
+function playTornadoSpawnAlert() {
+  if (tornadoSpawnAlertActive) return;
+  tornadoSpawnAlertActive = true;
+
+  const mobileAlert = new Audio('../audio/tornadoMobile.mp3');
+  mobileAlert.volume = 0.04;
+  const reportVoice = new Audio('../audio/tornadoReport.mp3');
+  reportVoice.volume = 0.4;
+
+  reportVoice.addEventListener('ended', () => {
+    tornadoSpawnAlertActive = false;
+  }, { once: true });
+
+  mobileAlert.play().catch(() => {});
+  window.setTimeout(() => {
+    reportVoice.play().catch(() => {
+      tornadoSpawnAlertActive = false;
+    });
+  }, 9000);
+}
 const thunderAudioSources = ['../audio/t1.wav', '../audio/close-t2.wav'];
 const TORNADO_AUDIO_RANGE = 250;
 const TORNADO_AUDIO_VOLUME = 0.75;
@@ -4582,8 +4604,8 @@ const TORNADO_MAX_PRIMARY = 3;
 const TORNADO_DIRECTION_INTERVAL = 20;
 const TORNADO_DIRECTION_CHANCE = 0.5;
 const MAX_DIRECTION_CHANGE = THREE.MathUtils.degToRad(30);
-const TORNADO_SPEED_MIN = 6;
-const TORNADO_SPEED_MAX = 9;
+const TORNADO_SPEED_MIN = 7.5;
+const TORNADO_SPEED_MAX = 11.25;
 const TORNADO_SPEED_INTERVAL = 30;
 const TORNADO_DAMAGE_INTERVAL = 2;
 const TORNADO_TRAIL_SAMPLE_INTERVAL = 1.2;
@@ -5037,12 +5059,7 @@ function getTornadoWind(tornado, position, out) {
 function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=null,overrides=null){
   const tornadoClass=forcedClass||chooseTornadoClass();
   if(!parent && audioUnlocked && !overrides?.isDevEvent){
-    const mobileAlert=new Audio('../audio/tornadoMobile.mp3');
-    mobileAlert.volume=0.04;
-    mobileAlert.play().catch(()=>{});
-    const reportVoice=new Audio('../audio/tornadoReport.mp3');
-    reportVoice.volume=0.4;
-    setTimeout(()=>{reportVoice.play().catch(()=>{});},9000);
+    playTornadoSpawnAlert();
   }
 
   const group=new THREE.Group();
@@ -5171,7 +5188,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   });
   const formDuration = THREE.MathUtils.randFloat(10, 16) * (tornadoClass.size < 1 ? 0.6 : 1);
   const touchdownDuration = THREE.MathUtils.randFloat(5, 8);
-  const matureDuration = THREE.MathUtils.randFloat(480, 720);
+  const matureDuration = THREE.MathUtils.randFloat(300, 420);
   const weakenDuration = THREE.MathUtils.randFloat(3, 6);
   const liftDuration = THREE.MathUtils.randFloat(4, 7);
   const dissipateDuration = THREE.MathUtils.randFloat(2, 4);
@@ -5184,7 +5201,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     formDuration, touchdownDuration, matureDuration, weakenDuration, liftDuration, dissipateDuration,
     touchdownProgress: 0, liftProgress: 0, lifecycleStrength: 0,
     directionTimer:0, speedTimer:0, damageTimer:0, coreHoldTime:0,intercepted:false,
-    speed:THREE.MathUtils.randInt(TORNADO_SPEED_MIN,TORNADO_SPEED_MAX),
+    speed:THREE.MathUtils.randFloat(TORNADO_SPEED_MIN,TORNADO_SPEED_MAX),
     dangerRadius:TORNADO_DANGER_RADIUS*tornadoClass.size,
     probeRadius:TORNADO_PROBE_RADIUS*tornadoClass.size,
     outerRadius: TORNADO_DANGER_RADIUS*tornadoClass.size + TORNADO_OUTER_ZONE_WIDTH*tornadoClass.size,
@@ -6495,7 +6512,7 @@ function updateTornado(dt) {
       }
       if (!tornado.serverManaged && tornado.speedTimer >= TORNADO_SPEED_INTERVAL) {
         tornado.speedTimer = 0;
-        tornado.speed = THREE.MathUtils.randInt(TORNADO_SPEED_MIN,TORNADO_SPEED_MAX);
+        tornado.speed = THREE.MathUtils.randFloat(TORNADO_SPEED_MIN,TORNADO_SPEED_MAX);
       }
       const leanX = Math.sin(tornado.age * 0.55) * 1.4 + Math.sin(tornado.age * 1.7 + tornado.spinDirection) * 0.5;
       const leanZ = Math.cos(tornado.age * 0.48) * 1.4 + Math.cos(tornado.age * 1.5 + tornado.spinDirection) * 0.5;

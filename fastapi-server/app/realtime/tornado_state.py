@@ -6,7 +6,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 WORLD_MIN_X, WORLD_MAX_X = -2200, 2200
 WORLD_MIN_Z, WORLD_MAX_Z = -1100, 3300
-PERIMETER_MARGIN = 100
+WORLD_BORDER_SAFE_DISTANCE = 200.0
+PERIMETER_MARGIN = WORLD_BORDER_SAFE_DISTANCE
 CHECK_INTERVAL = 120
 EMPTY_CHECK_INTERVAL = 10
 MAX_PRIMARY = 3
@@ -16,19 +17,20 @@ DIRECTION_INTERVAL = 20
 DIRECTION_CHANCE = 0.5
 MAX_DIRECTION_CHANGE = math.radians(30)  # only used by the EF6 dev event
 SPEED_INTERVAL = 30
+MAX_TURN_RATE = math.radians(18.0)
 
 # ---- route planning (cities are roughly +-350 around their centres) ----
 CITY_HALF = 350
 THROUGH_JITTER = 180            # how far from city centre the path may cross
 END_OVERSHOOT = (60, 180)       # metres past the city edge before free roaming
 CITY_CENTERS = ((0.0, 0.0), (0.0, 2200.0))
-TORNADO_SPEED_MIN = 6
-TORNADO_SPEED_MAX = 9
+TORNADO_SPEED_MIN = 7.5
+TORNADO_SPEED_MAX = 11.25
 FADE_SPEED_FACTOR = 0.6         # tornadoes slow down while dying
 MAX_WANDER = math.radians(25)
 WANDER_STEP = math.radians(12)
 WANDER_DECAY_TIME = 30.0        # seconds for the wander to relax back to 0
-MATURE_DURATION_RANGE = (480.0, 720.0)
+MATURE_DURATION_RANGE = (300.0, 420.0)
 FADING_STATES = ("weakening", "lifting", "dissipating")
 
 # ---- storm cells (the parent storm of every tornado) ----
@@ -37,17 +39,16 @@ CELL_TORNADO_CHANCE = 0.7           # 30% of cells are rain/lightning only
 CELL_DEVELOP = (70.0, 110.0)        # seconds: sky darkens, rain begins
 CELL_MATURE = (90.0, 150.0)         # seconds: rain, lightning, wall cloud forms in the 2nd half
 CELL_DECAY = (80.0, 140.0)
-CELL_WARM_PROGRESS = (0.35, 0.55)   # warm start: how far along its route the first cell already is
 # ---- supercell families (one cell, several tornadoes) ----
-PRODUCER_CHANCE = {1: 0.08, 2: 0.15, 3: 0.30, 4: 0.55, 5: 0.80}
-FAMILY_EXTRA = {1: (1, 1), 2: (1, 2), 3: (1, 3), 4: (2, 4), 5: (3, 6)}
+PRODUCER_CHANCE = 0.40
+FAMILY_EXTRA = (1, 1)
 MAX_PER_CELL = 2
 MAX_TORNADOES_GLOBAL = 6
-FAMILY_GAP = (20.0, 60.0)
-TWIN_CHANCE = 0.12
-FAMILY_SEPARATION = 25.0
-FIRST_LIFE_SCALE = (0.5, 0.8)
-LATER_LIFE_SCALE = (0.3, 0.55)
+FAMILY_GAP = (0.0, 60.0)
+# Random centre-to-centre spacing multiplier per combined tornado size.
+FAMILY_SEPARATION = (35.0, 60.0)
+FIRST_LIFE_SCALE = (0.7, 1)
+LATER_LIFE_SCALE = (0.4, 0.7)
 OUTBREAK_CHANCE = 0.18
 OUTBREAK_CHECK = (600.0, 1500.0)
 PLAYER_SAFE_SPAWN_RADIUS = 200.0    # do not touch a tornado down on top of a player
@@ -100,6 +101,14 @@ def rotate(dx: float, dz: float, angle: float) -> Tuple[float, float]:
     return dx * c - dz * s, dx * s + dz * c
 
 
+def rotate_toward(dx: float, dz: float, target_x: float, target_z: float,
+                  max_angle: float) -> Tuple[float, float]:
+    current = math.atan2(dz, dx)
+    target = math.atan2(target_z, target_x)
+    delta = (target - current + math.pi) % math.tau - math.pi
+    return rotate(dx, dz, max(-max_angle, min(max_angle, delta)))
+
+
 def random_edge_spawn() -> Tuple[float, float]:
     side = random.choice(("north", "south", "east", "west"))
     if side in ("north", "south"):
@@ -111,19 +120,31 @@ def random_edge_spawn() -> Tuple[float, float]:
     return x, z
 
 
-def plan_route(sx: float, sz: float) -> Tuple[float, float, float, float]:
-    """Route through a randomly selected city and stop just past its far side."""
-    city_x, city_z = random.choice(CITY_CENTERS)
-    tx = city_x + random.uniform(-THROUGH_JITTER, THROUGH_JITTER)
-    tz = city_z + random.uniform(-THROUGH_JITTER, THROUGH_JITTER)
-    dx, dz = tx - sx, tz - sz
-    length = math.hypot(dx, dz) or 1.0
-    ux, uz = dx / length, dz / length
+def edge_side_for_position(x: float, z: float) -> str:
+    distances = {
+        "north": abs(WORLD_MAX_Z - z),
+        "south": abs(z - WORLD_MIN_Z),
+        "east": abs(WORLD_MAX_X - x),
+        "west": abs(x - WORLD_MIN_X),
+    }
+    return min(distances, key=distances.get)
 
-    overshoot = CITY_HALF + random.uniform(*END_OVERSHOOT)
-    ex = max(WORLD_MIN_X + PERIMETER_MARGIN, min(WORLD_MAX_X - PERIMETER_MARGIN, tx + ux * overshoot))
-    ez = max(WORLD_MIN_Z + PERIMETER_MARGIN, min(WORLD_MAX_Z - PERIMETER_MARGIN, tz + uz * overshoot))
-    return ux, uz, ex, ez
+
+def plan_route(sx: float, sz: float, spawn_side: Optional[str] = None) -> Tuple[float, float, float, float]:
+    """Route from an entry edge to a different safe world edge."""
+    entry_side = spawn_side or edge_side_for_position(sx, sz)
+    exit_side = random.choice([side for side in ("north", "south", "east", "west")
+                               if side != entry_side])
+    if exit_side in ("north", "south"):
+        ex = random.uniform(WORLD_MIN_X + PERIMETER_MARGIN, WORLD_MAX_X - PERIMETER_MARGIN)
+        ez = WORLD_MAX_Z - PERIMETER_MARGIN if exit_side == "north" else WORLD_MIN_Z + PERIMETER_MARGIN
+    else:
+        ez = random.uniform(WORLD_MIN_Z + PERIMETER_MARGIN, WORLD_MAX_Z - PERIMETER_MARGIN)
+        ex = WORLD_MAX_X - PERIMETER_MARGIN if exit_side == "east" else WORLD_MIN_X + PERIMETER_MARGIN
+
+    dx, dz = ex - sx, ez - sz
+    length = math.hypot(dx, dz) or 1.0
+    return dx / length, dz / length, ex, ez
 
 
 def anchor_offset(dir_x: float, dir_z: float, radius: float) -> Tuple[float, float]:
@@ -168,7 +189,6 @@ class StormCell:
     force_producer: bool = False
     first_class_idx: int = 0
     family_timer: float = 0.0
-    twin_next: bool = False
 
     def to_public_dict(self) -> dict:
         return {
@@ -188,8 +208,7 @@ class StormCell:
 
 
 def make_cell(warm: bool = False) -> StormCell:
-    """warm=True: the cell is already mature and part-way along its route, so a player who joins an
-    empty world sees a tornado within about a minute instead of waiting for a full build-up."""
+    """warm=True: the cell is already mature, but still enters from the world border."""
     sx, sz = random_edge_spawn()
     ux, uz, ex, ez = plan_route(sx, sz)
     potential = random.uniform(0.05, 1.0)
@@ -208,10 +227,6 @@ def make_cell(warm: bool = False) -> StormCell:
         decay_time=random.uniform(*CELL_DECAY),
     )
     if warm:
-        total = math.hypot(ex - sx, ez - sz)
-        advance = random.uniform(*CELL_WARM_PROGRESS) * total
-        cell.x = sx + ux * advance
-        cell.z = sz + uz * advance
         cell.phase = "mature"
         cell.intensity = cell.peak
         cell.timer = cell.mature_time * random.uniform(0.15, 0.30)
@@ -261,9 +276,19 @@ def step_cell(cell: StormCell, tornado: Optional["TornadoState"], dt: float) -> 
         cell.z += cell.dir_z * cell.speed * dt
 
     margin = cell.radius * 1.2
-    if (cell.x < WORLD_MIN_X - margin or cell.x > WORLD_MAX_X + margin or
-            cell.z < WORLD_MIN_Z - margin or cell.z > WORLD_MAX_Z + margin):
-        return True
+    outside_world = (
+        cell.x < WORLD_MIN_X - margin or cell.x > WORLD_MAX_X + margin or
+        cell.z < WORLD_MIN_Z - margin or cell.z > WORLD_MAX_Z + margin
+    )
+    if outside_world:
+        # A cell leaving the map cannot keep producing tornadoes at the edge.
+        # Let its current tornado finish fading, then fade the parent cell.
+        cell.budget = 0
+        cell.x = max(WORLD_MIN_X, min(WORLD_MAX_X, cell.x))
+        cell.z = max(WORLD_MIN_Z, min(WORLD_MAX_Z, cell.z))
+        if not cell.tornado_ids and cell.phase != "decaying":
+            cell.phase = "decaying"
+            cell.timer = 0.0
     return False
 
 
@@ -306,6 +331,7 @@ class TornadoState:
     evolution_level: float = 1.0
     evolution_class_num: int = 1
     evolution_trend: int = 0
+    cell_id: Optional[str] = None
 
     def to_public_dict(self) -> dict:
         return {
@@ -352,7 +378,7 @@ def build_tornado(tornado_class: dict, x: float, z: float,
         z=float(z),
         dir_x=dir_x,
         dir_z=dir_z,
-        speed=random.randint(TORNADO_SPEED_MIN, TORNADO_SPEED_MAX),
+        speed=random.uniform(TORNADO_SPEED_MIN, TORNADO_SPEED_MAX),
         spin_direction=random.choice([-1, 1]),
         form_duration=random.uniform(10, 16) * form_scale,
         touchdown_duration=random.uniform(5, 8),
@@ -367,6 +393,16 @@ def build_tornado(tornado_class: dict, x: float, z: float,
         evolution_level=1.0 if evolve else peak_level,
         evolution_class_num=1 if evolve else peak_level,
     )
+
+
+def choose_family_class(max_idx: int) -> Tuple[dict, int]:
+    eligible = TORNADO_CLASSES[:max_idx + 1]
+    roll = random.random() * sum(t["chance"] for t in eligible)
+    for idx, tornado_class in enumerate(eligible):
+        roll -= tornado_class["chance"]
+        if roll < 0:
+            return tornado_class, idx
+    return eligible[-1], max_idx
 
 
 def _step_evolution(tornado: TornadoState) -> None:
@@ -527,9 +563,49 @@ class TornadoRoom:
                 tornado.wander = max(-MAX_WANDER, min(MAX_WANDER, tornado.wander))
 
         if dist > 1.0:
-            tornado.dir_x, tornado.dir_z = rotate(dx / dist, dz / dist, tornado.wander)
+            desired_x, desired_z = rotate(dx / dist, dz / dist, tornado.wander)
+            tornado.dir_x, tornado.dir_z = rotate_toward(
+                tornado.dir_x, tornado.dir_z, desired_x, desired_z,
+                MAX_TURN_RATE * dt,
+            )
 
     # ------------------------------------------------------------------ storm cells
+    def _merge_colliding_cells(self) -> None:
+        cell_ids = list(self.cells)
+        for index, first_id in enumerate(cell_ids):
+            first = self.cells.get(first_id)
+            if first is None or first.phase == "decaying":
+                continue
+            for second_id in cell_ids[index + 1:]:
+                second = self.cells.get(second_id)
+                if second is None or second.phase == "decaying":
+                    continue
+                distance = math.hypot(first.x - second.x, first.z - second.z)
+                if distance > first.radius + second.radius:
+                    continue
+
+                if second.radius > first.radius:
+                    first, second = second, first
+                first.tornado_ids.extend(
+                    tornado_id for tornado_id in second.tornado_ids
+                    if tornado_id not in first.tornado_ids
+                )
+                first.budget = max(first.budget, second.budget)
+                first.family_rolled = first.family_rolled or second.family_rolled
+                first.force_producer = first.force_producer or second.force_producer
+                first.first_class_idx = max(first.first_class_idx, second.first_class_idx)
+                first.family_timer = min(first.family_timer, second.family_timer)
+                if second.phase == "tornadic":
+                    first.phase = "tornadic"
+                    first.timer = 0.0
+                if first.tornado_id is None:
+                    first.tornado_id = second.tornado_id
+                for tornado_id in first.tornado_ids:
+                    tornado = self.tornadoes.get(tornado_id)
+                    if tornado is not None:
+                        tornado.cell_id = first.id
+                del self.cells[second.id]
+
     def _too_close_to_player(self, x: float, z: float) -> bool:
         try:
             for px, pz in self.get_positions():
@@ -558,7 +634,11 @@ class TornadoRoom:
             z = max(WORLD_MIN_Z + 50, min(WORLD_MAX_Z - 50, cell.z + oz + math.sin(a) * r))
             if self._too_close_to_player(x, z):
                 continue
-            if any(math.hypot(x - t.x, z - t.z) < FAMILY_SEPARATION * (t.size + new_size) for t in live):
+            if any(
+                math.hypot(x - t.x, z - t.z)
+                < random.uniform(*FAMILY_SEPARATION) * (t.size + new_size)
+                for t in live
+            ):
                 continue
             return x, z
         return None
@@ -570,8 +650,7 @@ class TornadoRoom:
             tornado_class = choose_tornado_class(cell.potential)
             idx = TORNADO_CLASSES.index(tornado_class)
         else:
-            idx = max(0, cell.first_class_idx - random.choice([0, 0, 1, 1, 2]))
-            tornado_class = TORNADO_CLASSES[idx]
+            tornado_class, idx = choose_family_class(cell.first_class_idx)
 
         point = self._find_spawn_point(cell, tornado_class["size"], live)
         if point is None:
@@ -580,8 +659,8 @@ class TornadoRoom:
 
         if first:
             cls_num = idx + 1
-            producer = cell.force_producer or random.random() < PRODUCER_CHANCE[cls_num]
-            lo, hi = FAMILY_EXTRA[cls_num]
+            producer = cell.force_producer or random.random() < PRODUCER_CHANCE
+            lo, hi = FAMILY_EXTRA
             cell.budget = 1 + (random.randint(lo, hi) if producer else 0)
             cell.first_class_idx = idx
             cell.family_rolled = True
@@ -598,9 +677,11 @@ class TornadoRoom:
             tornado.speed = live[0].speed
         self.tornadoes[tornado.id] = tornado
         cell.tornado_ids.append(tornado.id)
+        tornado.cell_id = cell.id
+        tornado.target_x = cell.end_x
+        tornado.target_z = cell.end_z
         cell.budget -= 1
         cell.family_timer = random.uniform(*FAMILY_GAP)
-        cell.twin_next = idx >= 2 and random.random() < TWIN_CHANCE
         if cell.tornado_id is None:
             cell.tornado_id = tornado.id
             cell.off_x, cell.off_z = cell.x - x, cell.z - z
@@ -615,16 +696,23 @@ class TornadoRoom:
                 return None
             if len(self.tornadoes) >= MAX_TORNADOES_GLOBAL:
                 return None
-            handoff = any(t.state in FADING_STATES for t in live)
-            if not (handoff or cell.twin_next):
-                return None
         elif cell.family_rolled and cell.family_timer > 0:
             return None
         return self._spawn_tornado_from_cell(cell, live)
 
-    def _attach_instant_cell(self, tornado: TornadoState, radius: float, peak: float = 1.0) -> None:
+    def _attach_instant_cell(self, tornado: TornadoState, radius: float,
+                             peak: float = 1.0, producer: bool = False) -> None:
         """Dev tornadoes (manual spawn / EF6 event) get a full-strength parent storm immediately."""
         ox, oz = anchor_offset(tornado.dir_x, tornado.dir_z, radius)
+        class_idx = next(
+            (i for i, tornado_class in enumerate(TORNADO_CLASSES)
+             if tornado_class["name"] == tornado.class_name),
+            None,
+        )
+        family_budget = 0
+        if producer and class_idx is not None:
+            lo, hi = FAMILY_EXTRA
+            family_budget = random.randint(lo, hi)
         cell = StormCell(
             id=str(uuid.uuid4()),
             x=tornado.x - ox, z=tornado.z - oz,
@@ -635,8 +723,12 @@ class TornadoRoom:
             decay_time=random.uniform(*CELL_DECAY),
             phase="tornadic", intensity=peak, wall_cloud=1.0,
             tornado_id=tornado.id, off_x=-ox, off_z=-oz,
-            budget=0, tornado_ids=[tornado.id], family_rolled=True,
+            budget=family_budget, tornado_ids=[tornado.id], family_rolled=True,
+            first_class_idx=class_idx or 0,
         )
+        tornado.cell_id = cell.id
+        tornado.target_x = cell.end_x
+        tornado.target_z = cell.end_z
         self.cells[cell.id] = cell
 
     def _emit_lightning(self, cell: StormCell, dt: float) -> None:
@@ -656,6 +748,7 @@ class TornadoRoom:
 
     def _step_cells(self, dt: float) -> Optional[TornadoState]:
         spawned = None
+        self._merge_colliding_cells()
         for cell_id in list(self.cells.keys()):
             cell = self.cells[cell_id]
             live = [self.tornadoes[i] for i in cell.tornado_ids if i in self.tornadoes]
@@ -667,6 +760,14 @@ class TornadoRoom:
                 cell.tornado_id = lead.id
                 cell.off_x, cell.off_z = cell.x - lead.x, cell.z - lead.z
             lead = self.tornadoes.get(cell.tornado_id) if cell.tornado_id else None
+            for tornado in live:
+                tornado.cell_id = cell.id
+                tornado.target_x = cell.end_x
+                tornado.target_z = cell.end_z
+                tornado.dir_x, tornado.dir_z = rotate_toward(
+                    tornado.dir_x, tornado.dir_z, cell.dir_x, cell.dir_z,
+                    MAX_TURN_RATE * dt,
+                )
 
             if step_cell(cell, lead, dt):
                 del self.cells[cell_id]
@@ -770,7 +871,7 @@ class TornadoRoom:
 
             if tornado.speed_timer >= SPEED_INTERVAL:
                 tornado.speed_timer = 0.0
-                tornado.speed = random.randint(TORNADO_SPEED_MIN, TORNADO_SPEED_MAX)
+                tornado.speed = random.uniform(TORNADO_SPEED_MIN, TORNADO_SPEED_MAX)
 
             reached_boundary = False
             if tornado.x < WORLD_MIN_X or tornado.x > WORLD_MAX_X:
@@ -828,7 +929,11 @@ class TornadoRoom:
 
         tornado = build_tornado(tornado_class, float(x), float(z))
         self.tornadoes[tornado.id] = tornado
-        self._attach_instant_cell(tornado, radius=450.0 + 150.0 * tornado_class["size"])
+        self._attach_instant_cell(
+            tornado,
+            radius=450.0 + 150.0 * tornado_class["size"],
+            producer=random.random() < PRODUCER_CHANCE,
+        )
         return True
 
     def snapshot(self) -> dict:
