@@ -4,12 +4,15 @@ export function createWindowDrops(parent){
   parent.appendChild(cv);
   const g=cv.getContext('2d');
   let W=0,H=0;
+  // wet film left behind by the wiper (arc streaks), drawn under the drops
+  const film=document.createElement('canvas'),fg=film.getContext('2d');
   function resize(){
     const d=Math.min(devicePixelRatio||1,2);
     const bounds=parent.getBoundingClientRect();
     W=Math.max(1,Math.round(bounds.width||innerWidth));
     H=Math.max(1,Math.round(bounds.height||innerHeight));
     cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);
+    film.width=W*d;film.height=H*d;fg.setTransform(d,0,0,d,0,0);
   }
   resize();addEventListener('resize',resize);
 
@@ -36,14 +39,16 @@ export function createWindowDrops(parent){
   const rnd=(a,b)=>a+Math.random()*(b-a);
 
   function spawn(r,x=rnd(0,W),y=rnd(0,H)){
-    if(drops.length>260)return;
+    if(drops.length>300)return;
     drops.push({x,y,r,moving:false,go:true,t:0,dist:0,ph:rnd(0,6.28)});
   }
 
   function update(dt,intensity=0.6){
     dt=Math.min(dt,0.05);
+    fadeAcc+=dt;
+    if(fadeAcc>0.3){fg.globalCompositeOperation='destination-out';fg.fillStyle=`rgba(0,0,0,${fadeAcc/10})`;fg.fillRect(0,0,W,H);fg.globalCompositeOperation='source-over';fadeAcc=0;}
     acc+=dt*intensity*35;
-    while(acc>=1){acc--;spawn(1+Math.pow(Math.random(),3)*6);}
+    while(acc>=1){acc--;spawn(1.2+Math.pow(Math.random(),3)*7);}
 
     for(let i=drops.length-1;i>=0;i--){
       const d=drops[i];
@@ -75,8 +80,53 @@ export function createWindowDrops(parent){
     draw();
   }
 
+  // ---- windshield wiper ----
+  // pivot = bottom-right corner. Angle a: 0 = blade lying left along the bottom edge,
+  // PI/2 = pointing straight up (same convention as the CSS rotate in main.js).
+  let wipeDir=0,streaks=[],fadeAcc=0;
+  function newStreaks(){
+    streaks=[];
+    for(let i=0;i<55;i++)streaks.push({f:Math.random(),w:rnd(.4,1.8),a:rnd(.04,.13),dark:Math.random()<.45,on:Math.random()<.7});
+  }
+  function wipe(a0,a1,len){
+    if(a0===a1)return;
+    const px=W,py=H,r0=len*0.32,r1=len,lo=Math.min(a0,a1),hi=Math.max(a0,a1);
+    const s=Math.sign(a1-a0);
+    if(s!==wipeDir){wipeDir=s;newStreaks();}
+    const inBlade=(x,y,extra=0)=>{
+      const dx=px-x,dy=py-y,r=Math.hypot(dx,dy);
+      if(r<r0||r>r1)return false;
+      const a=Math.atan2(dy,dx),tol=(5+extra)/Math.max(r,1);
+      return a>=lo-tol&&a<=hi+tol;
+    };
+    for(let i=drops.length-1;i>=0;i--){
+      const d=drops[i];
+      if(!inBlade(d.x,d.y,d.r))continue;
+      drops.splice(i,1);
+      if(Math.random()<0.3){
+        const th=Math.atan2(py-d.y,px-d.x),tx=Math.sin(th),ty=-Math.cos(th);
+        spawn(rnd(.5,1.1),d.x-s*tx*9,d.y-s*ty*9);
+      }
+    }
+    let k=0;
+    for(const t of trails)if(!inBlade((t.x1+t.x2)/2,(t.y1+t.y2)/2))trails[k++]=t;
+    trails.length=k;
+    fg.lineCap='butt';
+    fg.globalCompositeOperation='destination-out';
+    fg.lineWidth=r1-r0;fg.strokeStyle='rgba(0,0,0,0.7)';
+    fg.beginPath();fg.arc(px,py,(r0+r1)/2,Math.PI-lo,Math.PI-hi,true);fg.stroke();
+    fg.globalCompositeOperation='source-over';
+    for(const st of streaks){
+      if(!st.on)continue;
+      fg.lineWidth=st.w;
+      fg.strokeStyle=st.dark?`rgba(10,18,30,${st.a})`:`rgba(210,225,245,${st.a})`;
+      fg.beginPath();fg.arc(px,py,r0+st.f*(r1-r0),Math.PI-lo,Math.PI-hi,true);fg.stroke();
+    }
+  }
+
   function draw(){
     g.clearRect(0,0,W,H);
+    g.drawImage(film,0,0,W,H);
     g.lineCap='round';
     for(const t of trails){                                        // wet streak: dark edge + faint bright core
       const a=t.life*t.life;
@@ -90,5 +140,5 @@ export function createWindowDrops(parent){
       g.drawImage(spr,d.x-d.r,d.y-d.r*st,d.r*2,d.r*2*st);
     }
   }
-  return {update,resize};
+  return {update,resize,wipe};
 }

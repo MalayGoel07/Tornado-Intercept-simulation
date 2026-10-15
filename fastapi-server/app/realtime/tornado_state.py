@@ -40,7 +40,7 @@ CELL_DEVELOP = (70.0, 110.0)        # seconds: sky darkens, rain begins
 CELL_MATURE = (90.0, 150.0)         # seconds: rain, lightning, wall cloud forms in the 2nd half
 CELL_DECAY = (80.0, 140.0)
 # ---- supercell families (one cell, several tornadoes) ----
-PRODUCER_CHANCE = 0.40
+PRODUCER_CHANCE = 0.10
 FAMILY_EXTRA = (1, 1)
 MAX_PER_CELL = 2
 MAX_TORNADOES_GLOBAL = 6
@@ -60,6 +60,7 @@ TORNADO_CLASSES = [
     {"name": "EF4", "chance": 20, "size": 4.0},
     {"name": "EF5", "chance": 5, "size": 6.0},
 ]
+TORNADO_APPEARANCE_TYPES = ("cone", "wedge", "multiple-vortex", "rain-wrapped")
 EVOLUTION_SIZES = (1.0, 1.5, 2.5, 4.0, 6.0)
 EVOLUTION_WINDS = (43.0, 54.0, 67.0, 83.0, 100.0)
 
@@ -332,6 +333,9 @@ class TornadoState:
     evolution_class_num: int = 1
     evolution_trend: int = 0
     cell_id: Optional[str] = None
+    appearance_type: str = "cone"
+    sub_vortices: List[dict] = field(default_factory=list)
+    rain_wrap: float = 0.0
 
     def to_public_dict(self) -> dict:
         return {
@@ -352,12 +356,16 @@ class TornadoState:
             "evolutionLevel": self.evolution_level,
             "evolutionClassNum": self.evolution_class_num,
             "evolutionTrend": self.evolution_trend,
+            "appearanceType": self.appearance_type,
+            "subVortices": self.sub_vortices,
+            "rainWrap": self.rain_wrap,
         }
 
 
 def build_tornado(tornado_class: dict, x: float, z: float,
                   route: Optional[Tuple[float, float, float, float]] = None,
-                  life_scale: float = 1.0) -> TornadoState:
+                  life_scale: float = 1.0,
+                  appearance_type: Optional[str] = None) -> TornadoState:
     """route = (dir_x, dir_z, end_x, end_z). When given (tornado born from a storm cell) it inherits
     the cell's heading instead of planning a new random one."""
     size = tornado_class["size"]
@@ -370,6 +378,19 @@ def build_tornado(tornado_class: dict, x: float, z: float,
 
     peak_level = min(5, max(1, round(size)))
     evolve = size > 1
+    appearance = appearance_type if appearance_type in TORNADO_APPEARANCE_TYPES else random.choice(TORNADO_APPEARANCE_TYPES)
+    sub_vortices = []
+    if appearance == "multiple-vortex":
+        for _ in range(random.randint(2, 5)):
+            sub_vortices.append({
+                "angle": random.random() * math.tau,
+                "radius": random.uniform(18.0, 34.0) * max(1.0, size),
+                "orbitSpeed": random.uniform(0.7, 1.35),
+                "size": random.uniform(0.45, 0.8),
+                "rotationSpeed": random.uniform(3.0, 6.0),
+                "phase": random.random() * math.tau,
+                "spinDirection": random.choice((-1, 1)),
+            })
     return TornadoState(
         id=str(uuid.uuid4()),
         class_name=tornado_class["name"],
@@ -392,6 +413,8 @@ def build_tornado(tornado_class: dict, x: float, z: float,
         peak_level=peak_level,
         evolution_level=1.0 if evolve else peak_level,
         evolution_class_num=1 if evolve else peak_level,
+        appearance_type=appearance,
+        sub_vortices=sub_vortices,
     )
 
 
@@ -438,6 +461,12 @@ def _step_evolution(tornado: TornadoState) -> None:
     while tornado.evolution_class_num > 1 and level < tornado.evolution_class_num - 0.6:
         tornado.evolution_class_num -= 1
     tornado.evolution_trend = trend
+
+
+def _step_appearance_state(tornado: TornadoState, dt: float) -> None:
+    for vortex in tornado.sub_vortices:
+        vortex["angle"] = (vortex["angle"] + dt * vortex["orbitSpeed"] *
+                           tornado.spin_direction) % math.tau
 
 
 def make_tornado(forced_class: Optional[dict] = None) -> TornadoState:
@@ -762,6 +791,7 @@ class TornadoRoom:
             lead = self.tornadoes.get(cell.tornado_id) if cell.tornado_id else None
             for tornado in live:
                 tornado.cell_id = cell.id
+                tornado.rain_wrap = cell.intensity if tornado.appearance_type == "rain-wrapped" else 0.0
                 tornado.target_x = cell.end_x
                 tornado.target_z = cell.end_z
                 tornado.dir_x, tornado.dir_z = rotate_toward(
@@ -829,6 +859,7 @@ class TornadoRoom:
         for tornado_id in list(self.tornadoes.keys()):
             tornado = self.tornadoes[tornado_id]
             tornado.age += dt
+            _step_appearance_state(tornado, dt)
 
             has_route = tornado.target_x is not None
             if has_route:

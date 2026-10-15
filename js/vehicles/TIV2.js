@@ -1428,5 +1428,11 @@ if (typeof globalThis !== 'undefined') {
 export {
     buildTIV,
     createTIVDeploymentArmor,
-    deployTIVArmor
+    deployTIVArmor,
+    tiv2Materials,
+    tiv2LampMaterials,
+    tiv2HullModel,
+    tivBatcher,
+    tiv2Tools,
+    tiv2Patch
 };

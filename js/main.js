@@ -2913,8 +2913,8 @@ function updateWeather(dt) {
   updateSunsetSky(dt);  
   const stormBlend=Math.max(rainAmount,rainStormAmount*0.7);
   scene.fog.color.lerpColors(daySkyColor,stormSkyColor,stormBlend);
-  scene.fog.near = THREE.MathUtils.lerp(70, 48, stormBlend);
-  scene.fog.far  = THREE.MathUtils.lerp(320, 210, stormBlend);
+  scene.fog.near = THREE.MathUtils.lerp(70, 35, stormBlend);
+  scene.fog.far  = THREE.MathUtils.lerp(320, 155, stormBlend);
   updateWetGround(dt);
   roofMaterial.roughness = THREE.MathUtils.lerp(1, 0.55, rainAmount);
   bodyMat.roughness = THREE.MathUtils.lerp(0.38, 0.2, rainAmount);
@@ -2970,10 +2970,10 @@ function updateWeather(dt) {
 }
 const VEHICLE_TIERS = [
   { name: 'Sedan', cost: 0, speed: 45, acceleration: 15, coast: 0.8, brake: 20, weight: 1.6, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 1, color: 0x996633, fuelCapacity: 2500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Probe Truck', cost: 5000, speed: 40, acceleration: 10, coast: 0.7, brake: 25, weight: 10, resistance: 25, turn: 2.2, radarRange: 200, probeCapacity: 4, color: 0x496b52, fuelCapacity: 3000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
-  { name: 'AIV', cost: 15000, speed: 37, acceleration: 10, coast: 0.6, brake: 35, weight: 9, resistance: 100, turn: 2, radarRange: 250, probeCapacity: 1, color: 0x555555, fuelCapacity: 4500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'TIV', cost: 50000, speed: 35, acceleration: 9, coast: 0.6, brake: 35, weight: 7.5, resistance: 200, turn: 1.6, radarRange: 250, probeCapacity: 1, color: 0x222222, fuelCapacity: 4500, fuelConsumption: 1.5, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Dow-6', cost: 125000, speed: 30, acceleration: 5, coast: 0.6, brake: 25, weight: 14, resistance: 50, turn: 1.5, radarRange: 1000, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.75, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
+  { name: 'Probe Truck', cost: 5000, speed: 40, acceleration: 10, coast: 0.7, brake: 25, weight: 10, resistance: 25, turn: 2.2, radarRange: 200, probeCapacity: 4, color: 0x496b52, fuelCapacity: 3000, fuelConsumption: 1, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
+  { name: 'AIV', cost: 15000, speed: 37, acceleration: 10, coast: 0.6, brake: 35, weight: 9, resistance: 100, turn: 2, radarRange: 350, probeCapacity: 1, color: 0x555555, fuelCapacity: 5000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'TIV', cost: 50000, speed: 35, acceleration: 9, coast: 0.6, brake: 35, weight: 7.5, resistance: 200, turn: 1.6, radarRange: 400, probeCapacity: 1, color: 0x222222, fuelCapacity: 5000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Dow-6', cost: 125000, speed: 30, acceleration: 5, coast: 0.6, brake: 25, weight: 14, resistance: 50, turn: 1.5, radarRange: 1260, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.5, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
 ];
 
 const VEHICLE_TIER_INDEX = { SEDAN: 0, PROBE_TRUCK: 1, AIV: 2, TIV: 3, DOW6: 4 };
@@ -4112,9 +4112,11 @@ function createDeployButton(id, text, background, onClick) {
   button.id = id;
   button.innerHTML = '<span class="deployment-lamp" aria-hidden="true"></span><span class="deployment-label"></span>';
   button.querySelector('.deployment-label').textContent = text;
-  button.style.cssText = 'position:fixed;right:max(12px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);z-index:9999;display:none;';
+  button.style.cssText = 'display:none;';
   button.addEventListener('click', onClick);
-  document.body.appendChild(button);
+  const dashboardColumn = document.querySelector('.dash-side-r');
+  if (dashboardColumn) dashboardColumn.insertBefore(button, dashboardColumn.firstElementChild);
+  else document.body.appendChild(button);
   return button;
 }
 const chaserDeploymentButton = createDeployButton('chaserDeployButton', '📡 DEPLOY', 'linear-gradient(135deg, #2a4d7a, #17314f)', () => toggleChaserDeployment());
@@ -4168,6 +4170,117 @@ function toggleEngine() {
   updateChaserDeploymentButton();
 }
 engineToggleButton?.addEventListener('click', toggleEngine);
+// ===================== WINDSHIELD WIPER =====================
+const WIPER_SWEEP_TIME = 0.85;   // seconds for one up or down stroke
+const WIPER_MAX_ANGLE  = 95;     // degrees swept (0 = lying along the bottom edge)
+const WIPER_INTERVAL   = 2;    // pause at rest between wipes in green mode
+
+const wiperStyle = document.createElement('style');
+wiperStyle.textContent = `
+  #wiper{position:fixed;right:0;bottom:0;width:0;height:0;z-index:5;pointer-events:none;
+         transform-origin:0 0;will-change:transform}
+  #wiper .wArm{position:absolute;left:calc(var(--wl) * -1);top:-2px;width:var(--wl);height:4px;
+         background:linear-gradient(90deg,#1b1e22,#3a4046 60%,#1b1e22);border-radius:2px;
+         box-shadow:0 1px 3px rgba(0,0,0,.6)}
+  #wiper .wBlade{position:absolute;left:calc(var(--wl) * -1);top:-10px;width:calc(var(--wl) * .68);height:6px;
+         background:#0b0c0d;border-radius:3px;box-shadow:0 1px 3px rgba(0,0,0,.7)}
+  #wiper .wPivot{position:absolute;left:-9px;top:-9px;width:18px;height:18px;border-radius:50%;
+         background:radial-gradient(circle at 35% 35%,#6b737a,#15181b);box-shadow:0 1px 4px rgba(0,0,0,.7)}
+  #wiperButton{position:relative;width:100%;padding:11px 16px 11px 38px;cursor:pointer;text-align:left;
+         border-radius:4px;font:700 15px/1 'Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:.03em;
+         color:#e8e5d8;border:1px solid #060808;background:linear-gradient(180deg,#3a444a,#1e2529);
+         box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 3px 8px rgba(0,0,0,.6)}
+  #wiperButton:active{transform:translateY(1px)}
+  #wiperButton .wLamp{position:absolute;left:13px;top:50%;width:11px;height:11px;transform:translateY(-50%);
+         border-radius:50%;transition:background .15s,box-shadow .15s}
+  #wiperButton[data-mode="off"] .wLamp{background:radial-gradient(circle at 40% 35%,#ffb5ad,#b52b22 55%,#4b1110);
+         box-shadow:0 0 8px rgba(255,74,58,.7),0 0 0 2px #0a0c0d}
+  #wiperButton[data-mode="single"] .wLamp{background:radial-gradient(circle at 40% 35%,#fff2bb,#d69b20 55%,#60400d);
+         box-shadow:0 0 8px #e4ad35,0 0 0 2px #0a0c0d}
+  #wiperButton[data-mode="auto"] .wLamp{background:radial-gradient(circle at 40% 35%,#c9ffd9,#4dff88 55%,#168a43);
+         box-shadow:0 0 10px #4dff88,0 0 0 2px #0a0c0d}
+`;
+document.head.appendChild(wiperStyle);
+
+const wiperEl = document.createElement('div');
+wiperEl.id = 'wiper';
+wiperEl.innerHTML = '<div class="wArm"></div><div class="wBlade"></div><div class="wPivot"></div>';
+document.body.appendChild(wiperEl);
+let wiperLen = 0;
+function sizeWiper() {
+  wiperLen = window.innerWidth;
+  wiperEl.style.setProperty('--wl', wiperLen + 'px');
+}
+sizeWiper();
+window.addEventListener('resize', sizeWiper);
+
+const wiperButton = document.createElement('button');
+wiperButton.id = 'wiperButton';
+wiperButton.type = 'button';
+wiperButton.innerHTML = '<span class="wLamp"></span><span class="wLabel"></span>';
+
+(function mountWiperButton() {
+  const meter = document.getElementById('healthMeter');
+  if (meter && meter.parentElement) meter.parentElement.insertBefore(wiperButton, meter);
+  else {
+    wiperButton.style.cssText += ';position:fixed;left:12px;bottom:90px;z-index:60';
+    document.body.appendChild(wiperButton);
+  }
+})();
+
+let wiperMode = 'off';        // off (red) | single (yellow) | auto (green)
+let wiperPhase = 'rest';      // rest | up | down
+let wiperT = 0, wiperPause = 0, wiperAngle = 0, wiperRunning = false, wiperLast = 0;
+const LABELS = { off: 'WIPER: OFF', single: 'WIPER: ONCE', auto: 'WIPER: AUTO' };
+
+function setWiperMode(mode) {
+  wiperMode = mode;
+  wiperButton.dataset.mode = mode;
+  wiperButton.querySelector('.wLabel').textContent = LABELS[mode];
+  if (mode === 'auto') wiperPause = WIPER_INTERVAL;   // start wiping immediately
+  startWiperLoop();
+}
+wiperButton.addEventListener('click', () => {
+  // red -> yellow -> green -> red   (yellow also returns to red by itself after one wipe)
+  setWiperMode(wiperMode === 'off' ? 'single' : wiperMode === 'single' ? 'auto' : 'off');
+});
+
+const wiperEase = t => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(Math.max(t, 0), 1));
+function wiperStep(now) {
+  const dt = Math.min((now - wiperLast) / 1000, 0.05);
+  wiperLast = now;
+  const prevAngle = wiperAngle;
+  if (wiperPhase === 'rest') {
+    if (wiperMode === 'single') { wiperPhase = 'up'; wiperT = 0; }
+    else if (wiperMode === 'auto') {
+      wiperPause += dt;
+      if (wiperPause >= WIPER_INTERVAL) { wiperPhase = 'up'; wiperT = 0; }
+    }
+  }
+  if (wiperPhase === 'up') {
+    wiperT += dt / WIPER_SWEEP_TIME;
+    wiperAngle = wiperEase(wiperT) * WIPER_MAX_ANGLE;
+    if (wiperT >= 1) { wiperPhase = 'down'; wiperT = 0; }
+  } else if (wiperPhase === 'down') {
+    wiperT += dt / WIPER_SWEEP_TIME;
+    wiperAngle = (1 - wiperEase(wiperT)) * WIPER_MAX_ANGLE;
+    if (wiperT >= 1) {
+      wiperPhase = 'rest'; wiperAngle = 0; wiperPause = 0;
+      if (wiperMode === 'single') setWiperMode('off');   // one wipe done -> back to red
+    }
+  }
+  if (wiperAngle !== prevAngle) windowDrops.wipe(prevAngle * Math.PI / 180, wiperAngle * Math.PI / 180, wiperLen);
+  wiperEl.style.transform = `rotate(${wiperAngle}deg)`;   // clockwise: left-lying -> pointing up
+  if (wiperMode !== 'off' || wiperPhase !== 'rest') requestAnimationFrame(wiperStep);
+  else wiperRunning = false;
+}
+function startWiperLoop() {
+  if (wiperRunning) return;
+  wiperRunning = true;
+  wiperLast = performance.now();
+  requestAnimationFrame(wiperStep);
+}
+setWiperMode('off');
 function toggleTIVDeployment() {
   if (heavyLift.phase !== 'idle') return;
   if (currentTierIndex !== VEHICLE_TIER_INDEX.TIV) return;
@@ -4359,6 +4472,9 @@ function syncServerTornadoes(dt) {
     tornado = createTornado(vehicle.position, tc, null, {
         id, x: data.x, z: data.z, dirX: data.dirX, dirZ: data.dirZ,
         spinDirection: data.spinDirection, speed: data.speed,
+        appearanceType: data.appearanceType,
+        subVortices: data.subVortices,
+        rainWrap: data.rainWrap,
         isDevEvent: !!data.isDevEvent,
       });
       tornadoByServerId.set(id, tornado);
@@ -4367,6 +4483,8 @@ function syncServerTornadoes(dt) {
     tornado.spinDirection = data.spinDirection;
     tornado.direction.set(data.dirX, data.dirZ);
     tornado.speed = data.speed;
+    tornado.appearanceType = data.appearanceType || tornado.appearanceType;
+    tornado.rainWrapIntensity = Number(data.rainWrap) || 0;
     tornado.state = data.state;
     tornado.touchdownProgress = data.touchdownProgress;
     tornado.liftProgress = data.liftProgress;
@@ -4611,6 +4729,13 @@ const TORNADO_DAMAGE_INTERVAL = 2;
 const TORNADO_TRAIL_SAMPLE_INTERVAL = 1.2;
 const TORNADO_TRAIL_MAX_AGE = 40;
 const TORNADO_TRAIL_MAX_POINTS = 40;
+const TORNADO_APPEARANCE_TYPES = ['cone', 'wedge', 'multiple-vortex', 'rain-wrapped'];
+const TORNADO_APPEARANCE_GAMEPLAY_MULTIPLIER = Object.freeze({
+  cone: 1,
+  wedge: 1.2,
+  'multiple-vortex': 1.1,
+  'rain-wrapped': 1
+});
 const TORNADO_PERIMETER_MARGIN = 100;
 const TORNADO_BOUNDS = Object.freeze({
   minX: WORLD_BOUNDS.minX,
@@ -5009,8 +5134,10 @@ function createTornadoDebrisSystem(tornadoClass, group) {
   });
   return { meshes, data, totalActive: data.length };
 }
-function createTornadoSubVortices(tornadoClass, parentGroup) {
-  const count = tornadoClass.size > 1.75 ? 3 : tornadoClass.size >= 1.25 ? 2 : 0;
+function createTornadoSubVortices(tornadoClass, parentGroup, appearanceType = 'cone', state = null) {
+  const count = appearanceType === 'multiple-vortex'
+    ? Math.max(2, Math.min(5, state?.length || (tornadoClass.size > 1.75 ? 3 : 2)))
+    : 0;
   const list = [];
   if (!parentGroup || count === 0) return list;
   const subFunnelGeometry = new THREE.CylinderGeometry(5.1, 1.4, 83, 28, 28, true);
@@ -5026,18 +5153,58 @@ function createTornadoSubVortices(tornadoClass, parentGroup) {
     const dust = new THREE.Mesh(new THREE.RingGeometry(0.3, THREE.MathUtils.randFloat(0.9, 1.6), 28), dustMaterial);
     dust.rotation.x = -Math.PI / 2;
     parentGroup.add(dust);
+    const saved = state?.[i];
     list.push({
-      angle: Math.random() * Math.PI * 2,
-      radius: THREE.MathUtils.randFloat(22.2, 31.7) * Math.min(1.15, tornadoClass.size),
-      orbitSpeed: THREE.MathUtils.randFloat(0.7, 1.35),
-      spinSpeed: THREE.MathUtils.randFloat(3, 6),
-      strength: THREE.MathUtils.randFloat(0.9, 1.35),
-      phase: Math.random() * Math.PI * 2,
-      spinDirectionSelf: Math.random() < 0.5 ? 1 : -1,
+      angle: saved?.angle ?? Math.random() * Math.PI * 2,
+      radius: saved?.radius ?? THREE.MathUtils.randFloat(22.2, 31.7) * Math.min(1.15, tornadoClass.size),
+      orbitSpeed: saved?.orbitSpeed ?? THREE.MathUtils.randFloat(0.7, 1.35),
+      spinSpeed: saved?.rotationSpeed ?? THREE.MathUtils.randFloat(3, 6),
+      strength: saved?.size ?? THREE.MathUtils.randFloat(0.9, 1.35),
+      phase: saved?.phase ?? Math.random() * Math.PI * 2,
+      spinDirectionSelf: saved?.spinDirection ?? (Math.random() < 0.5 ? 1 : -1),
       funnel, dust
     });
   }
   return list;
+}
+function createRainWrapEffect(tornadoClass, parentGroup) {
+  const count = Math.max(80, Math.round(90 + tornadoClass.size * 18));
+  const positions = new Float32Array(count * 6);
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const radius = THREE.MathUtils.randFloat(22, 58) * tornadoClass.size;
+    const y = THREE.MathUtils.randFloat(3, 82) * tornadoClass.size;
+    const length = THREE.MathUtils.randFloat(5, 16);
+    const j = i * 6;
+    positions[j] = Math.cos(a) * radius;
+    positions[j + 1] = y;
+    positions[j + 2] = Math.sin(a) * radius;
+    positions[j + 3] = positions[j] + Math.cos(a) * 1.5;
+    positions[j + 4] = y - length;
+    positions[j + 5] = positions[j + 2] + Math.sin(a) * 1.5;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const material = new THREE.LineBasicMaterial({
+    color: 0xb8c7d4, transparent: true, opacity: 0, depthWrite: false
+  });
+  const rain = new THREE.LineSegments(geometry, material);
+  rain.visible = false;
+  const mistMaterial = new THREE.MeshBasicMaterial({
+    color: 0xb9c7d2, transparent: true, opacity: 0,
+    side: THREE.BackSide, depthWrite: false, depthTest: true
+  });
+  const mist = new THREE.Mesh(
+    new THREE.SphereGeometry(58 * tornadoClass.size, 24, 16),
+    mistMaterial
+  );
+  mist.scale.y = 1.15;
+  const wrap = new THREE.Group();
+  wrap.add(mist, rain);
+  wrap.userData.mistMaterial = mistMaterial;
+  wrap.userData.rainMaterial = material;
+  parentGroup.add(wrap);
+  return wrap;
 }
 function getTornadoWind(tornado, position, out) {
   const result = out || new THREE.Vector3();
@@ -5058,6 +5225,7 @@ function getTornadoWind(tornado, position, out) {
 }
 function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=null,overrides=null){
   const tornadoClass=forcedClass||chooseTornadoClass();
+  const appearanceType = overrides?.appearanceType || TORNADO_APPEARANCE_TYPES[Math.floor(Math.random() * TORNADO_APPEARANCE_TYPES.length)];
   if(!parent && audioUnlocked && !overrides?.isDevEvent){
     playTornadoSpawnAlert();
   }
@@ -5088,7 +5256,19 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   haze.position.y = 0.4;
   group.add(haze);
   const debrisSystem = createTornadoDebrisSystem(tornadoClass, group);
-  const subVortices = createTornadoSubVortices(tornadoClass,group);
+  const subVortices = createTornadoSubVortices(tornadoClass, group, appearanceType, overrides?.subVortices);
+  const rainWrap = appearanceType === 'rain-wrapped' ? createRainWrapEffect(tornadoClass, group) : null;
+  if (appearanceType === 'wedge') {
+    funnel.scale.set(1.7, 1, 1.7);
+    tornadoDust.scale.set(1.45, 1, 1.45);
+    haze.scale.set(1.5, 1.5, 1.5);
+  }
+  if (appearanceType === 'rain-wrapped') {
+    funnel.material.uniforms.uColorTop.value.set(0xaebdc8);
+    funnel.material.uniforms.uColorBottom.value.set(0x9aaab5);
+    tornadoDust.material.uniforms.uColor.value.set(0xaabac5);
+    haze.material.color.set(0xb8c8d2);
+  }
 
   const cloudCluster = new THREE.Group();
   const tornadoCloudGeometry = new THREE.SphereGeometry(5, 16, 10);
@@ -5193,7 +5373,9 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const liftDuration = THREE.MathUtils.randFloat(4, 7);
   const dissipateDuration = THREE.MathUtils.randFloat(2, 4);
   const tornado={
-    class:tornadoClass, group, baseScale:group.scale.clone(), funnel, tornadoDust, haze, debrisSystem, subVortices,
+    class:tornadoClass, group, baseScale:group.scale.clone(), funnel, tornadoDust, haze, debrisSystem, subVortices, rainWrap,
+    appearanceType,
+    rainWrapIntensity: overrides?.rainWrap || 0,
     isDevEvent: !!overrides?.isDevEvent,
     debris: { rotation: { y: 0 }, position: { y: 0 } },
     cloudCluster, cloudShells, wallCloud, dangerRing, probeZone,
@@ -6275,7 +6457,8 @@ function updateVehicle(dt) {
           if(tivUndeployed){damage = inDangerZone ? TIV_UNDEPLOYED_DANGER_DAMAGE[tornado.class.name] ?? 0: TIV_UNDEPLOYED_NEARBY_DAMAGE[tornado.class.name] ?? 0;}
           else{
               const damageTable = inDangerZone? tornado.class.damageByTier: tornado.class.nearbyDamageByTier;
-              damage = damageTable?.[currentTierIndex] ?? 0;
+              damage = (damageTable?.[currentTierIndex] ?? 0) *
+                (TORNADO_APPEARANCE_GAMEPLAY_MULTIPLIER[tornado.appearanceType] || 1);
             }
             if (currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState === 'deployed') {
               damage *= AIV_DEPLOYED_DAMAGE_MULTIPLIER;
@@ -6399,7 +6582,17 @@ function updateTornadoVisuals(tornado, dt) {
   outerU.uBottomFrac.value = bottomFrac;
   outerU.uSpinDir.value = tornado.spinDirection;
   outerU.uDensity.value = 0.25 + tornado.lifecycleStrength * 0.75;
-  outerU.uOpacity.value = tornado.lifecycleStrength;
+  const rainWrap = THREE.MathUtils.clamp(
+  tornado.rainWrapIntensity ||
+    (tornado.appearanceType === 'rain-wrapped' ? tornado.lifecycleStrength : 0),
+  0,
+  1
+  );
+  if (tornado.appearanceType === 'rain-wrapped') {
+    outerU.uColorTop.value.set(0xaebdc8);
+    outerU.uColorBottom.value.set(0x9aaab5);
+  }
+  outerU.uOpacity.value = tornado.lifecycleStrength * THREE.MathUtils.lerp(1, 0.16, rainWrap);
   const dustStrength = THREE.MathUtils.smoothstep(tornado.touchdownProgress, 0.45, 1) * Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
   const rotationSpeed = 0.6 + tornado.lifecycleStrength * 1.9 + tornado.class.size * 0.15;
   tornado.funnel.rotation.y += dt * rotationSpeed * tornado.spinDirection;
@@ -6442,6 +6635,12 @@ function updateTornadoVisuals(tornado, dt) {
   if (tornado.haze) {
     tornado.haze.material.opacity = 0.08 * dustStrength;
     tornado.haze.scale.setScalar(THREE.MathUtils.lerp(0.5, 1, dustStrength));
+  }
+  if (tornado.rainWrap) {
+    tornado.rainWrap.visible = rainWrap > 0.03 && tornado.lifecycleStrength > 0.02;
+    tornado.rainWrap.userData.rainMaterial.opacity = rainWrap * 0.78 * tornado.lifecycleStrength;
+    tornado.rainWrap.userData.mistMaterial.opacity = rainWrap * 0.42 * tornado.lifecycleStrength;
+    tornado.rainWrap.rotation.y += dt * 0.12 * tornado.spinDirection;
   }
 }
 function updateTornado(dt) {

@@ -641,7 +641,7 @@ export function createDevEventSystem(deps) {
 
         setBanner(
           '⚠ EXTREME WEATHER EVENT INBOUND ⚠',
-          `EF6 TORNADO DETECTED — T-MINUS ${Math.max(
+          `LARGE TORNADO DETECTED — T-MINUS ${Math.max(
             0,
             Math.ceil(countdownRemaining)
           )}s`

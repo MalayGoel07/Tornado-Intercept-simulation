@@ -7,7 +7,7 @@ This repo is a "vibe-coded" storm-chasing prototype with a live game world, pers
 ## Highlights
 
 - Driveable interceptor / chase vehicle with acceleration, turning, braking, and damage states
-- Procedural storm fields with multiple tornado classes (EF1–EF5)
+- Procedural storm fields with multiple tornado intensity classes (EF1–EF5) and appearance types
 - Coin-based progression and garage upgrades
 - Probe system with different probe types and radar support
 - World map with roads, buildings, rural areas, bridge routes, and a large playable area
@@ -182,6 +182,26 @@ Tornado intensity is represented by EF class:
 - EF5: extreme storm threat
 
 The game rewards players for safe storm monitoring and successful probe placement while penalizing poor positioning and sustained exposure to the storm core.
+
+### Tornado appearance types
+
+Tornado appearance is independent from EF intensity. An EF1–EF5 tornado can use any of these visual types:
+
+- **Cone**: the standard funnel appearance, narrow at the ground and wider toward the cloud base.
+- **Wedge**: a broad funnel with a larger ground circulation and stronger gameplay damage multiplier.
+- **Multiple-Vortex**: a parent tornado with 2–5 persistent subvortices orbiting around it. Subvortices are visual components and are not separate tornado entities.
+- **Rain-Wrapped**: a tornado surrounded by rain and mist. Funnel visibility follows the parent storm cell's intensity.
+
+For regular tornadoes, the current appearance selection is uniform:
+
+| Appearance type | Spawn chance |
+|---|---:|
+| Cone | 25% |
+| Wedge | 25% |
+| Multiple-Vortex | 25% |
+| Rain-Wrapped | 25% |
+
+These are appearance chances, not EF-rating chances. The EF rating is selected separately using the EF1–EF5 class probabilities. Developer EF6 events use the developer-event path and default to the standard cone appearance unless explicitly configured otherwise.
 
 ## Backend details
 
