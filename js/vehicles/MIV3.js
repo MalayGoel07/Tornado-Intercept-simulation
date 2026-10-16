@@ -17,6 +17,79 @@ function mivQuadGeometry(a,b,c,d){const g=new THREE.BufferGeometry();g.setAttrib
 function mivSlabGeometry(a,b,c,d,thick,hint){const n=new THREE.Vector3().crossVectors(b.clone().sub(a),d.clone().sub(a)).normalize();if(n.dot(hint)<0)n.negate();const o=n.clone().multiplyScalar(thick/2);return mivBoxFromQuads([a.clone().add(o),b.clone().add(o),c.clone().add(o),d.clone().add(o)],[a.clone().sub(o),b.clone().sub(o),c.clone().sub(o),d.clone().sub(o)])}
 function mivBoxFromQuads(f,b){const p=[...f,...b],idx=[[0,1,2,3],[7,6,5,4],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],v=[];for(const q of idx){v.push(p[q[0]].x,p[q[0]].y,p[q[0]].z,p[q[1]].x,p[q[1]].y,p[q[1]].z,p[q[2]].x,p[q[2]].y,p[q[2]].z,p[q[0]].x,p[q[0]].y,p[q[0]].z,p[q[2]].x,p[q[2]].y,p[q[2]].z,p[q[3]].x,p[q[3]].y,p[q[3]].z)}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));return toCreasedNormals(g,0.55)}
 function mivProfile(shape,depth,bevel=0){return new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:bevel>0,bevelSize:bevel,bevelThickness:bevel,bevelSegments:1})}
+let _mivGrain=null;
+function mivGrain(){
+  if(_mivGrain)return _mivGrain;
+  const c=document.createElement('canvas');c.width=c.height=128;
+  const g=c.getContext('2d');g.fillStyle='#808080';g.fillRect(0,0,128,128);
+  let seed=4242;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+  for(let i=0;i<2600;i++){const v=92+Math.floor(rnd()*76);g.fillStyle=`rgb(${v},${v},${v})`;g.fillRect(rnd()*128,rnd()*128,1+rnd()*2,1)}
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;
+  return _mivGrain=t;
+}
+function mivPlateMaterial(){
+  const c=document.createElement('canvas');c.width=256;c.height=96;
+  const g=c.getContext('2d');
+  g.fillStyle='#ecebe4';g.fillRect(0,0,256,96);
+  g.strokeStyle='#1d3f7a';g.lineWidth=6;g.strokeRect(4,4,248,88);
+  g.fillStyle='#22242a';g.font='bold 58px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText('MIV',128,52);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({map:t,roughness:0.55});
+}
+function mivProjectUV(g,scale){
+  const p=g.attributes.position,n=g.attributes.normal,uv=g.attributes.uv;
+  for(let i=0;i<p.count;i++){
+    const ax=Math.abs(n.getX(i)),ay=Math.abs(n.getY(i)),az=Math.abs(n.getZ(i));
+    let u,v;
+    if(ax>=ay&&ax>=az){u=p.getZ(i);v=p.getY(i)}else if(ay>=az){u=p.getX(i);v=p.getZ(i)}else{u=p.getX(i);v=p.getY(i)}
+    uv.setXY(i,u*scale,v*scale);
+  }
+}
+// merge every static mesh directly under `root` by material (hundreds of draw calls -> ~20)
+function mivBake(root){
+  const buckets=new Map();
+  for(const child of [...root.children]){
+    if(!child.isMesh||child.userData.keep||Array.isArray(child.material))continue;
+    child.updateMatrix();
+    const g=child.geometry.index?child.geometry.toNonIndexed():child.geometry.clone();
+    for(const n of Object.keys(g.attributes))if(n!=='position'&&n!=='normal'&&n!=='uv')g.deleteAttribute(n);
+    if(!g.attributes.normal)g.computeVertexNormals();
+    if(!g.attributes.uv)g.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*2),2));
+    g.clearGroups();
+    g.applyMatrix4(child.matrix);
+    if(child.material.bumpMap)mivProjectUV(g,1.6);
+    if(!buckets.has(child.material))buckets.set(child.material,[]);
+    buckets.get(child.material).push(g);
+    root.remove(child);
+  }
+  for(const [mat,list] of buckets){
+    const merged=mergeGeometries(list,false);
+    list.forEach(g=>g.dispose());
+    if(!merged)continue;
+    const mesh=new THREE.Mesh(merged,mat);
+    mesh.castShadow=!mat.transparent;
+    root.add(mesh);
+  }
+}
+const _mivWheelGeo=new Map();
+function mivWheelGeo(r,w){
+  const key=r+'_'+w;
+  if(_mivWheelGeo.has(key))return _mivWheelGeo.get(key);
+  const tire=new THREE.CylinderGeometry(r,r,w,28);tire.rotateZ(PI/2);
+  const tl=[];
+  for(let i=0;i<24;i++){const g=new THREE.BoxGeometry(w*1.02,r*0.07,r*0.2);g.translate(0,r,0);g.rotateX(i/24*PI*2);tl.push(g)}
+  const treads=mergeGeometries(tl);tl.forEach(g=>g.dispose());
+  const rim=new THREE.CylinderGeometry(r*0.6,r*0.6,w+0.02,20);rim.rotateZ(PI/2);
+  const ll=[];
+  for(const sd of [-1,1])for(let i=0;i<8;i++){
+    const a=i/8*PI*2,g=new THREE.CylinderGeometry(0.022,0.022,0.04,6);
+    g.rotateZ(PI/2);g.translate(sd*(w/2+0.01),Math.cos(a)*r*0.34,Math.sin(a)*r*0.34);ll.push(g);
+  }
+  const lugs=mergeGeometries(ll);ll.forEach(g=>g.dispose());
+  const out={tire,treads,rim,lugs};
+  _mivWheelGeo.set(key,out);
+  return out;
+}
 function buildMIV(group){
     const bodyGroup=new THREE.Group();
     group.add(bodyGroup);
@@ -45,6 +118,11 @@ function buildMIV(group){
         hydBarrel:std(0xa8141c,0.45,0.35),
         hydRod:std(0xc4cacf,0.95,0.12),
     };
+    M.skirt=std(0x2a2e32,0.6,0.5);
+    M.yellow=std(0xd9b21f,0.3,0.5);
+    M.plateTag=mivPlateMaterial();
+    const grain=mivGrain();
+    for(const k of ['paint','plate','armor','darkSteel','skirt']){M[k].bumpMap=grain;M[k].bumpScale=0.45}
     const put=(geo,mat,p=[0,0,0],r=null)=>{const mesh=new THREE.Mesh(geo,mat);mesh.position.set(p[0],p[1],p[2]);if(r)mesh.rotation.set(r[0],r[1],r[2]);body.add(mesh);return mesh};
     const box=(w,h,d,mat,p,r)=>put(new THREE.BoxGeometry(w,h,d),mat,p,r);
     const rbox=(w,h,d,mat,p,r,radius=0.02)=>put(MIVROUNDEDBOX(w,h,d,radius),mat,p,r);
@@ -146,9 +224,22 @@ function buildMIV(group){
         box(0.06,0.05,1.9,M.darkSteel,[s*1.53,0.68,-1.03]);
         rbox(0.05,0.04,0.22,M.steel,[s*1.465,1.42,-0.4],[0,0,0],0.01);
         rbox(0.05,0.04,0.22,M.steel,[s*1.465,1.42,-1.5],[0,0,0],0.01);
-        for(const y0 of [0.66,0.93])for(const z of [-1.25,-0.95,-0.65])put(railBig,M.red,[s*1.502,y0,z],[0,s*PI/2,0]);
-        for(const y0 of [0.78,0.96])for(let c=0;c<6;c++)put(railSmall,M.darkSteel,[s*1.502,y0,-3.2+c*0.19],[0,s*PI/2,0]);
-        for(let c=0;c<6;c++)put(railSmall,M.darkSteel,[s*1.442,1.27,-3.2+c*0.19],[0,s*PI/2,0]);
+        // I-beam plate grid (photo: 6 black / 3 black / 4 red / 3 mixed)
+        const grid=[[1.05,[0,1,2,3,4,5],()=>M.darkSteel],[0.91,[0,1,2],()=>M.darkSteel],
+                    [0.77,[0,1,2,3],()=>M.red],[0.63,[0,1,2],c=>c===0?M.red:M.darkSteel]];
+        for(const [y0,cols,matOf] of grid)for(const c of cols)put(railSmall,matOf(c),[s*1.502,y0,-3.28+c*0.19],[0,s*PI/2,0]);
+
+        // dark sill band between the wheel arches
+        patch(1,-2.0,3.5,0,0.4,0.05,M.skirt,V(s,0,0),s);
+
+        // red/white hazard dashes under the cab windows
+        for(let i=0;i<10;i++){const z0=-1.0+i*0.14;patch(4,z0,z0+0.14,0.0,0.07,0.03,i%2?M.white:M.red,V(s,0.5,0),s)}
+
+        // door handles, rear-door lower seams, louvre vent
+        for(const z of [-0.3,3.1])rbox(0.03,0.18,0.05,M.darkSteel,[s*1.514,1.0,z],[0,0,0],0.01);
+        for(const z of [2.78,3.4])box(0.014,0.58,0.02,M.mesh,[s*1.506,0.91,z]);
+        box(0.02,0.14,0.34,M.mesh,[s*1.51,0.72,3.09]);
+        for(let i=0;i<4;i++)box(0.03,0.012,0.32,M.darkSteel,[s*1.512,0.67+i*0.035,3.09]);
         box(0.03,0.55,0.1,M.plate,[s*1.512,0.92,-3.05]);
         rod(V(s*1.44,1.62,-1.75),V(s*1.8,1.72,-1.75),0.018,M.steel);
         rbox(0.07,0.26,0.17,M.armor,[s*1.82,1.72,-1.75],[0,0,0],0.02);
@@ -175,6 +266,7 @@ function buildMIV(group){
         const barrel=new THREE.Mesh(cg,M.hydBarrel),rodM=new THREE.Mesh(cg,M.hydRod);
         const eyeA=new THREE.Mesh(sg,M.darkSteel),eyeB=new THREE.Mesh(sg,M.darkSteel);
         eyeA.scale.setScalar(0.05);eyeB.scale.setScalar(0.05);
+        for(const m of [barrel,rodM,eyeA,eyeB])m.userData.keep=true;
         body.add(barrel,rodM,eyeA,eyeB);
         const d=new THREE.Vector3(),q=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0);
         return{update(a,b){
@@ -260,6 +352,12 @@ function buildMIV(group){
     rbox(1.4,0.5,0.04,M.plate,[0,2,4.32],[0,0,0],0.015);
     box(0.02,1.6,0.02,M.mesh,[0,1.5,4.315]);
     rbox(1.9,0.2,0.14,M.armor,[0,0.68,4.37],[0,0,0],0.03);
+    // yellow marker plates + licence plate (front), hazard stripes (rear bumper)
+    for(const s of [-1,1])rbox(0.12,0.12,0.05,M.yellow,[s*1.02,0.64,-4.455],[0,0,0],0.015);
+    {const plate=new THREE.Mesh(new THREE.PlaneGeometry(0.3,0.11),M.plateTag);plate.position.set(0,0.62,-4.476);plate.rotation.y=PI;body.add(plate)}
+    for(let i=0,x=-0.9;x<=0.91;x+=0.12,i++)box(0.12,0.08,0.03,i%2?M.white:M.red,[x,0.68,4.445]);
+    // flat skylight on the rear roof
+    box(0.8,0.02,0.5,M.glass,[-0.2,2.205,1.4]);
     box(0.14,0.14,0.3,M.steel,[0,0.6,4.5]);
     cyl(0.04,0.04,0.06,10,M.steel,[0,0.7,4.5]);
     const tz=0.3;
@@ -330,26 +428,29 @@ function buildMIV(group){
     cyl(0.075,0.075,0.17,16,M.white,[sx,beamY+0.26,mz]);
     cyl(0.08,0.08,0.035,16,M.armor,[sx,beamY+0.24,mz]);
     cyl(0.05,0.075,0.03,16,M.white,[sx,beamY+0.365,mz]);
+    const wMat={
+      tire:new THREE.MeshStandardMaterial({color:0x0c0d0e,metalness:0.1,roughness:0.95}),
+      tread:new THREE.MeshStandardMaterial({color:0x1a1c1e,metalness:0.1,roughness:1}),
+      rim:new THREE.MeshStandardMaterial({color:0x6d7276,metalness:0.9,roughness:0.3}),
+      lug:new THREE.MeshStandardMaterial({color:0xb5babe,metalness:0.95,roughness:0.2})
+    };
     const addWheel=(target,x,y,z,r,width)=>{
-        const wheelGroup=new THREE.Group();
-        const spinGroup=new THREE.Group();
-        const tireMat=new THREE.MeshStandardMaterial({color:0x101214,metalness:0.75,roughness:0.55});
-        const hubMat=new THREE.MeshStandardMaterial({color:0x777b7e,metalness:0.9,roughness:0.25});
-        const tire=new THREE.Mesh(new THREE.CylinderGeometry(r,r,width,24),tireMat);
-        tire.rotation.z=Math.PI/2;
-        const hub=new THREE.Mesh(new THREE.CylinderGeometry(r*0.42,r*0.42,width+0.02,16),hubMat);
-        hub.rotation.z=Math.PI/2;
-        spinGroup.add(tire,hub);
-        wheelGroup.add(spinGroup);
-        wheelGroup.position.set(x,y,z);
-        wheelGroup.userData.spin=spinGroup;
-        wheelGroup.userData.isFront=z<0;
-        wheelGroup.userData.spinRadius=r;
-        wheelGroup.userData.isVehicleWheel=true;
-        target.add(wheelGroup);
+      const geo=mivWheelGeo(r,width);
+      const wheelGroup=new THREE.Group(),spinGroup=new THREE.Group();
+      for(const [g,m] of [[geo.tire,wMat.tire],[geo.treads,wMat.tread],[geo.rim,wMat.rim],[geo.lugs,wMat.lug]]){
+        const mesh=new THREE.Mesh(g,m);mesh.castShadow=true;spinGroup.add(mesh);
+      }
+      wheelGroup.add(spinGroup);
+      wheelGroup.position.set(x,y,z);
+      wheelGroup.userData.spin=spinGroup;
+      wheelGroup.userData.isFront=z<0;
+      wheelGroup.userData.spinRadius=r;
+      wheelGroup.userData.isVehicleWheel=true;
+      target.add(wheelGroup);
     };
     for(const x of [-1.1,1.1])addWheel(group,x,WHEEL_Y,-2.75,TIRE_R,0.38);
     for(const x of [-1.1,1.1]){addWheel(group,x,WHEEL_Y,1.8,TIRE_R,0.38);addWheel(group,x,WHEEL_Y,2.95,TIRE_R,0.38)}
+    mivBake(body);
     bodyGroup.userData.aivDeploymentArms=deploymentArms;
     return bodyGroup;
 }

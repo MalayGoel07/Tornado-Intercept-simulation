@@ -4474,7 +4474,6 @@ function syncServerTornadoes(dt) {
         spinDirection: data.spinDirection, speed: data.speed,
         appearanceType: data.appearanceType,
         subVortices: data.subVortices,
-        rainWrap: data.rainWrap,
         isDevEvent: !!data.isDevEvent,
       });
       tornadoByServerId.set(id, tornado);
@@ -4484,7 +4483,6 @@ function syncServerTornadoes(dt) {
     tornado.direction.set(data.dirX, data.dirZ);
     tornado.speed = data.speed;
     tornado.appearanceType = data.appearanceType || tornado.appearanceType;
-    tornado.rainWrapIntensity = Number(data.rainWrap) || 0;
     tornado.state = data.state;
     tornado.touchdownProgress = data.touchdownProgress;
     tornado.liftProgress = data.liftProgress;
@@ -4729,12 +4727,11 @@ const TORNADO_DAMAGE_INTERVAL = 2;
 const TORNADO_TRAIL_SAMPLE_INTERVAL = 1.2;
 const TORNADO_TRAIL_MAX_AGE = 40;
 const TORNADO_TRAIL_MAX_POINTS = 40;
-const TORNADO_APPEARANCE_TYPES = ['cone', 'wedge', 'multiple-vortex', 'rain-wrapped'];
+const TORNADO_APPEARANCE_TYPES = ['cone', 'wedge', 'multiple-vortex'];
 const TORNADO_APPEARANCE_GAMEPLAY_MULTIPLIER = Object.freeze({
   cone: 1,
   wedge: 1.2,
-  'multiple-vortex': 1.1,
-  'rain-wrapped': 1
+  'multiple-vortex': 1.1
 });
 const TORNADO_PERIMETER_MARGIN = 100;
 const TORNADO_BOUNDS = Object.freeze({
@@ -5167,45 +5164,6 @@ function createTornadoSubVortices(tornadoClass, parentGroup, appearanceType = 'c
   }
   return list;
 }
-function createRainWrapEffect(tornadoClass, parentGroup) {
-  const count = Math.max(80, Math.round(90 + tornadoClass.size * 18));
-  const positions = new Float32Array(count * 6);
-  for (let i = 0; i < count; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const radius = THREE.MathUtils.randFloat(22, 58) * tornadoClass.size;
-    const y = THREE.MathUtils.randFloat(3, 82) * tornadoClass.size;
-    const length = THREE.MathUtils.randFloat(5, 16);
-    const j = i * 6;
-    positions[j] = Math.cos(a) * radius;
-    positions[j + 1] = y;
-    positions[j + 2] = Math.sin(a) * radius;
-    positions[j + 3] = positions[j] + Math.cos(a) * 1.5;
-    positions[j + 4] = y - length;
-    positions[j + 5] = positions[j + 2] + Math.sin(a) * 1.5;
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const material = new THREE.LineBasicMaterial({
-    color: 0xb8c7d4, transparent: true, opacity: 0, depthWrite: false
-  });
-  const rain = new THREE.LineSegments(geometry, material);
-  rain.visible = false;
-  const mistMaterial = new THREE.MeshBasicMaterial({
-    color: 0xb9c7d2, transparent: true, opacity: 0,
-    side: THREE.BackSide, depthWrite: false, depthTest: true
-  });
-  const mist = new THREE.Mesh(
-    new THREE.SphereGeometry(58 * tornadoClass.size, 24, 16),
-    mistMaterial
-  );
-  mist.scale.y = 1.15;
-  const wrap = new THREE.Group();
-  wrap.add(mist, rain);
-  wrap.userData.mistMaterial = mistMaterial;
-  wrap.userData.rainMaterial = material;
-  parentGroup.add(wrap);
-  return wrap;
-}
 function getTornadoWind(tornado, position, out) {
   const result = out || new THREE.Vector3();
   const dx = position.x - tornado.group.position.x;
@@ -5257,19 +5215,11 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   group.add(haze);
   const debrisSystem = createTornadoDebrisSystem(tornadoClass, group);
   const subVortices = createTornadoSubVortices(tornadoClass, group, appearanceType, overrides?.subVortices);
-  const rainWrap = appearanceType === 'rain-wrapped' ? createRainWrapEffect(tornadoClass, group) : null;
   if (appearanceType === 'wedge') {
     funnel.scale.set(1.7, 1, 1.7);
     tornadoDust.scale.set(1.45, 1, 1.45);
     haze.scale.set(1.5, 1.5, 1.5);
   }
-  if (appearanceType === 'rain-wrapped') {
-    funnel.material.uniforms.uColorTop.value.set(0xaebdc8);
-    funnel.material.uniforms.uColorBottom.value.set(0x9aaab5);
-    tornadoDust.material.uniforms.uColor.value.set(0xaabac5);
-    haze.material.color.set(0xb8c8d2);
-  }
-
   const cloudCluster = new THREE.Group();
   const tornadoCloudGeometry = new THREE.SphereGeometry(5, 16, 10);
   const isTinySubtornado = parent && tornadoClass.name === 'EF0.5';
@@ -5373,9 +5323,8 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const liftDuration = THREE.MathUtils.randFloat(4, 7);
   const dissipateDuration = THREE.MathUtils.randFloat(2, 4);
   const tornado={
-    class:tornadoClass, group, baseScale:group.scale.clone(), funnel, tornadoDust, haze, debrisSystem, subVortices, rainWrap,
+    class:tornadoClass, group, baseScale:group.scale.clone(), funnel, tornadoDust, haze, debrisSystem, subVortices,
     appearanceType,
-    rainWrapIntensity: overrides?.rainWrap || 0,
     isDevEvent: !!overrides?.isDevEvent,
     debris: { rotation: { y: 0 }, position: { y: 0 } },
     cloudCluster, cloudShells, wallCloud, dangerRing, probeZone,
@@ -6582,17 +6531,6 @@ function updateTornadoVisuals(tornado, dt) {
   outerU.uBottomFrac.value = bottomFrac;
   outerU.uSpinDir.value = tornado.spinDirection;
   outerU.uDensity.value = 0.25 + tornado.lifecycleStrength * 0.75;
-  const rainWrap = THREE.MathUtils.clamp(
-  tornado.rainWrapIntensity ||
-    (tornado.appearanceType === 'rain-wrapped' ? tornado.lifecycleStrength : 0),
-  0,
-  1
-  );
-  if (tornado.appearanceType === 'rain-wrapped') {
-    outerU.uColorTop.value.set(0xaebdc8);
-    outerU.uColorBottom.value.set(0x9aaab5);
-  }
-  outerU.uOpacity.value = tornado.lifecycleStrength * THREE.MathUtils.lerp(1, 0.16, rainWrap);
   const dustStrength = THREE.MathUtils.smoothstep(tornado.touchdownProgress, 0.45, 1) * Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
   const rotationSpeed = 0.6 + tornado.lifecycleStrength * 1.9 + tornado.class.size * 0.15;
   tornado.funnel.rotation.y += dt * rotationSpeed * tornado.spinDirection;
@@ -6635,12 +6573,6 @@ function updateTornadoVisuals(tornado, dt) {
   if (tornado.haze) {
     tornado.haze.material.opacity = 0.08 * dustStrength;
     tornado.haze.scale.setScalar(THREE.MathUtils.lerp(0.5, 1, dustStrength));
-  }
-  if (tornado.rainWrap) {
-    tornado.rainWrap.visible = rainWrap > 0.03 && tornado.lifecycleStrength > 0.02;
-    tornado.rainWrap.userData.rainMaterial.opacity = rainWrap * 0.78 * tornado.lifecycleStrength;
-    tornado.rainWrap.userData.mistMaterial.opacity = rainWrap * 0.42 * tornado.lifecycleStrength;
-    tornado.rainWrap.rotation.y += dt * 0.12 * tornado.spinDirection;
   }
 }
 function updateTornado(dt) {

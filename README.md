@@ -190,16 +190,14 @@ Tornado appearance is independent from EF intensity. An EF1–EF5 tornado can us
 - **Cone**: the standard funnel appearance, narrow at the ground and wider toward the cloud base.
 - **Wedge**: a broad funnel with a larger ground circulation and stronger gameplay damage multiplier.
 - **Multiple-Vortex**: a parent tornado with 2–5 persistent subvortices orbiting around it. Subvortices are visual components and are not separate tornado entities.
-- **Rain-Wrapped**: a tornado surrounded by rain and mist. Funnel visibility follows the parent storm cell's intensity.
 
 For regular tornadoes, the current appearance selection is uniform:
 
 | Appearance type | Spawn chance |
 |---|---:|
-| Cone | 25% |
-| Wedge | 25% |
-| Multiple-Vortex | 25% |
-| Rain-Wrapped | 25% |
+| Cone | 33% |
+| Wedge | 33% |
+| Multiple-Vortex | 34% |
 
 These are appearance chances, not EF-rating chances. The EF rating is selected separately using the EF1–EF5 class probabilities. Developer EF6 events use the developer-event path and default to the standard cone appearance unless explicitly configured otherwise.
 

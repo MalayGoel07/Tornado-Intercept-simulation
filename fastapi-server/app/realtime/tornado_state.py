@@ -60,7 +60,7 @@ TORNADO_CLASSES = [
     {"name": "EF4", "chance": 20, "size": 4.0},
     {"name": "EF5", "chance": 5, "size": 6.0},
 ]
-TORNADO_APPEARANCE_TYPES = ("cone", "wedge", "multiple-vortex", "rain-wrapped")
+TORNADO_APPEARANCE_TYPES = ("cone", "wedge", "multiple-vortex")
 EVOLUTION_SIZES = (1.0, 1.5, 2.5, 4.0, 6.0)
 EVOLUTION_WINDS = (43.0, 54.0, 67.0, 83.0, 100.0)
 
@@ -791,7 +791,7 @@ class TornadoRoom:
             lead = self.tornadoes.get(cell.tornado_id) if cell.tornado_id else None
             for tornado in live:
                 tornado.cell_id = cell.id
-                tornado.rain_wrap = cell.intensity if tornado.appearance_type == "rain-wrapped" else 0.0
+                tornado.rain_wrap = 0.0
                 tornado.target_x = cell.end_x
                 tornado.target_z = cell.end_z
                 tornado.dir_x, tornado.dir_z = rotate_toward(
