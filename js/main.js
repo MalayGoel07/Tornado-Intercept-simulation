@@ -5153,7 +5153,7 @@ function createTornadoSubVortices(tornadoClass, parentGroup, appearanceType = 'c
     const saved = state?.[i];
     list.push({
       angle: saved?.angle ?? Math.random() * Math.PI * 2,
-      radius: saved?.radius ?? THREE.MathUtils.randFloat(22.2, 31.7) * Math.min(1.15, tornadoClass.size),
+      radius: saved?.radius ?? THREE.MathUtils.randFloat(14, 21) * Math.min(1.15, tornadoClass.size),
       orbitSpeed: saved?.orbitSpeed ?? THREE.MathUtils.randFloat(0.7, 1.35),
       spinSpeed: saved?.rotationSpeed ?? THREE.MathUtils.randFloat(3, 6),
       strength: saved?.size ?? THREE.MathUtils.randFloat(0.9, 1.35),

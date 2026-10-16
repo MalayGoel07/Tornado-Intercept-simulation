@@ -24,13 +24,15 @@ const TUNE = {
 };
 
 // inner -> outer. r0..r1 in deck radii, thick in metres. Colours/opacity are the main look knobs.
+// All shells share ONE colour matching the tornado's cluster cloud (main.js shellColors[0]).
 const SHELLS = [
-  { n: 40,  r0: 0.08, r1: 0.48, color: 0x7d8996, opacity: 0.72, thick: 48 },
-  { n: 88,  r0: 0.25, r1: 0.60, color: 0x66727e, opacity: 0.66, thick: 44 },
-  { n: 126, r0: 0.50, r1: 0.85, color: 0x525d68, opacity: 0.58, thick: 38 },
-  { n: 164, r0: 0.75, r1: 1.00, color: 0x3f4852, opacity: 0.48, thick: 32 }
+  { n: 52,  r0: 0.00, r1: 0.48, color: 0x6e7378, opacity: 0.72, thick: 48 },
+  { n: 88,  r0: 0.25, r1: 0.60, color: 0x6e7378, opacity: 0.66, thick: 44 },
+  { n: 126, r0: 0.50, r1: 0.85, color: 0x6e7378, opacity: 0.58, thick: 38 },
+  { n: 164, r0: 0.75, r1: 1.00, color: 0x6e7378, opacity: 0.48, thick: 32 }
 ];
-const WALL = { n: 36, color: 0x2e353d, opacity: 0.85 };
+// Just a bit darker than the supercell deck colour (0x6e7378) — was near-black 0x2e353d.
+const WALL = { n: 36, color: 0x5c6166, opacity: 0.85 };
 
 const puffGeo = new THREE.SphereGeometry(1, 10, 8);
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
