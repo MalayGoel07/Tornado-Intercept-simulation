@@ -126,7 +126,7 @@ sunsetSky.renderOrder = -1000;
 
 scene.add(sunsetSky);
 // ===== FULL SKY STORM CLOUDS =====
-const rainStormUniforms={ uTime:{value:0}, uAmount:{value:0}, uFlash:{value:0} };
+const rainStormUniforms={ uTime:{value:0}, uAmount:{value:0}, uFlash:{value:0}, uCam:{value:new THREE.Vector3()}, uCloudH:{value:700} };
 const rainStormCloudMaterial=new THREE.ShaderMaterial({
   uniforms:rainStormUniforms,
   side:THREE.BackSide,
@@ -146,6 +146,8 @@ const rainStormCloudMaterial=new THREE.ShaderMaterial({
     uniform float uTime;
     uniform float uAmount;
     uniform float uFlash;
+    uniform vec3 uCam;
+    uniform float uCloudH;
     varying vec3 vDir;
 
     float hash(vec3 p){
@@ -171,8 +173,10 @@ const rainStormCloudMaterial=new THREE.ShaderMaterial({
 
     void main(){
       vec3 d=normalize(vDir);
-      float n=fbm(d*5.0+vec3(0.0,uTime*0.012,0.0));
-      float detail=fbm(d*12.0+vec3(uTime*0.02,0.0,uTime*0.015));
+      float hy=max(d.y,0.06);                          // avoid blow-up near horizon
+      vec2 plane=uCam.xz + d.xz*(uCloudH/hy);          // world-space hit point on cloud layer
+      float n=fbm(vec3(plane*0.0020, uTime*0.012));
+      float detail=fbm(vec3(plane*0.0055+vec2(uTime*0.02,uTime*0.015), 3.0));
       float field=n*0.78+detail*0.22;
 
       // clouds grow out of patches: threshold drops as uAmount rises
@@ -231,7 +235,7 @@ ssaoPass.kernelRadius = 2;
 ssaoPass.minDistance = 0.005;
 ssaoPass.maxDistance = 0.06;
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.16, 0.45, 1.05);
-ssaoPass.enabled = true;
+ssaoPass.enabled = false;
 composer.addPass(renderPass);
 composer.addPass(ssaoPass);
 composer.addPass(bloomPass);
@@ -241,6 +245,7 @@ function updateSunsetSky(dt) {
   sunsetSky.position.copy(camera.position);
   rainStormCloudSky.position.copy(camera.position);   // <-- the key fix
   sunsetSkyUniforms.uStorm.value=Math.max(rainAmount,rainStormAmount*0.85);
+  rainStormUniforms.uCam.value.copy(camera.position);
 }
 function createSurfaceTexture(baseColor, fleckColors, repeatX, repeatY) {
   const canvas = document.createElement('canvas');
@@ -4524,8 +4529,10 @@ const localStorm = createLocalStorm({
 const cellCloudRig = createCellCloudRig({
   scene,
   getTornadoSize: (cell) => {
-    if (Number.isFinite(cell.tornadoSize)) return cell.tornadoSize;
     const tornado = tornadoes.find((t) => t.serverId === cell.tornadoId);
+    // rope is a fixed 100 m pipe: tell the rig it is a constant-height funnel
+    if (tornado?.appearanceType === 'rope') return ROPE_HEIGHT / 85;   // ≈1.18
+    if (Number.isFinite(cell.tornadoSize)) return cell.tornadoSize;
     return tornado?.evolutionSize ?? tornado?.class?.size ?? 1;
   }
 });
@@ -4727,12 +4734,10 @@ const TORNADO_DAMAGE_INTERVAL = 2;
 const TORNADO_TRAIL_SAMPLE_INTERVAL = 1.2;
 const TORNADO_TRAIL_MAX_AGE = 40;
 const TORNADO_TRAIL_MAX_POINTS = 40;
-const TORNADO_APPEARANCE_TYPES = ['cone', 'wedge', 'multiple-vortex'];
-const TORNADO_APPEARANCE_GAMEPLAY_MULTIPLIER = Object.freeze({
-  cone: 1,
-  wedge: 1.2,
-  'multiple-vortex': 1.1
-});
+const TORNADO_APPEARANCE_TYPES = ['cone', 'wedge', 'multiple-vortex', 'rope'];
+const TORNADO_APPEARANCE_GAMEPLAY_MULTIPLIER = Object.freeze({ cone: 1, wedge: 1.2, 'multiple-vortex': 1.1, rope: 0.85 });
+const ROPE_HEIGHT = 100;
+const ropeRadiusForSize = (size) => 6 + 65 * Math.pow((size - 1) / 5, 1.5);
 const TORNADO_PERIMETER_MARGIN = 100;
 const TORNADO_BOUNDS = Object.freeze({
   minX: WORLD_BOUNDS.minX,
@@ -5198,9 +5203,15 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   scene.add(group);
   const seed = Math.random() * 500;
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
-  const outerFunnelMaterial = buildFunnelMaterial({colorTop: 0x707477,colorBottom: 0x64686b,turbulence: 0.42,twist: 3.2,seed,opacity: 1});
-  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(35,10,85, 56, 48, true),outerFunnelMaterial);
-  funnel.position.y = 42.5;
+  const isRope = appearanceType === 'rope';
+  const outerFunnelMaterial = buildFunnelMaterial(isRope
+    ? { colorTop: 0x707477, colorBottom: 0x64686b, turbulence: 0.18, twist: 6, seed, opacity: 1 }
+    : { colorTop: 0x707477, colorBottom: 0x64686b, turbulence: 0.42, twist: 3.2, seed, opacity: 1 });
+  const funnelGeometry = isRope
+    ? new THREE.CylinderGeometry(1, 1, ROPE_HEIGHT, 24, 48, true)   // unit radius, straight pipe
+    : new THREE.CylinderGeometry(35, 10, 85, 56, 48, true);
+  const funnel = new THREE.Mesh(funnelGeometry, outerFunnelMaterial);
+  funnel.position.y = isRope ? ROPE_HEIGHT / 2 : 42.5;
   funnel.castShadow = true;
   funnel.receiveShadow = false;
   group.add(funnel);
@@ -6524,7 +6535,36 @@ function updateTornadoDebrisSystem(tornado, dt) {
   }
   for (const m of sys.meshes) m.instanceMatrix.needsUpdate = true;
 }
+
+function applyRopeShape(tornado, dt) {
+  if (tornado.appearanceType !== 'rope') return;
+  const g = tornado.group.scale;                       // (3*size, size, 3*size)
+  const target = ropeRadiusForSize(tornado.evolutionSize ?? tornado.class.size);
+  if (tornado.ropeR === undefined) tornado.ropeR = target;
+  tornado.ropeR += (target - tornado.ropeR) * (1 - Math.exp(-1.5 * dt));   // smooth thickening/thinning
+
+  // cancel the group's scale so the pipe is always exactly ROPE_HEIGHT tall,
+  // and only its radius follows ropeR
+  tornado.funnel.scale.set(tornado.ropeR / g.x, 1 / g.y, tornado.ropeR / g.z);
+  tornado.funnel.position.y = ROPE_HEIGHT / 2 / g.y;
+
+  // keep ground dust/haze sized to the pipe instead of the full group scale
+  tornado.dustFootprint = (4 * tornado.ropeR) / (22.2 * g.x);
+  tornado.hazeFootprint = (6 * tornado.ropeR) / (34.7 * g.x);
+
+  // lift the wall cloud to the top of the rope
+  if (tornado.cloudCluster) {
+    const cloudR = 60 + tornado.ropeR * 10;              // world radius: ~75 m thin rope ... ~185 m thick
+    const s = cloudR / (82.7 * g.x);                      // cancel group's horizontal scale
+    tornado.cloudCluster.scale.set(s, 1 / g.y, s);        // 1/g.y cancels vertical scale
+    tornado.cloudCluster.position.y = ROPE_HEIGHT / g.y;
+  }
+  if (tornado.wallCloud) {
+    tornado.wallCloud.position.y = ROPE_HEIGHT / g.y - 3;
+  }
+}
 function updateTornadoVisuals(tornado, dt) {
+  applyRopeShape(tornado, dt);
   const bottomFrac = Math.max(0.9 * (1 - tornado.touchdownProgress), tornado.liftProgress);
   const outerU = tornado.funnel.material.uniforms;
   outerU.uTime.value = tornado.age;
@@ -6556,7 +6596,7 @@ function updateTornadoVisuals(tornado, dt) {
   if (tornado.wallCloud) {
     tornado.wallCloud.rotation.z += dt * 0.15 * tornado.spinDirection;
     tornado.wallCloud.material.uniforms.uOpacity.value = 0.7 * cloudStrength;
-    tornado.wallCloud.scale.setScalar(THREE.MathUtils.lerp(0.2, 1, cloudStrength));
+    tornado.wallCloud.scale.setScalar(THREE.MathUtils.lerp(0.2, 1, cloudStrength) * (tornado.appearanceType === 'rope' ? 0.35 : 1));
   }
   const wobbleX = Math.sin(tornado.age * 0.9) * 1.6 + Math.sin(tornado.age * 2.3 + tornado.orbitAngle) * 0.6;
   const wobbleZ = Math.cos(tornado.age * 0.75) * 1.6 + Math.cos(tornado.age * 2.1 + tornado.orbitAngle) * 0.6;
@@ -6567,12 +6607,12 @@ function updateTornadoVisuals(tornado, dt) {
     dustUniforms.uTime.value = tornado.age;
     dustUniforms.uSpinDir.value = tornado.spinDirection;
     dustUniforms.uOpacity.value = dustStrength * 0.55;
-    const dustRadiusScale = THREE.MathUtils.lerp(0.35, 1, dustStrength);
+    const dustRadiusScale = THREE.MathUtils.lerp(0.35, 1, dustStrength) * (tornado.dustFootprint ?? 1);
     tornado.tornadoDust.scale.set(dustRadiusScale, 1, dustRadiusScale);
   }
   if (tornado.haze) {
     tornado.haze.material.opacity = 0.08 * dustStrength;
-    tornado.haze.scale.setScalar(THREE.MathUtils.lerp(0.5, 1, dustStrength));
+    tornado.haze.scale.setScalar(THREE.MathUtils.lerp(0.5, 1, dustStrength) * (tornado.hazeFootprint ?? 1));
   }
 }
 function updateTornado(dt) {
