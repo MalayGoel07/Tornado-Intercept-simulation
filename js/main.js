@@ -29,6 +29,7 @@ import {
   GAS_INTERACTION_RADIUS, REPAIR_INTERACTION_RADIUS, REPAIR_INTERACTION_LOCAL
 } from './buildings.js';
 import { createStreetFurniture } from './streetFurniture.js';
+import { getVehicleSupport, measureVehicleFootprint, resolveVehicleBox, resolveVehicleCircle } from './vehicleCollision.js';
 import { createLocalStorm } from './stormLocal.js';
 import { createCellCloudRig } from './cellcloudrig.js';
 import { createAmbientClouds } from './ambientClouds.js';
@@ -232,6 +233,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = true;
 document.body.style.position = 'relative';
 document.body.appendChild(renderer.domElement);
 const windowDrops = createWindowDrops(renderer.domElement.parentElement);
@@ -387,15 +389,17 @@ scene.add(ambientLight);
 const sun = new THREE.DirectionalLight(0xffe6bd, 4);
 sun.position.set(60, 100, 40);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -100;
-sun.shadow.camera.right = 100;
-sun.shadow.camera.top = 100;
-sun.shadow.camera.bottom = -100;
+sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.camera.left = -85;
+sun.shadow.camera.right = 85;
+sun.shadow.camera.top = 85;
+sun.shadow.camera.bottom = -85;
 sun.shadow.camera.near = 1;
 sun.shadow.camera.far = 260;
+sun.shadow.camera.updateProjectionMatrix();
 sun.shadow.bias = -0.0002;
-sun.shadow.normalBias = 0.02;
+sun.shadow.normalBias = 0.012;
+sun.shadow.radius = 3;
 scene.add(sun);
 scene.add(sun.target);
 const _sunOff = new THREE.Vector3();
@@ -425,6 +429,8 @@ const _celestialDir = new THREE.Vector3();
 const starGeometry = new THREE.BufferGeometry();
 const STAR_COUNT = 420;
 const starPositions = new Float32Array(STAR_COUNT * 3);
+const starColors = new Float32Array(STAR_COUNT * 3).fill(1);
+const twinklingStars = [];
 for (let i = 0; i < STAR_COUNT; i++) {
   const radius = THREE.MathUtils.randFloat(260, 400);
   const theta = Math.random() * Math.PI * 2;
@@ -432,11 +438,21 @@ for (let i = 0; i < STAR_COUNT; i++) {
   starPositions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
   starPositions[i * 3 + 1] = Math.abs(radius * Math.cos(phi)) + 50;
   starPositions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+  if (i < 22) twinklingStars.push({ index:i, phase:Math.random() * Math.PI * 2, speed:THREE.MathUtils.randFloat(0.7, 1.5) });
 }
 starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-const starMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 1.4, transparent: true, opacity: 0, depthWrite: false });
+starGeometry.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+const starMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 1.4, transparent: true, opacity: 0, depthWrite: false, vertexColors: true });
 const stars = new THREE.Points(starGeometry, starMaterial);
 scene.add(stars);
+function updateStarTwinkle(time) {
+  for (const star of twinklingStars) {
+    const brightness = 0.68 + 0.42 * (0.5 + 0.5 * Math.sin(time * star.speed + star.phase));
+    const offset = star.index * 3;
+    starColors[offset] = starColors[offset + 1] = starColors[offset + 2] = brightness;
+  }
+  starGeometry.attributes.color.needsUpdate = true;
+}
 const moonMesh=new THREE.Mesh(
   new THREE.SphereGeometry(15,16,16),
   new THREE.MeshBasicMaterial({color:0xe8ecff,fog:false})
@@ -775,13 +791,13 @@ function addStreetLamp(road, position, side, isHorizontal) {
   lamp.userData={active:true,collisionRadius:0.42,road,bulb,wx:road.position.x+position.x,wz:road.position.z+position.z};
   streetLamps.push(lamp);
 }
-const STREETLAMP_LIGHT_POOL_SIZE = 10;
-const STREETLAMP_LIGHT_RADIUS = 90;
+const STREETLAMP_LIGHT_POOL_SIZE = 18;
+const STREETLAMP_LIGHT_RADIUS = 130;
 const STREETLAMP_LIGHT_RADIUS_SQ = STREETLAMP_LIGHT_RADIUS * STREETLAMP_LIGHT_RADIUS;
 const STREETLAMP_LIGHTING_INTERVAL = 0.2;
 const streetLampLightPool = [];
 for (let i = 0; i < STREETLAMP_LIGHT_POOL_SIZE; i++) {
-  const spot = new THREE.SpotLight(0xffc98a, 0, 25, Math.PI / 3.4, 0.65, 1.6);
+  const spot = new THREE.SpotLight(0xffc98a, 0, 42, Math.PI / 2.9, 0.72, 1.25);
   spot.visible = true;
   spot.castShadow = false;
   scene.add(spot);
@@ -820,7 +836,7 @@ function updateStreetLampGroundLighting(dt) {
     spot.position.copy(scratchLampWorldPos);
     spot.target.position.set(scratchLampWorldPos.x, 0, scratchLampWorldPos.z);
     spot.target.updateMatrixWorld();
-    spot.intensity = 40 * nightFactor;
+    spot.intensity = 115 * nightFactor;
   }
 }
 function createBatcher(target, shadow=false) {
@@ -861,7 +877,7 @@ function addRoad(position, size) {
   road.position.copy(position);
   const surface = new THREE.Mesh(new THREE.BoxGeometry(size.x, 0.08, size.z),roadMaterial);
   surface.position.y = 0.04;
-  surface.receiveShadow = false;
+  surface.receiveShadow = true;
   road.add(surface);
   const isHorizontal = size.x > size.z;
   const roadLength = isHorizontal ? size.x : size.z;
@@ -876,7 +892,7 @@ function addRoad(position, size) {
     road.add(curb);
     const sidewalk = new THREE.Mesh(new THREE.BoxGeometry(isHorizontal ? roadLength : ROAD_SIDEWALK_WIDTH,0.075,isHorizontal ? ROAD_SIDEWALK_WIDTH : roadLength),sidewalkMaterial);
     sidewalk.position.set(isHorizontal ? 0 : side * (roadWidth / 2 + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH / 2),ROAD_CURB_HEIGHT + 0.035,isHorizontal ? side * (roadWidth / 2 + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH / 2) : 0);
-    sidewalk.receiveShadow = false;
+    sidewalk.receiveShadow = true;
     road.add(sidewalk);
     const seamCount = Math.max(2, Math.round(roadLength / 10));
     const seamGeo = isHorizontal ? roadSeamHGeo : roadSeamVGeo;
@@ -1415,16 +1431,9 @@ function addFarmWaterTank(position,scale=1){
   WATER_TANKS.push({group,destroyed:false,collisionRadius:2.4*scale});
 }
 function resolveWaterTankCollision(){
-  const p=vehicle.position;
   for(const list of [WATER_TANKS,SIGNAL_TOWERS])for(const t of list){
     if(t.destroyed||!t.group)continue;
-    const x=t.group.position.x,z=t.group.position.z,r=t.collisionRadius+1.35;
-    const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz);
-    if(d>=r)continue;
-    const nx=d>0.001?dx/d:1,nz=d>0.001?dz/d:0;
-    p.x=x+nx*r;
-    p.z=z+nz*r;
-    bumpVehicle(nx, nz);
+    resolveVehicleCircle(vehicle,t.group.position.x,t.group.position.z,t.collisionRadius+0.12,bumpVehicle);
   }
 }
 function resolveRiverBarrierCollision() {
@@ -1434,10 +1443,7 @@ function resolveRiverBarrierCollision() {
     const dx = barrier.bx - barrier.ax, dz = barrier.bz - barrier.az;
     const t = THREE.MathUtils.clamp(((p.x - barrier.ax) * dx + (p.z - barrier.az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
     const cx = barrier.ax + dx * t, cz = barrier.az + dz * t;
-    if (Math.hypot(p.x - cx, p.z - cz) >= 2.7) continue;
-    p.x = cx + barrier.nx * 2.7;
-    p.z = cz + barrier.nz * 2.7;
-    bumpVehicle(barrier.nx, barrier.nz);
+    resolveVehicleCircle(vehicle,cx,cz,0.15,bumpVehicle);
   }
 }
 function isPointOnRuralRoad(x,z,r=12){
@@ -2443,7 +2449,7 @@ function updateStreetLamps(dt){
     if(!ud.active)continue;
     if(!ud.road||ud.road.parent!==scene){ud.active=false;continue;}
     const dx=ud.wx-p.x,dz=ud.wz-p.z;
-    lamp.visible=dx*dx+dz*dz<=STREETLIGHT_RENDER_DISTANCE_SQ;
+    lamp.visible=dx*dx+dz*dz<=(STREETLIGHT_RENDER_DISTANCE*renderDistanceMultiplier)**2;
     if(!lamp.visible)continue;
     const t=tornadoHitting(ud.wx,ud.wz);
     if(t)breakStreetLamp(lamp,t);
@@ -2813,7 +2819,7 @@ function updateDayNightCycle(dt){
   hemiTargetIntensity=THREE.MathUtils.lerp(0.3,1.1,dayFactor);
   ambientLight.intensity=THREE.MathUtils.lerp(0.08,0.25,dayFactor);
   nightFactor=THREE.MathUtils.clamp(1-dayFactor*1.35,0,1);
-  lampGlowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0.6,3.1,nightFactor);
+  lampGlowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0.6,7.5,nightFactor);
   litWindowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0,1.9,nightFactor);
   sampleSkyColors(dayTimeHours);
   sunsetSkyUniforms.uZenith.value.copy(skyZenith);
@@ -4140,11 +4146,13 @@ let aivDeploymentProgress = 0;
 let aivDeploymentButton = null;
 let aivDeploymentArms = null;
 const aivDeploymentAnchor = new THREE.Vector3();
+let aivArmorPosedProgress = -1;
 const tivWheels = [];
 buildTwistexStyleCar(vehicleStyleGroups[VEHICLE_TIER_INDEX.SEDAN]);
 buildProbeTruck(vehicleStyleGroups[VEHICLE_TIER_INDEX.PROBE_TRUCK]);
 const aivBody = buildMIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.AIV]);
 aivDeploymentArms = aivBody.userData.aivDeploymentArms;
+deployAIVArms(aivDeploymentArms,0);
 const tivOpts = { ground: ROAD_SURFACE_Y, lamps: { head: lightMat, tail: redLightMat, amber: amberLightMat } };
 const tivBody = buildTIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV], tivOpts);
 buildHeavyDutyChaser(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]);
@@ -4156,6 +4164,7 @@ vehicleStyleGroups.forEach(group => group.traverse(object => {
 tivDeploymentArmor = createTIVDeploymentArmor(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV], tivOpts);
 vehicleStyleGroups.forEach(g => { g.position.y = 0; });
 chaserStabilizers = createChaserStabilizers(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]);
+const vehicleCollisionBounds = vehicleStyleGroups.map(group => measureVehicleFootprint(vehicleGroup, group));
 function createDeployButton(id, text, background, onClick) {
   const button = document.createElement('button');
   button.id = id;
@@ -4353,7 +4362,11 @@ function updateTIVDeployment(dt){
   if(tivDeploymentState==='deploying')tivDeploymentProgress=THREE.MathUtils.clamp(tivDeploymentProgress+dt/TIV_DEPLOY_TIME,0,1);
   else if(tivDeploymentState==='retracting')tivDeploymentProgress=THREE.MathUtils.clamp(tivDeploymentProgress-dt/TIV_DEPLOY_TIME,0,1);
   tivDeploymentArmor.visible=true;
-  if(tivDeploymentProgress!==tivArmorPosedProgress){deployTIVArmor(tivDeploymentArmor,tivDeploymentProgress);tivArmorPosedProgress=tivDeploymentProgress;}
+  if(tivDeploymentProgress!==tivArmorPosedProgress){
+    deployTIVArmor(tivDeploymentArmor,tivDeploymentProgress);
+    vehicleCollisionBounds[VEHICLE_TIER_INDEX.TIV]=measureVehicleFootprint(vehicleGroup,vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV]);
+    tivArmorPosedProgress=tivDeploymentProgress;
+  }
   if(tivDeploymentState==='deploying'&&tivDeploymentProgress>=1){tivDeploymentState='deployed';tivDeploymentProgress=1;tivDeploymentAnchor.copy(vehicle.position);vehicle.velocity=0;vehicle.externalVelocity.set(0,0,0);}
   if(tivDeploymentState==='retracting'&&tivDeploymentProgress<=0){tivDeploymentState='retracted';tivDeploymentProgress=0;vehicle.velocity=0;vehicle.externalVelocity.set(0,0,0);}
   updateTIVDeploymentButton();
@@ -4383,13 +4396,21 @@ function updateAIVDeployment(dt){
   if(currentTierIndex!==VEHICLE_TIER_INDEX.AIV){
     aivDeploymentState='retracted';
     aivDeploymentProgress=0;
-    deployAIVArms(aivDeploymentArms,0);
+    if(aivArmorPosedProgress!==0){
+      deployAIVArms(aivDeploymentArms,0);
+      vehicleCollisionBounds[VEHICLE_TIER_INDEX.AIV]=measureVehicleFootprint(vehicleGroup,vehicleStyleGroups[VEHICLE_TIER_INDEX.AIV]);
+      aivArmorPosedProgress=0;
+    }
     updateAIVDeploymentButton();
     return;
   }
   if(aivDeploymentState==='deploying')aivDeploymentProgress=THREE.MathUtils.clamp(aivDeploymentProgress+dt/AIV_DEPLOY_TIME,0,1);
   else if(aivDeploymentState==='retracting')aivDeploymentProgress=THREE.MathUtils.clamp(aivDeploymentProgress-dt/AIV_DEPLOY_TIME,0,1);
-  deployAIVArms(aivDeploymentArms,aivDeploymentProgress);
+  if(aivArmorPosedProgress!==aivDeploymentProgress){
+    deployAIVArms(aivDeploymentArms,aivDeploymentProgress);
+    vehicleCollisionBounds[VEHICLE_TIER_INDEX.AIV]=measureVehicleFootprint(vehicleGroup,vehicleStyleGroups[VEHICLE_TIER_INDEX.AIV]);
+    aivArmorPosedProgress=aivDeploymentProgress;
+  }
   if(aivDeploymentState==='deploying'&&aivDeploymentProgress>=1){
     aivDeploymentState='deployed';
     aivDeploymentProgress=1;
@@ -4592,16 +4613,37 @@ const fuelSystem = createFuelSystem({
   isEngineStarted: () => engineStarted
 });
 function bumpVehicle(nx, nz) {
- const v = Math.abs(vehicle.velocity);
- if (v > 6) {
-   if (currentTierIndex !== DEV_TIER_INDEX) {
-     repairSystem.applyDamage((v - 6) * 0.1, { source: 'crash' });
-   }
-   slamShake = Math.max(slamShake, Math.min(1, v / 40));
+ const normalLength = Math.hypot(nx, nz);
+ if (normalLength < 1e-4) return;
+ nx /= normalLength;
+ nz /= normalLength;
+
+ const forwardX = Math.sin(vehicle.heading);
+ const forwardZ = Math.cos(vehicle.heading);
+ const driveNormalSpeed = vehicle.velocity * (forwardX * nx + forwardZ * nz);
+ const externalNormalSpeed = vehicle.externalVelocity.x * nx + vehicle.externalVelocity.z * nz;
+ const impactSpeed = Math.max(0, -(driveNormalSpeed + externalNormalSpeed));
+ if (impactSpeed < 0.15) return;
+
+ // Remove the velocity into the obstacle and return a small, damped rebound.
+ if (externalNormalSpeed < 0) {
+   vehicle.externalVelocity.x -= nx * externalNormalSpeed * 1.2;
+   vehicle.externalVelocity.z -= nz * externalNormalSpeed * 1.2;
  }
- vehicle.externalVelocity.x += nx * v * 0.12;
- vehicle.externalVelocity.z += nz * v * 0.12;
- vehicle.velocity *= -0.1;
+ if (driveNormalSpeed < 0) {
+   const speed = Math.max(Math.abs(vehicle.velocity), 1);
+   const hitFraction = THREE.MathUtils.clamp(-driveNormalSpeed / speed, 0, 1);
+   vehicle.velocity *= 1 - hitFraction * 0.72;
+ }
+
+ const now = performance.now();
+ if (impactSpeed > 6) {
+   if (currentTierIndex !== DEV_TIER_INDEX && now - (vehicle.lastCollisionDamageAt || 0) > 280) {
+     vehicle.lastCollisionDamageAt = now;
+     repairSystem.applyDamage((impactSpeed - 6) * 0.1, { source: 'crash' });
+   }
+   slamShake = Math.max(slamShake, Math.min(1, impactSpeed / 40));
+ }
 }
 const vehicleSmokeParticles = [];
 let vehicleSmokeEmitTimer = 0;
@@ -5605,7 +5647,7 @@ function updateVegetation(dt){
     if(!tree.userData.flight){
       const dx=tree.position.x-playerPosition.x;
       const dz=tree.position.z-playerPosition.z;
-      tree.visible=dx*dx+dz*dz<=TREE_RENDER_DISTANCE_SQ;
+      tree.visible=dx*dx+dz*dz<=(TREE_RENDER_DISTANCE*renderDistanceMultiplier)**2;
     }
     if(tree.userData.flight){
       const flight=tree.userData.flight;
@@ -6043,13 +6085,18 @@ const ssaoToggle = document.getElementById('ssaoToggle');
 const bloomToggle = document.getElementById('bloomToggle');
 const cameraSensitivity = document.getElementById('cameraSensitivity');
 const cameraSensitivityValue = document.getElementById('cameraSensitivityValue');
+const renderDistance = document.getElementById('renderDistance');
+const renderDistanceValue = document.getElementById('renderDistanceValue');
+let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || 1, 0.5, 2);
 ssaoPass.enabled = savedSettings.ssao === true;
 bloomPass.enabled = savedSettings.bloom !== false;
 ssaoToggle.checked = ssaoPass.enabled;
 bloomToggle.checked = bloomPass.enabled;
 cameraSensitivity.value = String(THREE.MathUtils.clamp(Number(savedSettings.cameraSensitivity) || 1, 0.25, 3));
 cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`;
-const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ ssao:ssaoPass.enabled, bloom:bloomPass.enabled, cameraSensitivity:Number(cameraSensitivity.value) }));
+renderDistance.value = String(renderDistanceMultiplier);
+renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
+const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ ssao:ssaoPass.enabled, bloom:bloomPass.enabled, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier }));
 settingsButton.addEventListener('click', () => {
   const open = settingsPanel.classList.toggle('hidden') === false;
   settingsButton.setAttribute('aria-expanded', String(open));
@@ -6057,6 +6104,11 @@ settingsButton.addEventListener('click', () => {
 ssaoToggle.addEventListener('change', () => { ssaoPass.enabled = ssaoToggle.checked; saveSettings(); });
 bloomToggle.addEventListener('change', () => { bloomPass.enabled = bloomToggle.checked; saveSettings(); });
 cameraSensitivity.addEventListener('input', () => { cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`; saveSettings(); });
+renderDistance.addEventListener('input', () => {
+  renderDistanceMultiplier = Number(renderDistance.value);
+  renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
+  saveSettings();
+});
 document.getElementById('deleteAccountButton').addEventListener('click', async () => {
   if (!userId || !sessionStorage.getItem('authToken')) { alert('Log in to delete your account.'); return; }
   if (!confirm('Delete your account and saved game data permanently? This cannot be undone.')) return;
@@ -6300,28 +6352,28 @@ function vortexFalloff(distance, coreRadius, outerRadius) {
 }
 const isOnBypassDeck = () => vehicle.position.y > BYPASS.deckY - 3;
 function resolveBuildingCollision(){
-  const p=vehicle.position;
   for(const s of structures){
     if((s.type!=='building'&&s.type!=='laboratory')||s.destroyed)continue;
     const b=s.object;
-    const dx=p.x-(b.position.x+(b.userData.collisionCenterOffsetX||0));
-    const dz=p.z-(b.position.z+(b.userData.collisionCenterOffsetZ||0));
-    const ox=b.userData.collisionHalfWidth+1.35-Math.abs(dx);
-    const oz=b.userData.collisionHalfDepth+2.3-Math.abs(dz);
-    if(ox<=0||oz<=0)continue;
-    if(ox<oz)p.x+=Math.sign(dx||1)*ox;
-    else p.z+=Math.sign(dz||1)*oz;
-    bumpVehicle(ox<oz ? Math.sign(dx||1) : 0, ox<oz ? 0 : Math.sign(dz||1));
+    resolveVehicleBox(
+      vehicle,
+      b.position.x + (b.userData.collisionCenterOffsetX || 0),
+      b.position.z + (b.userData.collisionCenterOffsetZ || 0),
+      b.userData.collisionHalfWidth,
+      b.userData.collisionHalfDepth,
+      b.rotation.y,
+      bumpVehicle
+    );
   }
 }
-function resolveTreeCollision(){for(const t of trees){if(t.userData.flight)continue;const dx=vehicle.position.x-t.position.x,dz=vehicle.position.z-t.position.z,d=Math.hypot(dx,dz),m=1.3+(t.userData.trunkRadius||0.35);if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=t.position.x+nx*m;vehicle.position.z=t.position.z+nz*m;bumpVehicle(nx,nz);}}
-function resolveStreetLampCollision(){for(const l of streetLamps){if(!l.userData.active||!l.visible)continue;const lp=l.getWorldPosition(scratchLampWorldPos),dx=vehicle.position.x-lp.x,dz=vehicle.position.z-lp.z,d=Math.hypot(dx,dz),m=1.3+l.userData.collisionRadius;if(d>=m)continue;const nx=d>0.001?dx/d:Math.sin(vehicle.heading||0),nz=d>0.001?dz/d:Math.cos(vehicle.heading||0);vehicle.position.x=lp.x+nx*m;vehicle.position.z=lp.z+nz*m;bumpVehicle(nx,nz);}}
+function resolveTreeCollision(){for(const t of trees){if(t.userData.flight)continue;resolveVehicleCircle(vehicle,t.position.x,t.position.z,(t.userData.trunkRadius||0.35)+0.12,bumpVehicle);}}
+function resolveStreetLampCollision(){for(const l of streetLamps){if(!l.userData.active||!l.visible)continue;const lp=l.getWorldPosition(scratchLampWorldPos);resolveVehicleCircle(vehicle,lp.x,lp.z,l.userData.collisionRadius+0.12,bumpVehicle);}}
 function resolveBypassCurveWall(p){
   const c=nearestBypassCurve(p.x,p.z);
   if(!c)return false;
-  const limit=c.hw-1.35;
+  const nx=(p.x-c.cx)/(c.d||1),nz=(p.z-c.cz)/(c.d||1);
+  const limit=Math.max(0,c.hw-getVehicleSupport(vehicle,nx,nz));
   if(c.d>limit&&c.d>0.001){
-    const nx=(p.x-c.cx)/c.d,nz=(p.z-c.cz)/c.d;
     p.x=c.cx+nx*limit;
     p.z=c.cz+nz*limit;
     vehicle.velocity*=0.5;
@@ -6331,10 +6383,13 @@ function resolveBypassCurveWall(p){
   return true;
 }
 function resolveRampRailCollision(p){
-  const hw=BYPASS.width*0.5,reach=1.35+0.31,depth=BYPASS.rampDepth;
+  const hw=BYPASS.width*0.5,depth=BYPASS.rampDepth;
   const slope=Math.hypot(depth,BYPASS.deckY-BYPASS.rampBottomY);
   const vStart=-depth+2,vEnd=-10*depth/slope; // rails stop ~10m below the deck opening
   for(const side of BYPASS_SIDES){
+    const axis=bAxis(side);
+    const supportX=axis==='x'?1:0,supportZ=axis==='x'?0:1;
+    const reach=Math.max(getVehicleSupport(vehicle,supportX,supportZ),getVehicleSupport(vehicle,-supportX,-supportZ))+0.31;
     const {u,v}=bLocal(side,p.x,p.z);
     if(v<vStart||v>vEnd)continue;
     const rampY=THREE.MathUtils.lerp(BYPASS.rampBottomY,BYPASS_DECK_SURFACE_Y,(v+depth)/depth);
@@ -6355,12 +6410,7 @@ function resolveBypassCollision(){
   if(p.y<BYPASS.deckY-0.5){
     for(const c of BYPASS_COLLIDERS){
       if(p.y>c.topY+0.4)continue;
-      const dx=p.x-c.x,dz=p.z-c.z,distance=Math.hypot(dx,dz),minDistance=1.35+c.radius;
-      if(distance>=minDistance)continue;
-      const nx=distance>0.001?dx/distance:1,nz=distance>0.001?dz/distance:0;
-      p.x=c.x+nx*minDistance;
-      p.z=c.z+nz*minDistance;
-      bumpVehicle(nx, nz);
+      resolveVehicleCircle(vehicle,c.x,c.z,c.radius+0.12,bumpVehicle);
     }
   }
   resolveRampRailCollision(p);
@@ -6368,18 +6418,28 @@ function resolveBypassCollision(){
   if(resolveBypassCurveWall(p))return;
   for(const side of BYPASS_SIDES){
     const {u,v}=bLocal(side,p.x,p.z);
-    if(u<BYPASS.uMin||u>BYPASS.uMax||Math.abs(v)>BYPASS.width*0.5)continue;
-    if(u>BYPASS.uMax-1.6||u<BYPASS.uMin+1.6){
-      const w=bWorld(side,THREE.MathUtils.clamp(u,BYPASS.uMin+1.6,BYPASS.uMax-1.6),v);
-      p.x=w.x;p.z=w.z;bumpVehicle(bSign(side), 0);
+    const axis=bAxis(side);
+    const uNX=axis==='x'?1:0,uNZ=axis==='x'?0:1;
+    const positiveUSupport=getVehicleSupport(vehicle,uNX,uNZ);
+    const negativeUSupport=getVehicleSupport(vehicle,-uNX,-uNZ);
+    if(u+positiveUSupport<BYPASS.uMin||u-negativeUSupport>BYPASS.uMax)continue;
+    if(u+positiveUSupport>BYPASS.uMax){
+      const w=bWorld(side,BYPASS.uMax-positiveUSupport,v);
+      p.x=w.x;p.z=w.z;bumpVehicle(-uNX,-uNZ);
+    }else if(u-negativeUSupport<BYPASS.uMin){
+      const w=bWorld(side,BYPASS.uMin+negativeUSupport,v);
+      p.x=w.x;p.z=w.z;bumpVehicle(uNX,uNZ);
     }
     const nearRamp=BYPASS_RAMP_US[side].some(ru=>Math.abs(u-ru)<=10);
-    const limit=BYPASS.width*0.5-1.35;
-    if(Math.abs(v)>limit&&!(nearRamp&&v<0)){
-      const fixed=bSign(side)*(BYPASS.ringDist+Math.sign(v)*limit);
-      if(bAxis(side)==='x'){p.z=fixed;vehicle.externalVelocity.z=0;}
-      else{p.x=fixed;vehicle.externalVelocity.x=0;}
-      bumpVehicle(bAxis(side)==='x' ? 0 : bSign(side), bAxis(side)==='x' ? bSign(side) : 0);
+    const vNX=axis==='x'?0:bSign(side),vNZ=axis==='x'?bSign(side):0;
+    const positiveOverrun=v+getVehicleSupport(vehicle,vNX,vNZ)-BYPASS.width*0.5;
+    const negativeOverrun=-v+getVehicleSupport(vehicle,-vNX,-vNZ)-BYPASS.width*0.5;
+    if(positiveOverrun>0&&!(nearRamp&&v<0)){
+      p.x-=vNX*positiveOverrun;p.z-=vNZ*positiveOverrun;
+      bumpVehicle(-vNX,-vNZ);
+    }else if(negativeOverrun>0&&!(nearRamp&&v<0)){
+      p.x+=vNX*negativeOverrun;p.z+=vNZ*negativeOverrun;
+      bumpVehicle(vNX,vNZ);
     }
     return;
   }
@@ -6405,6 +6465,7 @@ function getEffectiveRepel(tornado) {
 }
 function updateVehicle(dt) {
   if (repairSystem.isDestroyed()) { resetHeavyLift(); return; }
+  vehicle.collisionBounds = vehicleCollisionBounds[currentTierIndex] || null;
   vehicle.position.y -= heavyLift.offset;
   const previousPosition=_prevPos.copy(vehicle.position);
   const previousHeading = vehicle.heading;
@@ -6439,7 +6500,7 @@ function updateVehicle(dt) {
       vehicle.velocity -= brakeRate * dt;
     }
     else {
-      const coastRate = tier.coast ?? tier.deceleration / tier.weight;
+      const coastRate = (tier.coast ?? tier.deceleration / tier.weight) + Math.abs(vehicle.velocity) * 0.025;
       vehicle.velocity = Math.sign(vehicle.velocity) * Math.max(0, Math.abs(vehicle.velocity) - coastRate * dt);
     }
     vehicle.velocity = THREE.MathUtils.clamp(vehicle.velocity, -tier.speed * 0.5, tier.speed);
@@ -6513,9 +6574,9 @@ function updateVehicle(dt) {
     if(vehicle.externalVelocity.y<0)vehicle.externalVelocity.y=0;
   }
   if (!isOnBypassDeck()) {
-    furniture.resolveCollision(vehicle, 1.3, bumpVehicle);
+    furniture.resolveCollision(vehicle, 0.12, bumpVehicle);
     resolveBuildingCollision();
-    resolveColliders(SERVICE_COLLIDERS, vehicle, 1.3, bumpVehicle);
+    resolveColliders(SERVICE_COLLIDERS, vehicle, 0.12, bumpVehicle);
     resolveTreeCollision();
     resolveStreetLampCollision();
     resolveWaterTankCollision();
@@ -6981,6 +7042,76 @@ const hudEls={
 const hudLast={coin:null,health:null,healthPct:null,speed:null,tornadoTotal:null,stormDist:null,radarPct:null,heading:null,classCounts:{}};
 const hudClassCountScratch=Object.fromEntries(TORNADO_CLASSES.map(tc=>[tc.name,0]));
 
+const crackSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+crackSvg.setAttribute('viewBox', '0 0 480 900');
+crackSvg.setAttribute('preserveAspectRatio', 'none');
+crackSvg.setAttribute('aria-hidden', 'true');
+crackSvg.style.cssText = 'position:fixed;left:0;top:0;width:min(54vw,520px);height:100vh;z-index:8;pointer-events:none;overflow:visible;opacity:0;transition:opacity .25s ease;';
+const crackPaths = [
+  { start:0.00, impact:true, d:'M252 466 L264 455 L276 458 L282 470 L276 482 L263 487 L251 480 L246 469 Z' },
+  { start:0.00, impact:true, d:'M252 466 L238 454 L229 457 L222 449' },
+  { start:0.00, impact:true, d:'M252 466 L239 473 L232 485 L221 489' },
+  { start:0.00, impact:true, d:'M252 466 L256 450 L251 440 L258 430' },
+  { start:0.00, impact:true, d:'M252 466 L270 468 L282 462 L293 466' },
+  { start:0.00, impact:true, d:'M264 455 L270 447 L268 439' },
+  { start:0.00, impact:true, d:'M246 469 L238 466 L231 470' },
+  { start:0.00, impact:true, d:'M263 487 L267 497 L276 503' },
+  { start:0.00, impact:true, d:'M276 482 L288 489 L297 487' },
+  { start:0.00, d:'M252 466 L236 441 L245 416 L224 393 L230 366 L207 342 L218 315 L197 290 L203 265 L181 239' },
+  { start:0.08, d:'M237 442 L212 447 L194 433 L171 442 L149 428 L127 437 L104 420' },
+  { start:0.16, d:'M245 417 L268 405 L278 382 L302 373 L313 349 L338 340 L352 316' },
+  { start:0.24, d:'M225 393 L201 391 L184 372 L158 371 L142 352 L116 349' },
+  { start:0.31, d:'M230 366 L255 351 L263 328 L287 316 L294 293 L319 279 L325 254' },
+  { start:0.38, d:'M207 342 L183 330 L176 306 L151 294 L145 271 L121 257 L114 232' },
+  { start:0.45, d:'M218 315 L239 296 L237 272 L259 254 L256 231 L277 213' },
+  { start:0.52, d:'M197 290 L174 281 L161 260 L137 252 L126 230 L103 219' },
+  { start:0.58, d:'M203 265 L224 245 L219 223 L237 202 L229 180' },
+  { start:0.64, d:'M236 441 L249 467 L240 491 L260 511 L250 535 L269 554 L259 581 L281 603' },
+  { start:0.70, d:'M212 447 L201 472 L177 481 L169 506 L145 516 L135 540' },
+  { start:0.75, d:'M268 405 L292 415 L306 436 L332 439 L348 461 L374 465' },
+  { start:0.81, d:'M278 382 L301 391 L315 410 L339 413 L355 433' },
+  { start:0.86, d:'M255 351 L279 355 L295 372 L318 373 L337 391' },
+  { start:0.91, d:'M239 296 L262 291 L279 304 L302 299 L322 314' },
+  { start:0.95, d:'M250 491 L274 481 L295 490 L316 478 L340 486' }
+];
+const crackStrokes = crackPaths.map(({ start, d, impact }) => {
+  const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  for (const style of [
+    { stroke:'#111820', width:'3.0', opacity:'0.72' },
+    { stroke:'#e7f5ff', width:'1.05', opacity:'0.92' }
+  ]) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('pathLength', '1');
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', style.stroke);
+    path.setAttribute('stroke-width', style.width);
+    path.setAttribute('stroke-opacity', style.opacity);
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linejoin', 'round');
+    group.appendChild(path);
+  }
+  crackSvg.appendChild(group);
+  return { start, impact:impact === true, paths:Array.from(group.children) };
+});
+document.body.appendChild(crackSvg);
+function updateWindshieldCrack() {
+  const healthPercent = THREE.MathUtils.clamp(vehicle.health / vehicle.maxHealth, 0, 1) * 100;
+  const active = healthPercent < 30;
+  const windshieldCrackProgress = THREE.MathUtils.clamp((30 - healthPercent) / 20, 0, 1);
+  crackSvg.style.opacity = active ? '1' : '0';
+  for (const crack of crackStrokes) {
+    const progress = crack.impact && active
+      ? 1
+      : THREE.MathUtils.clamp((windshieldCrackProgress - crack.start) / (1 - crack.start), 0, 1);
+    const dashOffset = String(1 - progress);
+    for (const path of crack.paths) {
+      path.setAttribute('stroke-dasharray', '1');
+      path.setAttribute('stroke-dashoffset', dashOffset);
+    }
+  }
+}
+
 function updateHUD(){
   if(hudEls.coinValue&&hudLast.coin!==coins){hudLast.coin=coins;hudEls.coinValue.textContent=coins;}
   const healthCeil=Math.ceil(vehicle.health);
@@ -7317,13 +7448,9 @@ function updateCamera(dt) {
   camera.lookAt(vehicle.position.x, vehicle.position.y + 1, vehicle.position.z);
 }
 const TREE_RENDER_DISTANCE=200;
-const TREE_RENDER_DISTANCE_SQ=TREE_RENDER_DISTANCE*TREE_RENDER_DISTANCE;
 const BUILDING_LOD_DISTANCE=200;
 const BUILDING_LOD_FAR_DISTANCE=300;
-const BUILDING_LOD_DISTANCE_SQ=BUILDING_LOD_DISTANCE*BUILDING_LOD_DISTANCE;
-const BUILDING_LOD_FAR_DISTANCE_SQ=BUILDING_LOD_FAR_DISTANCE*BUILDING_LOD_FAR_DISTANCE;
 const STREETLIGHT_RENDER_DISTANCE=200;
-const STREETLIGHT_RENDER_DISTANCE_SQ=STREETLIGHT_RENDER_DISTANCE*STREETLIGHT_RENDER_DISTANCE;
 
 function updateBuildingLOD(){
   const cameraPosition=vehicleGroup.position;
@@ -7334,8 +7461,8 @@ function updateBuildingLOD(){
     const farDetails=building.userData.lodFarDetails;
     if(!details&&!farDetails)continue;
     const distanceSq=building.position.distanceToSquared(cameraPosition);
-    const showDetails=distanceSq<=BUILDING_LOD_DISTANCE_SQ;
-    const showFarDetails=distanceSq<=BUILDING_LOD_FAR_DISTANCE_SQ;
+    const showDetails=distanceSq<=(BUILDING_LOD_DISTANCE*renderDistanceMultiplier)**2;
+    const showFarDetails=distanceSq<=(BUILDING_LOD_FAR_DISTANCE*renderDistanceMultiplier)**2;
     if(details)for(const object of details)object.visible=showDetails;
     if(farDetails)for(const object of farDetails)object.visible=showFarDetails;
   }
@@ -7555,6 +7682,7 @@ function animate() {
   updateRoadTireSuspension(dt);
   updateVehicleSmoke(dt);
   updateTornado(dt);
+  updateWindshieldCrack();
   updateWindmills(dt);
   if (LAB_DISH_YAW) LAB_DISH_YAW.rotation.y += dt * 0.25;
   updateStructures(dt);
@@ -7571,6 +7699,7 @@ function animate() {
   const ds = getTornadoDustState();
   windDust.update(dt, ds.intensity, ds.wind);
   updateDayNightCycle(dt);
+  updateStarTwinkle(clock.elapsedTime);
   updateWeather(dt);
   updateProbes(dt);
   syncServerTornadoes(dt);

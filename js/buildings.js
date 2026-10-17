@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { resolveVehicleBox, resolveVehicleCircle } from './vehicleCollision.js';
 
 // =====================================================================================
 //  buildings.js  -  every building in the game lives here
@@ -141,35 +142,14 @@ export function worldColliders(local, ox, oz, rotY) {
       : { type: 'box', x: wx, z: wz, halfWidth: l.hw, halfDepth: l.hd, rotationY: rotY };
   });
 }
-export function resolveColliders(colliders, vehicle, margin = 1.3, onCollision = null) {
-  const p = vehicle.position;
+export function resolveColliders(colliders, vehicle, margin = 0.12, onCollision = null) {
   let hit = false;
   for (const c of colliders) {
     if (c.type === 'circle') {
-      const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), min = c.radius + margin;
-      if (d >= min || d < 1e-4) continue;
-      p.x = c.x + dx / d * min;
-      p.z = c.z + dz / d * min;
-      if (onCollision) onCollision(dx / d, dz / d);
+      hit = resolveVehicleCircle(vehicle, c.x, c.z, c.radius + margin, onCollision) || hit;
     } else {
-      const cs = Math.cos(c.rotationY), sn = Math.sin(c.rotationY);
-      const dx = p.x - c.x, dz = p.z - c.z;
-      const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
-      const ox = c.halfWidth + margin - Math.abs(lx), oz = c.halfDepth + margin - Math.abs(lz);
-      if (ox <= 0 || oz <= 0) continue;
-      if (ox < oz) {
-        const side = Math.sign(lx || 1);
-        const px = side * ox;
-        p.x += px * cs; p.z -= px * sn;
-        if (onCollision) onCollision(side * cs, -side * sn);
-      } else {
-        const side = Math.sign(lz || 1);
-        const pz = side * oz;
-        p.x += pz * sn; p.z += pz * cs;
-        if (onCollision) onCollision(side * sn, side * cs);
-      }
+      hit = resolveVehicleBox(vehicle, c.x, c.z, c.halfWidth + margin, c.halfDepth + margin, c.rotationY, onCollision) || hit;
     }
-    hit = true;
   }
   return hit;
 }
@@ -865,7 +845,7 @@ export function buildGasStationMesh() {
   lightMast(S, m, -20.5, -6, 9); colC(-20.5, -6, 0.4);
 
   S.flush();
-  G.flush().forEach(o => { o.castShadow = false; o.receiveShadow = true; });
+  G.flush().forEach(o => { o.castShadow = true; o.receiveShadow = true; });
   return { group, colliders, lot: SERVICE_LOT.gas, interactionRadius: GAS_INTERACTION_RADIUS };
 }
 
@@ -1058,6 +1038,6 @@ export function buildRepairShopMesh() {
   group.add(wrenchSprite);
 
   S.flush();
-  G.flush().forEach(o => { o.castShadow = false; o.receiveShadow = true; });
+  G.flush().forEach(o => { o.castShadow = true; o.receiveShadow = true; });
   return { group, colliders, wrenchSprite, signMaterial: m.signRepair, lot: SERVICE_LOT.repair, interactionRadius: REPAIR_INTERACTION_RADIUS };
 }

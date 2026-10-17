@@ -770,5 +770,5 @@ export function createIndustrialArea(center, deps) {
   }
 
   S.flush();
-  G.flush().forEach(m => { m.castShadow = false; m.receiveShadow = true; });
+  G.flush().forEach(m => { m.castShadow = true; m.receiveShadow = true; });
 }

@@ -324,6 +324,7 @@ const HTML = String.raw`
         <label><span>SSAO</span><input id="ssaoToggle" type="checkbox"></label>
         <label><span>Bloom</span><input id="bloomToggle" type="checkbox" checked></label>
         <div class="setting-row"><label for="cameraSensitivity"><span>Camera sensitivity</span><span id="cameraSensitivityValue">1.0×</span></label><input id="cameraSensitivity" type="range" min="0.25" max="3" step="0.05" value="1"></div>
+        <div class="setting-row"><label for="renderDistance"><span>Render distance</span><span id="renderDistanceValue">1.0×</span></label><input id="renderDistance" type="range" min="0.5" max="2" step="0.1" value="1" aria-label="Render distance"></div>
         <button id="deleteAccountButton" type="button">Delete account</button>
       </section>
     </nav>

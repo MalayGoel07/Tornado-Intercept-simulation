@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { resolveVehicleCircle } from './vehicleCollision.js';
 
 // =====================================================================================
 //  streetFurniture.js
@@ -234,9 +235,156 @@ export function createStreetFurniture(deps) {
   //  runtime records, destruction, respawn
   // =====================================================================================
   const all = [], colliders = [];
+  const poleSparks = [];
   let time = 0;
 
+  function sparkPole(rec) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(30), 3));
+    const arcs = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
+      color: 0xb9efff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending,
+      depthWrite: false, toneMapped: false
+    }));
+    const group = new THREE.Group();
+    group.position.set(rec.x, rec.groundY + H - 0.35, rec.z);
+    group.rotation.y = rec.yaw;
+    group.add(arcs);
+    const flash = new THREE.PointLight(0x8edfff, 0, 28, 1.6);
+    group.add(flash);
+    scene.add(group);
+    poleSparks.push({ group, geometry, arcs, flash, life: 1.25, age: 0 });
+  }
+
+  function updatePoleSparks(dt) {
+    for (let i = poleSparks.length - 1; i >= 0; i--) {
+      const effect = poleSparks[i];
+      effect.age += dt;
+      effect.life -= dt;
+      if (effect.life <= 0) {
+        scene.remove(effect.group);
+        effect.geometry.dispose();
+        effect.arcs.material.dispose();
+        poleSparks.splice(i, 1);
+        continue;
+      }
+      const positions = effect.geometry.attributes.position.array;
+      for (let branch = 0; branch < 5; branch++) {
+        const base = branch * 6;
+        const side = THREE.MathUtils.randFloatSpread(0.95);
+        const drop = THREE.MathUtils.randFloat(0.2, 1.25);
+        positions[base] = side * 0.12;
+        positions[base + 1] = 0;
+        positions[base + 2] = 0;
+        positions[base + 3] = side;
+        positions[base + 4] = -drop;
+        positions[base + 5] = THREE.MathUtils.randFloatSpread(0.8);
+      }
+      effect.geometry.attributes.position.needsUpdate = true;
+      effect.arcs.visible = Math.sin(effect.age * 47 + effect.group.position.x) > -0.25;
+      effect.arcs.material.opacity = THREE.MathUtils.clamp(effect.life * 1.8, 0, 1);
+      effect.flash.intensity = effect.arcs.visible ? 12 * Math.min(1, effect.life * 2) : 0;
+    }
+  }
+
   const refreshWire = (rec) => { if (rec && rec.wire) rec.wire.visible = !!rec.next && !rec.next.dead; };
+  const WIRE_SEGMENTS = 12, WIRE_RADIAL_SEGMENTS = 4, WIRE_RADIUS = 0.025;
+  function createFlexibleWire(prev, next) {
+    const geometry = new THREE.BufferGeometry();
+    const positions = new Float32Array(POLE_WIRES.length * (WIRE_SEGMENTS + 1) * (WIRE_RADIAL_SEGMENTS + 1) * 3);
+    const indices = [];
+    const ringSize = WIRE_RADIAL_SEGMENTS + 1;
+    const verticesPerWire = (WIRE_SEGMENTS + 1) * ringSize;
+    for (let wire = 0; wire < POLE_WIRES.length; wire++) {
+      const offset = wire * verticesPerWire;
+      for (let along = 0; along < WIRE_SEGMENTS; along++) {
+        for (let around = 0; around < WIRE_RADIAL_SEGMENTS; around++) {
+          const a = offset + along * ringSize + around;
+          const b = a + ringSize;
+          indices.push(a, a + 1, b, b, a + 1, b + 1);
+        }
+      }
+    }
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+    geometry.setIndex(indices);
+    const mesh = new THREE.Mesh(geometry, MAT.wire);
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    return {
+      mesh, geometry, next,
+      cables: POLE_WIRES.map((spec, index) => ({
+        spec,
+        start: V(0, 0, 0), end: V(0, 0, 0),
+        phase: index * 1.71 + prev.x * 0.017 + prev.z * 0.013
+      }))
+    };
+  }
+
+  function updateFlexibleWire(rec, tornadoes, storm) {
+    const link = rec.wireData;
+    if (!link || !rec.wire) return;
+    link.mesh.visible = rec.wire.visible && rec.group.visible && link.next.group.visible;
+    if (!link.mesh.visible) return;
+
+    const positions = link.geometry.attributes.position.array;
+    const ringSize = WIRE_RADIAL_SEGMENTS + 1;
+    const verticesPerWire = (WIRE_SEGMENTS + 1) * ringSize;
+    const up = V(0, 1, 0), tangent = V(0, 0, 0), side = V(0, 0, 0), normal = V(0, 0, 0);
+    const center = V(0, 0, 0), before = V(0, 0, 0), after = V(0, 0, 0), midpoint = V(0, 0, 0);
+
+    for (let wireIndex = 0; wireIndex < link.cables.length; wireIndex++) {
+      const cable = link.cables[wireIndex], { spec } = cable;
+      rec.group.localToWorld(cable.start.set(spec.x, spec.y, 0));
+      link.next.group.localToWorld(cable.end.set(spec.x, spec.y, 0));
+      midpoint.copy(cable.start).add(cable.end).multiplyScalar(0.5);
+
+      let lift = 0, lateral = 0;
+      for (const tornado of tornadoes) {
+        const dx = midpoint.x - tornado.group.position.x, dz = midpoint.z - tornado.group.position.z;
+        const distance = Math.hypot(dx, dz), range = (tornado.outerRadius || 45) * 1.8;
+        if (distance >= range) continue;
+        const proximity = 1 - distance / range;
+        const strength = (tornado.lifecycleStrength ?? 1) * proximity * proximity;
+        lift = Math.max(lift, Math.min(5.5, (tornado.outerRadius || 45) * 0.075) * strength);
+        lateral = Math.max(lateral, Math.min(3.5, (tornado.outerRadius || 45) * 0.045) * strength);
+      }
+
+      const vertexOffset = wireIndex * verticesPerWire;
+      for (let along = 0; along <= WIRE_SEGMENTS; along++) {
+        const t = along / WIRE_SEGMENTS;
+        const curve = Math.sin(Math.PI * t);
+        const gust = Math.sin(time * 3.2 + cable.phase + t * 5) * (0.12 + storm * 0.7 + lateral);
+        center.lerpVectors(cable.start, cable.end, t);
+        center.y -= spec.sag * 4 * t * (1 - t);
+        center.y += curve * (lift + gust);
+        center.x += curve * Math.sin(time * 2.7 + cable.phase + t * 4) * lateral;
+        center.z += curve * Math.cos(time * 2.4 + cable.phase + t * 4) * lateral;
+
+        const previousT = Math.max(0, t - 1 / WIRE_SEGMENTS);
+        const nextT = Math.min(1, t + 1 / WIRE_SEGMENTS);
+        before.lerpVectors(cable.start, cable.end, previousT);
+        after.lerpVectors(cable.start, cable.end, nextT);
+        tangent.subVectors(after, before).normalize();
+        side.crossVectors(tangent, up);
+        if (side.lengthSq() < 1e-5) side.set(1, 0, 0);
+        else side.normalize();
+        normal.crossVectors(tangent, side).normalize();
+
+        for (let around = 0; around <= WIRE_RADIAL_SEGMENTS; around++) {
+          const angle = around / WIRE_RADIAL_SEGMENTS * Math.PI * 2;
+          const radialX = side.x * Math.cos(angle) + normal.x * Math.sin(angle);
+          const radialY = side.y * Math.cos(angle) + normal.y * Math.sin(angle);
+          const radialZ = side.z * Math.cos(angle) + normal.z * Math.sin(angle);
+          const offset = ((vertexOffset + along * ringSize + around) * 3);
+          positions[offset] = center.x + radialX * WIRE_RADIUS;
+          positions[offset + 1] = center.y + radialY * WIRE_RADIUS;
+          positions[offset + 2] = center.z + radialZ * WIRE_RADIUS;
+        }
+      }
+    }
+    link.geometry.attributes.position.needsUpdate = true;
+    link.geometry.computeVertexNormals();
+    link.geometry.computeBoundingSphere();
+  }
   function setDead(rec, dead) { rec.dead = dead; refreshWire(rec); refreshWire(rec.prev); }
   function hitBy(x, z, list) {
     for (const t of list) {
@@ -249,6 +397,7 @@ export function createStreetFurniture(deps) {
   const rankOf = (t) => RANK[t.class?.name] || 0;
 
   function startFlight(rec, t) {
+    if (rec.kind === 'pole') sparkPole(rec);
     const wp = t.group.position;
     let rx = rec.x - wp.x, rz = rec.z - wp.z;
     const l = Math.hypot(rx, rz) || 1; rx /= l; rz /= l;
@@ -260,6 +409,7 @@ export function createStreetFurniture(deps) {
     setDead(rec, true);
   }
   function startTopple(rec, t) {
+    if (rec.kind === 'pole') sparkPole(rec);
     const wp = t.group.position;
     let fx = rec.x - wp.x, fz = rec.z - wp.z;
     const l = Math.hypot(fx, fz) || 1; fx /= l; fz /= l;
@@ -397,20 +547,8 @@ export function createStreetFurniture(deps) {
           phase: 0, prev, next: null, wire: null
         };
         if (prev) {                                              // wires from the previous pole to this one (live in prev's frame)
-          const dxWorld = x - prev.x, dzWorld = z - prev.z;
-          const len = Math.hypot(dxWorld, dzWorld), dy = groundY - prev.groundY;
-          const prevCos = Math.cos(prev.yaw), prevSin = Math.sin(prev.yaw);
-          const currentCos = Math.cos(yaw), currentSin = Math.sin(yaw);
-          const W = createBatcher(prev.group, false);
-          const sagBase = len * 0.011;
-          for (const w of POLE_WIRES) {
-            const endXWorld = x + currentCos * w.x;
-            const endZWorld = z - currentSin * w.x;
-            const endX = prevCos * (endXWorld - prev.x) - prevSin * (endZWorld - prev.z);
-            const endZ = prevSin * (endXWorld - prev.x) + prevCos * (endZWorld - prev.z);
-            W.add(sagTube(V(w.x, w.y, 0), V(endX, w.y + dy, endZ), sagBase * w.sag, w.r, 14), MAT.wire);
-          }
-          prev.wire = W.flush()[0] || null;
+          prev.wireData = createFlexibleWire(prev, rec);
+          prev.wire = prev.wireData.mesh;
           prev.next = rec;
         }
         placed.push(rec);
@@ -428,9 +566,13 @@ export function createStreetFurniture(deps) {
   // =====================================================================================
   function update(dt) {
     time += dt;
+    updatePoleSparks(dt);
     const pp = getPlayerPosition(), tornadoes = getTornadoes(), storm = getStorm();
     updateLights(getNight());
-    if (!pp) return;
+    if (!pp) {
+      for (const rec of all) updateFlexibleWire(rec, tornadoes, storm);
+      return;
+    }
     for (const rec of all) {
       if (rec.state !== 'alive') { stepDead(rec, dt); continue; }
       const dx = rec.x - pp.x, dz = rec.z - pp.z, d2 = dx * dx + dz * dz;
@@ -447,21 +589,15 @@ export function createStreetFurniture(deps) {
       }
       if (rec.kind === 'signal' && d2 < SWAY2) sway(rec, storm, tornadoes);
     }
+    for (const rec of all) updateFlexibleWire(rec, tornadoes, storm);
   }
 
-  function resolveCollision(vehicle, margin = 1.3, onCollision = null) {
-    const p = vehicle.position;
+  function resolveCollision(vehicle, margin = 0.12, onCollision = null) {
     let hit = false;
     for (const c of colliders) {
       if (c.rec.state !== 'alive') continue;
-      const dx = p.x - c.x; if (dx > 4 || dx < -4) continue;
-      const dz = p.z - c.z; if (dz > 4 || dz < -4) continue;
-      const d = Math.hypot(dx, dz), min = c.r + margin;
-      if (d >= min || d < 1e-4) continue;
-      p.x = c.x + dx / d * min;
-      p.z = c.z + dz / d * min;
-      if (onCollision) onCollision(dx / d, dz / d);
-      hit = true;
+      if (Math.abs(vehicle.position.x-c.x)>9 || Math.abs(vehicle.position.z-c.z)>9) continue;
+      hit = resolveVehicleCircle(vehicle,c.x,c.z,c.r+margin,onCollision) || hit;
     }
     return hit;
   }
