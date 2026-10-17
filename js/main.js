@@ -49,7 +49,7 @@ const stormSkyColor = new THREE.Color(0x07101d);
 
 // Keep a dark fallback background behind the sky shader.
 scene.background = new THREE.Color(0x17233f);
-scene.fog = new THREE.Fog(clearSkyColor, 200, 1600);
+scene.fog = new THREE.Fog(clearSkyColor, 300, 1800);
 
 const sunsetSkyUniforms = {
   uTime: { value: 0 },
@@ -241,7 +241,8 @@ const ssaoPass = new SSAOPass(scene,camera,Math.floor(window.innerWidth * 0.3),M
 ssaoPass.kernelRadius = 2;
 ssaoPass.minDistance = 0.005;
 ssaoPass.maxDistance = 0.06;
-const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.16, 0.45, 1.05);
+// Keep bloom focused on emissive lights and the brightest highlights, with minimal scene-wide lift.
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.10, 0.22, 1.25);
 ssaoPass.enabled = false;
 composer.addPass(renderPass);
 composer.addPass(ssaoPass);
@@ -2922,14 +2923,14 @@ function updateWeather(dt) {
   if(!networkSystem.isConnected()&&rainStormAmount>0.5)
     {thunderTimer-=dt;if(thunderTimer<=0)triggerThunder();}  
   updateTornadoAudio(dt);
-  const vis = 1 - Math.max(rainStormAmount * 0.7, supFog * 0.95);
+  const vis = 1 - Math.max(rainStormAmount * 0.45, supFog * 0.65);
   sunMesh.material.transparent = moonMesh.material.transparent = true;
   sunMesh.material.opacity = moonMesh.material.opacity = vis;
   updateSunsetSky(dt);  
   const stormBlend=Math.max(rainAmount,rainStormAmount*0.7);
   scene.fog.color.lerpColors(daySkyColor,stormSkyColor,stormBlend);
-  scene.fog.near = THREE.MathUtils.lerp(70, 35, stormBlend);
-  scene.fog.far  = THREE.MathUtils.lerp(320, 155, stormBlend);
+  scene.fog.near = THREE.MathUtils.lerp(140, 80, stormBlend);
+  scene.fog.far  = THREE.MathUtils.lerp(700, 360, stormBlend);
   let supTarget = 0, hpTarget = 0;
   const px = vehicle.position.x, pz = vehicle.position.z;
   for (const c of localStorm.getCells()) {
@@ -2944,24 +2945,24 @@ function updateWeather(dt) {
       hpTarget = Math.max(hpTarget, (1 - THREE.MathUtils.smoothstep(d, R * 0.4, R * 1.4)) * c.intensity);
     }
   }
-  supTarget = Math.min(1, supTarget * (1 + 0.5 * hpTarget));   // HP cells are foggier
+  supTarget = Math.min(0.65, supTarget * 0.65 * (1 + 0.25 * hpTarget));   // soften supercell fog, with HP cells slightly foggier
   hpRain += (hpTarget - hpRain) * (1 - Math.exp(-0.3 * dt));
   supFog += (supTarget - supFog) * (1 - Math.exp(-(supTarget > supFog ? 0.25 : 0.15) * dt));
   sunsetSkyUniforms.uSup.value = supFog;
 
   // darker grey so fog matches the dim storm lighting, and a longer, softer ramp
   _supFogGrey.setHex(0x454d53).multiplyScalar(THREE.MathUtils.lerp(1, 0.15, nightFactor));
-  scene.fog.color.lerp(_supFogGrey, supFog * 0.85);
-  scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, 10, supFog);
-  scene.fog.far  = THREE.MathUtils.lerp(scene.fog.far, 100, supFog);
+  scene.fog.color.lerp(_supFogGrey, supFog * 0.55);
+  scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, 45, supFog);
+  scene.fog.far  = THREE.MathUtils.lerp(scene.fog.far, 220, supFog);
 
-  sun.intensity *= 1 - supFog * 0.65;       // flat overcast light, softer shadows
-  hemiTargetIntensity *= 1 - supFog * 0.25;
+  sun.intensity *= 1 - supFog * 0.4;        // gentler light dimming through supercell fog
+  hemiTargetIntensity *= 1 - supFog * 0.15;
 
   tornadoFog.uFogColor.value.copy(scene.fog.color);
   tornadoFog.uFogAmt.value = supFog;
-  tornadoFog.uFogNear.value = THREE.MathUtils.lerp(250, 40, supFog);
-  tornadoFog.uFogFar.value  = THREE.MathUtils.lerp(1500, 250, supFog);
+  tornadoFog.uFogNear.value = THREE.MathUtils.lerp(350, 100, supFog);
+  tornadoFog.uFogFar.value  = THREE.MathUtils.lerp(1800, 650, supFog);
   updateWetGround(dt);
   roofMaterial.roughness = THREE.MathUtils.lerp(1, 0.55, rainAmount);
   bodyMat.roughness = THREE.MathUtils.lerp(0.38, 0.2, rainAmount);
@@ -6701,6 +6702,7 @@ function applyRopeShape(tornado, dt) {
   if (tornado.wallCloud) {
     tornado.wallCloud.position.y = ROPE_HEIGHT / g.y - 3;
   }
+
 }
 function updateTornadoVisuals(tornado, dt) {
   if (tornado.hpShroud) {
