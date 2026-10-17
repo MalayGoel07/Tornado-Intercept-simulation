@@ -60,7 +60,8 @@ const sunsetSkyUniforms = {
   uSunDir: { value: new THREE.Vector3(0, 1, 0) },
   uGlow: { value: 0 },
   uNight: { value: 0 },
-  uFlash:{value:0}
+  uFlash:{value:0},
+  uSup:{value:0}
 };
 
 const sunsetSkyMaterial = new THREE.ShaderMaterial({
@@ -79,6 +80,7 @@ const sunsetSkyMaterial = new THREE.ShaderMaterial({
   fragmentShader: `
     uniform float uTime;
     uniform float uStorm;
+    uniform float uSup;
     uniform vec3 uZenith;
     uniform vec3 uMid;
     uniform vec3 uHorizon;
@@ -103,13 +105,18 @@ const sunsetSkyMaterial = new THREE.ShaderMaterial({
       float wide = pow(sunDot, 4.0) * 0.35;
       float tight = pow(sunDot, 40.0) * 0.6;
       vec3 glowColor = mix(vec3(1.0, 0.55, 0.25), vec3(1.0, 0.9, 0.7), 1.0 - uGlow);
-      color += glowColor * (wide * uGlow + tight * 0.5) * (1.0 - uNight);
+      color += glowColor * (wide * uGlow + tight * 0.5) * (1.0 - uNight) * (1.0 - uSup);
 
       // slight atmospheric shimmer
       color += sin(uTime * 0.025 + h * 8.0) * 0.008 * (1.0 - h);
 
       // storm darkening
       color = mix(color, vec3(0.025, 0.055, 0.095), uStorm * 0.72);
+
+      // supercell overcast: desaturate toward a flat grey, lighter at the horizon, darker overhead
+      vec3 supGrey = mix(vec3(0.36, 0.39, 0.42), vec3(0.15, 0.17, 0.20), smoothstep(0.0, 0.65, h));
+      supGrey *= 1.0 - uNight * 0.85;
+      color = mix(color, supGrey, uSup * 0.92);
 
       gl_FragColor = vec4(color, 1.0);
     }
@@ -2915,7 +2922,7 @@ function updateWeather(dt) {
   if(!networkSystem.isConnected()&&rainStormAmount>0.5)
     {thunderTimer-=dt;if(thunderTimer<=0)triggerThunder();}  
   updateTornadoAudio(dt);
-  const vis = 1 - rainStormAmount*0.7;
+  const vis = 1 - Math.max(rainStormAmount * 0.7, supFog * 0.95);
   sunMesh.material.transparent = moonMesh.material.transparent = true;
   sunMesh.material.opacity = moonMesh.material.opacity = vis;
   updateSunsetSky(dt);  
@@ -2940,12 +2947,16 @@ function updateWeather(dt) {
   supTarget = Math.min(1, supTarget * (1 + 0.5 * hpTarget));   // HP cells are foggier
   hpRain += (hpTarget - hpRain) * (1 - Math.exp(-0.3 * dt));
   supFog += (supTarget - supFog) * (1 - Math.exp(-(supTarget > supFog ? 0.25 : 0.15) * dt));
+  sunsetSkyUniforms.uSup.value = supFog;
 
   // darker grey so fog matches the dim storm lighting, and a longer, softer ramp
   _supFogGrey.setHex(0x454d53).multiplyScalar(THREE.MathUtils.lerp(1, 0.15, nightFactor));
   scene.fog.color.lerp(_supFogGrey, supFog * 0.85);
   scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, 10, supFog);
   scene.fog.far  = THREE.MathUtils.lerp(scene.fog.far, 100, supFog);
+
+  sun.intensity *= 1 - supFog * 0.65;       // flat overcast light, softer shadows
+  hemiTargetIntensity *= 1 - supFog * 0.25;
 
   tornadoFog.uFogColor.value.copy(scene.fog.color);
   tornadoFog.uFogAmt.value = supFog;
@@ -3146,8 +3157,8 @@ const rimMat = new THREE.MeshStandardMaterial({color: 0x7e858c,roughness: 0.3,me
 const tireSidewallMat = new THREE.MeshStandardMaterial({color: 0x08090a,roughness: 1});
 const vehicleStyleGroups = Array.from({ length: 6 }, () => new THREE.Group());
 vehicleStyleGroups.forEach((group) => vehicleGroup.add(group));
-const leftHeadlight = new THREE.SpotLight(0xffffff,100,150,Math.PI / 5,0.45,1.5);
-const rightHeadlight = new THREE.SpotLight(0xffffff,100,150,Math.PI / 5,0.45,1.5);
+const leftHeadlight = new THREE.SpotLight(0xffffff,300,200,Math.PI / 5,0.45,1.5);
+const rightHeadlight = new THREE.SpotLight(0xffffff,300,200,Math.PI / 5,0.45,1.5);
 const leftHeadlightTarget = new THREE.Object3D();
 const rightHeadlightTarget = new THREE.Object3D();
 vehicleGroup.add(leftHeadlight);
@@ -5243,7 +5254,7 @@ function createTornadoSubVortices(tornadoClass, parentGroup, appearanceType = 'c
     const saved = state?.[i];
     list.push({
       angle: saved?.angle ?? Math.random() * Math.PI * 2,
-      radius: saved?.radius ?? THREE.MathUtils.randFloat(14, 21) * Math.min(1.15, tornadoClass.size),
+      radius: saved?.radius? THREE.MathUtils.clamp(saved.radius / Math.max(1, tornadoClass.size), 8, 16): THREE.MathUtils.randFloat(8, 16),
       orbitSpeed: saved?.orbitSpeed ?? THREE.MathUtils.randFloat(0.7, 1.35),
       spinSpeed: saved?.rotationSpeed ?? THREE.MathUtils.randFloat(3, 6),
       strength: saved?.size ?? THREE.MathUtils.randFloat(0.9, 1.35),

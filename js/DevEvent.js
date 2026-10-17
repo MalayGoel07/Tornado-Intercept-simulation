@@ -248,13 +248,6 @@ function cloneAndRegisterMaterials(root, register) {
 }
 
 const DEV_COLOR_CYCLE = [
-  new THREE.Color(0xff0000),
-  new THREE.Color(0xffff00),
-  new THREE.Color(0x00ff00),
-  new THREE.Color(0x0000ff),
-  new THREE.Color(0xee82ee),
-  new THREE.Color(0x4b0082),
-  new THREE.Color(0x000000),
   new THREE.Color(0xffffff),
 ];
 const DEV_COLOR_STEP_SECONDS = 1.4;

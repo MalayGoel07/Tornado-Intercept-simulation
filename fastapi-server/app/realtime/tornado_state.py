@@ -45,8 +45,13 @@ FAMILY_EXTRA = (1, 1)
 MAX_PER_CELL = 2
 MAX_TORNADOES_GLOBAL = 6
 FAMILY_GAP = (0.0, 60.0)
-# Random centre-to-centre spacing multiplier per combined tornado size.
-FAMILY_SEPARATION = (35.0, 60.0)
+# Minimum centre-to-centre spacing between tornadoes in a family.
+DANGER_PER_SIZE = 63.5      # matches client TORNADO_DANGER_RADIUS
+TORNADO_GAP = 250.0         # clear space between red zones (m); raise for more
+
+
+def min_separation(size_a: float, size_b: float) -> float:
+    return DANGER_PER_SIZE * (size_a + size_b) + TORNADO_GAP   # EF5+EF5 = 1012 m
 FIRST_LIFE_SCALE = (0.7, 1)
 LATER_LIFE_SCALE = (0.4, 0.7)
 OUTBREAK_CHANCE = 0.18
@@ -378,13 +383,13 @@ def build_tornado(tornado_class: dict, x: float, z: float,
 
     peak_level = min(5, max(1, round(size)))
     evolve = size > 1
-    appearance = appearance_type if appearance_type in TORNADO_APPEARANCE_TYPES else random.choices(TORNADO_APPEARANCE_TYPES, weights=(0, 0, 0, 0, 100))[0]
+    appearance = appearance_type if appearance_type in TORNADO_APPEARANCE_TYPES else random.choices(TORNADO_APPEARANCE_TYPES, weights=(35,10,25,10,20))[0]
     sub_vortices = []
     if appearance == "multiple-vortex":
         for _ in range(random.randint(2, 5)):
             sub_vortices.append({
                 "angle": random.random() * math.tau,
-                "radius": random.uniform(18.0, 34.0) * max(1.0, size),
+                "radius": random.uniform(8.0, 16.0),
                 "orbitSpeed": random.uniform(0.7, 1.35),
                 "size": random.uniform(0.45, 0.8),
                 "rotationSpeed": random.uniform(3.0, 6.0),
@@ -419,13 +424,14 @@ def build_tornado(tornado_class: dict, x: float, z: float,
 
 
 def choose_family_class(max_idx: int) -> Tuple[dict, int]:
-    eligible = TORNADO_CLASSES[:max_idx + 1]
+    cap = max(0, max_idx - 1)
+    eligible = TORNADO_CLASSES[:cap + 1]
     roll = random.random() * sum(t["chance"] for t in eligible)
     for idx, tornado_class in enumerate(eligible):
         roll -= tornado_class["chance"]
         if roll < 0:
             return tornado_class, idx
-    return eligible[-1], max_idx
+    return eligible[-1], cap
 
 
 def _step_evolution(tornado: TornadoState) -> None:
@@ -654,23 +660,48 @@ class TornadoRoom:
 
     def _find_spawn_point(self, cell: StormCell, new_size: float,
                           live: List[TornadoState]) -> Optional[Tuple[float, float]]:
-        ox, oz = anchor_offset(cell.dir_x, cell.dir_z, cell.radius)
-        for attempt in range(10):
-            spread = 0.0 if attempt == 0 and not live else 0.55 * cell.radius
-            r = spread * math.sqrt(random.random())
-            a = random.random() * math.tau
-            x = max(WORLD_MIN_X + 50, min(WORLD_MAX_X - 50, cell.x + ox + math.cos(a) * r))
-            z = max(WORLD_MIN_Z + 50, min(WORLD_MAX_Z - 50, cell.z + oz + math.sin(a) * r))
+        if not live:
+            ox, oz = anchor_offset(cell.dir_x, cell.dir_z, cell.radius)
+            for _ in range(10):
+                x = max(WORLD_MIN_X + 50, min(WORLD_MAX_X - 50, cell.x + ox))
+                z = max(WORLD_MIN_Z + 50, min(WORLD_MAX_Z - 50, cell.z + oz))
+                if not self._too_close_to_player(x, z):
+                    return x, z
+                ox += random.uniform(-0.3, 0.3) * cell.radius
+                oz += random.uniform(-0.3, 0.3) * cell.radius
+            return None
+
+        for _ in range(16):
+            base = random.choice(live)
+            angle = random.random() * math.tau
+            dist = min_separation(base.size, new_size) * random.uniform(1.0, 1.25)
+            x = base.x + math.cos(angle) * dist
+            z = base.z + math.sin(angle) * dist
+            if not (WORLD_MIN_X + 50 < x < WORLD_MAX_X - 50 and WORLD_MIN_Z + 50 < z < WORLD_MAX_Z - 50):
+                continue
             if self._too_close_to_player(x, z):
                 continue
-            if any(
-                math.hypot(x - t.x, z - t.z)
-                < random.uniform(*FAMILY_SEPARATION) * (t.size + new_size)
-                for t in live
-            ):
+            if any(math.hypot(x - t.x, z - t.z) < min_separation(t.size, new_size) for t in live):
                 continue
             return x, z
         return None
+
+    def _enforce_gap(self, dt: float) -> None:
+        ts = [t for t in self.tornadoes.values() if not t.is_dev_event]
+        for i in range(len(ts)):
+            for j in range(i + 1, len(ts)):
+                a, b = ts[i], ts[j]
+                need = min_separation(a.size, b.size)
+                dx, dz = b.x - a.x, b.z - a.z
+                d = math.hypot(dx, dz)
+                if d >= need:
+                    continue
+                if d < 1e-3:
+                    dx, dz, d = 1.0, 0.0, 1.0
+                move = min(need - d, 15.0 * dt) / 2      # gentle push, max 15 m/s total
+                nx, nz = dx / d, dz / d
+                a.x -= nx * move; a.z -= nz * move
+                b.x += nx * move; b.z += nz * move
 
     def _spawn_tornado_from_cell(self, cell: StormCell,
                                  live: List[TornadoState]) -> Optional[TornadoState]:
@@ -705,6 +736,8 @@ class TornadoRoom:
         if live:
             tornado.speed = live[0].speed
         self.tornadoes[tornado.id] = tornado
+        if tornado_class["size"] >= 4:
+            cell.radius = max(cell.radius, 450.0 + 150.0 * tornado_class["size"])
         cell.tornado_ids.append(tornado.id)
         tornado.cell_id = cell.id
         tornado.target_x = cell.end_x
@@ -920,6 +953,7 @@ class TornadoRoom:
                     tornado.state_timer = 0.0
 
         # cells run after tornadoes so a cell follows its tornado's freshly updated position
+        self._enforce_gap(dt)
         return spawned or self._step_cells(dt)
 
     # ------------------------------------------------------------------ dev spawns
