@@ -40,14 +40,14 @@ CELL_DEVELOP = (70.0, 110.0)        # seconds: sky darkens, rain begins
 CELL_MATURE = (90.0, 150.0)         # seconds: rain, lightning, wall cloud forms in the 2nd half
 CELL_DECAY = (80.0, 140.0)
 # ---- supercell families (one cell, several tornadoes) ----
-PRODUCER_CHANCE = 0.10
+PRODUCER_CHANCE = 0.40
 FAMILY_EXTRA = (1, 1)
 MAX_PER_CELL = 2
-MAX_TORNADOES_GLOBAL = 6
-FAMILY_GAP = (0.0, 60.0)
+MAX_TORNADOES_GLOBAL = 5
+FAMILY_GAP = (10.0, 60.0)
 # Minimum centre-to-centre spacing between tornadoes in a family.
 DANGER_PER_SIZE = 63.5      # matches client TORNADO_DANGER_RADIUS
-TORNADO_GAP = 250.0         # clear space between red zones (m); raise for more
+TORNADO_GAP = 150.0         # clear space between red zones (m); raise for more
 
 
 def min_separation(size_a: float, size_b: float) -> float:

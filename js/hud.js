@@ -78,6 +78,12 @@ const CSS = String.raw`
     border: 1px solid #070909; border-radius: 3px; background: linear-gradient(180deg, #384248, #232b30);
     box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 2px 3px rgba(0,0,0,.6);
   }
+  #settingsPanel { display:flex; flex-direction:column; gap:10px; min-width:210px; padding:12px; pointer-events:auto; }
+  #settingsPanel.hidden { display:none; }
+  #settingsPanel label { display:flex; align-items:center; justify-content:space-between; gap:12px; font:500 13px 'Barlow Condensed',sans-serif; }
+  #settingsPanel input[type="range"] { width:100%; accent-color:#ffb52e; }
+  #settingsPanel .setting-row { display:flex; flex-direction:column; gap:5px; }
+  #deleteAccountButton { padding:7px 9px; border:1px solid #70251f; border-radius:3px; background:#53231f; color:#fff; font:600 13px 'Barlow Condensed',sans-serif; cursor:pointer; }
   .rail-btn:hover { background: linear-gradient(180deg, #424d54, #2a343a); }
   .rail-btn:active { transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(0,0,0,.7); }
   .rail-btn .actionGlyph { display: grid; place-items: center; width: 22px; height: 22px; font-size: 15px; }
@@ -313,6 +319,13 @@ const HTML = String.raw`
       <button id="probeShopButton" class="rail-btn"><span class="actionGlyph">📡</span><span class="rail-cap">Probes</span></button>
       <button id="timeSkipButton" class="rail-btn"><span class="actionGlyph">☀️</span><span class="rail-cap">+3 hours</span></button>
       <button id="fullscreenButton" class="rail-btn" aria-label="Enter fullscreen"><span class="actionGlyph">⛶</span><span class="rail-cap">Screen</span></button>
+      <button id="settingsButton" class="rail-btn" aria-label="Open settings" aria-expanded="false"><span class="actionGlyph" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span class="rail-cap">Settings</span></button>
+      <section id="settingsPanel" class="plate hidden" aria-label="Settings">
+        <label><span>SSAO</span><input id="ssaoToggle" type="checkbox"></label>
+        <label><span>Bloom</span><input id="bloomToggle" type="checkbox" checked></label>
+        <div class="setting-row"><label for="cameraSensitivity"><span>Camera sensitivity</span><span id="cameraSensitivityValue">1.0×</span></label><input id="cameraSensitivity" type="range" min="0.25" max="3" step="0.05" value="1"></div>
+        <button id="deleteAccountButton" type="button">Delete account</button>
+      </section>
     </nav>
   </div>
 

@@ -13,7 +13,7 @@ import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
 import { createFuelSystem } from './Fuel.js';
 import {getDevColorTime,createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,addDevTag,hasDevVehicleAccess,getLocalUid,grantDevVehicleToUid,revokeDevVehicleFromUid,updateDevInterceptorRainbow,setDevVehicleAccess,DEV_UID_ALLOWLIST} from './DevEvent.js';
-import {API_BASE_URL, loadPlayer, queueSave, grantDevFriendToPlayer } from './api.js';
+import {API_BASE_URL, loadPlayer, queueSave, grantDevFriendToPlayer, deletePlayer } from './api.js';
 import {createReputationSystem} from './reputation.js';
 import {createAchievementSystem} from './achievment.js';
 import { createNetworkSystem } from './network.js';
@@ -2961,7 +2961,7 @@ function updateWeather(dt) {
   tornadoFog.uFogColor.value.copy(scene.fog.color);
   tornadoFog.uFogAmt.value = supFog;
   tornadoFog.uFogNear.value = THREE.MathUtils.lerp(250, 40, supFog);
-  tornadoFog.uFogFar.value  = THREE.MathUtils.lerp(1500, 330, supFog);
+  tornadoFog.uFogFar.value  = THREE.MathUtils.lerp(1500, 250, supFog);
   updateWetGround(dt);
   roofMaterial.roughness = THREE.MathUtils.lerp(1, 0.55, rainAmount);
   bodyMat.roughness = THREE.MathUtils.lerp(0.38, 0.2, rainAmount);
@@ -6033,6 +6033,38 @@ menuToggle.addEventListener('click', () => {
 
 const fullscreenButton = document.getElementById('fullscreenButton');
 const timeSkipButton = document.getElementById('timeSkipButton');
+const settingsButton = document.getElementById('settingsButton');
+const settingsPanel = document.getElementById('settingsPanel');
+const savedSettings = (() => { try { return JSON.parse(localStorage.getItem('gameSettings') || '{}'); } catch { return {}; } })();
+const ssaoToggle = document.getElementById('ssaoToggle');
+const bloomToggle = document.getElementById('bloomToggle');
+const cameraSensitivity = document.getElementById('cameraSensitivity');
+const cameraSensitivityValue = document.getElementById('cameraSensitivityValue');
+ssaoPass.enabled = savedSettings.ssao === true;
+bloomPass.enabled = savedSettings.bloom !== false;
+ssaoToggle.checked = ssaoPass.enabled;
+bloomToggle.checked = bloomPass.enabled;
+cameraSensitivity.value = String(THREE.MathUtils.clamp(Number(savedSettings.cameraSensitivity) || 1, 0.25, 3));
+cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`;
+const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ ssao:ssaoPass.enabled, bloom:bloomPass.enabled, cameraSensitivity:Number(cameraSensitivity.value) }));
+settingsButton.addEventListener('click', () => {
+  const open = settingsPanel.classList.toggle('hidden') === false;
+  settingsButton.setAttribute('aria-expanded', String(open));
+});
+ssaoToggle.addEventListener('change', () => { ssaoPass.enabled = ssaoToggle.checked; saveSettings(); });
+bloomToggle.addEventListener('change', () => { bloomPass.enabled = bloomToggle.checked; saveSettings(); });
+cameraSensitivity.addEventListener('input', () => { cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`; saveSettings(); });
+document.getElementById('deleteAccountButton').addEventListener('click', async () => {
+  if (!userId || !sessionStorage.getItem('authToken')) { alert('Log in to delete your account.'); return; }
+  if (!confirm('Delete your account and saved game data permanently? This cannot be undone.')) return;
+  try {
+    await deletePlayer(userId);
+    sessionStorage.removeItem('authToken');
+    localStorage.removeItem('gameSettings');
+    alert('Account deleted.');
+    window.location.href = '/';
+  } catch (error) { alert(`Could not delete account: ${error.message}`); }
+});
 if (timeSkipButton) timeSkipButton.addEventListener('click', () => { dayTimeHours = (dayTimeHours + 3) % 24; });
 fullscreenButton.addEventListener('click', async () => {
   try {
@@ -6109,8 +6141,9 @@ renderer.domElement.addEventListener('pointercancel', () => {
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 renderer.domElement.addEventListener('pointermove', (e) => {
   if (!cameraDragging || e.pointerId !== cameraDragPointerId) return;
-  cameraYaw -= (e.clientX - lastPointerX) * 0.006;
-  cameraPitch = THREE.MathUtils.clamp(cameraPitch + (e.clientY - lastPointerY) * 0.006, -0.5, 1.15);
+  const sensitivity = Number(cameraSensitivity.value);
+  cameraYaw -= (e.clientX - lastPointerX) * 0.006 * sensitivity;
+  cameraPitch = THREE.MathUtils.clamp(cameraPitch + (e.clientY - lastPointerY) * 0.006 * sensitivity, -0.5, 1.15);
   lastPointerX = e.clientX;
   lastPointerY = e.clientY;
 });

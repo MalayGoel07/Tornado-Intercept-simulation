@@ -108,6 +108,14 @@ export async function savePlayer(userId, data) {
   return parseResponse(res);
 }
 
+export async function deletePlayer(userId) {
+  const res = await fetch(`${API_BASE_URL}/api/player/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+    headers: authHeaders(sessionStorage.getItem('authToken'))
+  });
+  return parseResponse(res);
+}
+
 export async function setDevVehicleAccess(userId, enabled) {
   const token = sessionStorage.getItem('authToken');
 
