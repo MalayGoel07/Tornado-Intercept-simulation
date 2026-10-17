@@ -34,14 +34,15 @@ const SHELLS = [
 // Just a bit darker than the supercell deck colour (0x6e7378) — was near-black 0x2e353d.
 const WALL = { n: 36, color: 0x5c6166, opacity: 0.85 };
 
-const puffGeo = new THREE.SphereGeometry(1, 10, 8);
+const puffGeo = new THREE.SphereGeometry(1, 16, 12);
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 const _p = new THREE.Vector3(), _s = new THREE.Vector3();
 const rnd = THREE.MathUtils.randFloat;
 
 function makeMat(color, opacity) {
-  return new THREE.MeshBasicMaterial({
-    color, transparent: true, opacity, depthWrite: false, fog: false
+  return new THREE.MeshLambertMaterial({
+    color, transparent: true, opacity, depthWrite: false, fog: false,
+    emissive: 0x08090a
   });
 }
 

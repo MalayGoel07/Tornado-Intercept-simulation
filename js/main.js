@@ -31,6 +31,7 @@ import {
 import { createStreetFurniture } from './streetFurniture.js';
 import { createLocalStorm } from './stormLocal.js';
 import { createCellCloudRig } from './cellcloudrig.js';
+import { createAmbientClouds } from './ambientClouds.js';
 import { createWindowDrops } from './windowDrops.js';
 import { createWindDust } from './windDust.js';
 import { rollEvolutionParams, stepEvolution, sizeAtLevel, windAtSize } from './tornadoEvolution.js';
@@ -4569,6 +4570,7 @@ const localStorm = createLocalStorm({
   getServerCells: () => networkSystem.getStormCells(),   // added in Part 2
   getTornadoes: () => tornadoes
 });
+const ambientClouds = createAmbientClouds(scene);
 const cellCloudRig = createCellCloudRig({
   scene,
   getTornadoSize: (cell) => {
@@ -7278,6 +7280,11 @@ function updateCamera(dt) {
   const camOffset = new THREE.Vector3(-Math.sin(cameraAngle) * horizontalDistance, 4 + Math.sin(cameraPitch) * cameraDistance, -Math.cos(cameraAngle) * horizontalDistance);
   const desired = vehicle.position.clone().add(camOffset);
   cameraBasePosition.lerp(desired, 1 - Math.exp(-8 * dt));
+  const cameraGroundY = Math.max(
+    terrainHeightAt(cameraBasePosition.x, cameraBasePosition.z),
+    getDrivingSurfaceY(cameraBasePosition.x, cameraBasePosition.z, vehicle.position.y)
+  );
+  cameraBasePosition.y = Math.max(cameraBasePosition.y, cameraGroundY + 1.5);
   let shakeAmount = 0;
   tornadoes.forEach((tornado) => {
     const offset = vehicle.position.clone().sub(tornado.group.position);
@@ -7302,6 +7309,11 @@ function updateCamera(dt) {
   }
   camera.position.copy(cameraBasePosition);
   camera.position.add(cameraShakeOffset);
+  const shakenGroundY = Math.max(
+    terrainHeightAt(camera.position.x, camera.position.z),
+    getDrivingSurfaceY(camera.position.x, camera.position.z, vehicle.position.y)
+  );
+  camera.position.y = Math.max(camera.position.y, shakenGroundY + 1.2);
   camera.lookAt(vehicle.position.x, vehicle.position.y + 1, vehicle.position.z);
 }
 const TREE_RENDER_DISTANCE=200;
@@ -7562,11 +7574,13 @@ function animate() {
   updateWeather(dt);
   updateProbes(dt);
   syncServerTornadoes(dt);
+  const activeStormCells = localStorm.getCells();
   cellCloudRig.update(
     dt,
-    localStorm.getCells(),
+    activeStormCells,
     THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8
   );
+  ambientClouds.update(dt, camera.position, activeStormCells);
   remotePlayerRenderer.update(networkSystem.remotePlayers);
   remoteProbeRenderer.update(networkSystem.remoteProbes);
   uiUpdateAccumulator += dt;
