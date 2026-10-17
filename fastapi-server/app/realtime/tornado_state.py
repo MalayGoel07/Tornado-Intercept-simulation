@@ -60,7 +60,7 @@ TORNADO_CLASSES = [
     {"name": "EF4", "chance": 20, "size": 4.0},
     {"name": "EF5", "chance": 5, "size": 6.0},
 ]
-TORNADO_APPEARANCE_TYPES = ("cone", "wedge", "multiple-vortex", "rope")
+TORNADO_APPEARANCE_TYPES = ("cone", "wedge", "multiple-vortex", "rope", "hp")
 EVOLUTION_SIZES = (1.0, 1.5, 2.5, 4.0, 6.0)
 EVOLUTION_WINDS = (43.0, 54.0, 67.0, 83.0, 100.0)
 
@@ -378,7 +378,7 @@ def build_tornado(tornado_class: dict, x: float, z: float,
 
     peak_level = min(5, max(1, round(size)))
     evolve = size > 1
-    appearance = appearance_type if appearance_type in TORNADO_APPEARANCE_TYPES else random.choices(TORNADO_APPEARANCE_TYPES, weights=(0, 0, 0, 100))[0]
+    appearance = appearance_type if appearance_type in TORNADO_APPEARANCE_TYPES else random.choices(TORNADO_APPEARANCE_TYPES, weights=(0, 0, 0, 0, 100))[0]
     sub_vortices = []
     if appearance == "multiple-vortex":
         for _ in range(random.randint(2, 5)):

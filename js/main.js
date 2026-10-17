@@ -2612,7 +2612,7 @@ function updateRain(dt){
   } else {
     rainStormTarget = ls.cloud;
     rainStormAmount = moveToward(rainStormAmount, ls.cloud, dt / 6);
-    rainTarget = rainStormAmount >= 0.3 ? ls.rain : 0;   // fractional: drizzle -> downpour
+    rainTarget = rainStormAmount >= 0.3 ? Math.max(ls.rain, hpRain) : 0;
   }
   rainStormUniforms.uTime.value+=dt;
   rainStormUniforms.uAmount.value=THREE.MathUtils.smoothstep(rainStormAmount,0,1);
@@ -2908,6 +2908,9 @@ function updateWetGround(dt) {
   groundMaterial.envMap = next.texture;
   if (first) { roadMaterial.needsUpdate = true; groundMaterial.needsUpdate = true; }
 }
+let supFog = 0;
+let hpRain = 0;
+const _supFogGrey = new THREE.Color(0x6d767d);
 function updateWeather(dt) {
   if(!networkSystem.isConnected()&&rainStormAmount>0.5)
     {thunderTimer-=dt;if(thunderTimer<=0)triggerThunder();}  
@@ -2920,6 +2923,34 @@ function updateWeather(dt) {
   scene.fog.color.lerpColors(daySkyColor,stormSkyColor,stormBlend);
   scene.fog.near = THREE.MathUtils.lerp(70, 35, stormBlend);
   scene.fog.far  = THREE.MathUtils.lerp(320, 155, stormBlend);
+  let supTarget = 0, hpTarget = 0;
+  const px = vehicle.position.x, pz = vehicle.position.z;
+  for (const c of localStorm.getCells()) {
+    const d = Math.hypot(px - c.x, pz - c.z);
+    const R = c.radius;
+    // full fog from the cell centre out to ~0.5R, fading to nothing by ~1.7R
+    const k = 1 - THREE.MathUtils.smoothstep(d, R * 0.5, R * 1.7);
+    supTarget = Math.max(supTarget, k * c.intensity * (c.hasTornado ? 1 : 0.5));
+
+    const t = c.tornadoId && tornadoes.find(t => t.serverId === c.tornadoId);
+    if (t?.appearanceType === 'hp') {
+      hpTarget = Math.max(hpTarget, (1 - THREE.MathUtils.smoothstep(d, R * 0.4, R * 1.4)) * c.intensity);
+    }
+  }
+  supTarget = Math.min(1, supTarget * (1 + 0.5 * hpTarget));   // HP cells are foggier
+  hpRain += (hpTarget - hpRain) * (1 - Math.exp(-0.3 * dt));
+  supFog += (supTarget - supFog) * (1 - Math.exp(-(supTarget > supFog ? 0.25 : 0.15) * dt));
+
+  // darker grey so fog matches the dim storm lighting, and a longer, softer ramp
+  _supFogGrey.setHex(0x454d53).multiplyScalar(THREE.MathUtils.lerp(1, 0.15, nightFactor));
+  scene.fog.color.lerp(_supFogGrey, supFog * 0.85);
+  scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, 10, supFog);
+  scene.fog.far  = THREE.MathUtils.lerp(scene.fog.far, 100, supFog);
+
+  tornadoFog.uFogColor.value.copy(scene.fog.color);
+  tornadoFog.uFogAmt.value = supFog;
+  tornadoFog.uFogNear.value = THREE.MathUtils.lerp(250, 40, supFog);
+  tornadoFog.uFogFar.value  = THREE.MathUtils.lerp(1500, 330, supFog);
   updateWetGround(dt);
   roofMaterial.roughness = THREE.MathUtils.lerp(1, 0.55, rainAmount);
   bodyMat.roughness = THREE.MathUtils.lerp(0.38, 0.2, rainAmount);
@@ -4734,8 +4765,8 @@ const TORNADO_DAMAGE_INTERVAL = 2;
 const TORNADO_TRAIL_SAMPLE_INTERVAL = 1.2;
 const TORNADO_TRAIL_MAX_AGE = 40;
 const TORNADO_TRAIL_MAX_POINTS = 40;
-const TORNADO_APPEARANCE_TYPES = ['cone', 'wedge', 'multiple-vortex', 'rope'];
-const TORNADO_APPEARANCE_GAMEPLAY_MULTIPLIER = Object.freeze({ cone: 1, wedge: 1.2, 'multiple-vortex': 1.1, rope: 0.85 });
+const TORNADO_APPEARANCE_TYPES = ['cone', 'wedge', 'multiple-vortex', 'rope', 'hp'];
+const TORNADO_APPEARANCE_GAMEPLAY_MULTIPLIER = Object.freeze({cone: 1, wedge: 1.2, 'multiple-vortex': 1.1, rope: 0.85, hp: 1.15});
 const ROPE_HEIGHT = 100;
 const ropeRadiusForSize = (size) => 6 + 65 * Math.pow((size - 1) / 5, 1.5);
 const TORNADO_PERIMETER_MARGIN = 100;
@@ -4922,6 +4953,12 @@ vec3 twCurl(vec3 p){
   return vec3(dy - dz, dz - dx, dx - dy);
 }
 `;
+const tornadoFog = {
+  uFogColor: { value: new THREE.Color(0x6d767d) },
+  uFogAmt:   { value: 0 },      // 0..1 supercell fog
+  uFogNear:  { value: 250 },
+  uFogFar:   { value: 1500 }
+};
 function buildFunnelMaterial(opts) {
   const uniforms = {
     uTime: { value: 0 },
@@ -4935,7 +4972,11 @@ function buildFunnelMaterial(opts) {
     uBottomFrac: { value: 0 },
     uOpacity: { value: opts.opacity },
     uDensity: { value: 1 },
-    uSpinDir: { value: 1 }
+    uSpinDir: { value: 1 },
+    uFogColor: tornadoFog.uFogColor,
+    uFogAmt: tornadoFog.uFogAmt,
+    uFogNear: tornadoFog.uFogNear,
+    uFogFar: tornadoFog.uFogFar
   };
   return new THREE.ShaderMaterial({
     uniforms,
@@ -4953,6 +4994,7 @@ function buildFunnelMaterial(opts) {
       varying float vNoise;
       varying vec3 vNormalW;
       varying vec3 vViewDir;
+      varying float vDist;
       ${TORNADO_NOISE_GLSL}
       void main(){
         vHeight = uv.y;
@@ -4968,6 +5010,7 @@ function buildFunnelMaterial(opts) {
         float newRadius = max(radius * (1.0 + turb * uTurbulence), 0.05);
         vec3 displaced = vec3(cos(angle) * newRadius, position.y + largeN * 1.1, sin(angle) * newRadius);
         vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
+        vDist = length(cameraPosition - worldPos.xyz);
         vNormalW = normalize(mat3(modelMatrix) * normal);
         vViewDir = normalize(cameraPosition - worldPos.xyz);
         gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -4981,10 +5024,13 @@ function buildFunnelMaterial(opts) {
       uniform float uBottomFrac;
       uniform float uOpacity;
       uniform float uDensity;
+      uniform vec3 uFogColor;
+      uniform float uFogAmt, uFogNear, uFogFar;
       varying float vHeight;
       varying float vNoise;
       varying vec3 vNormalW;
       varying vec3 vViewDir;
+      varying float vDist;
       void main(){
       if (vHeight < uBottomFrac) discard;
       float heightMask = smoothstep(uBottomFrac, uBottomFrac + 0.13, vHeight);
@@ -4995,6 +5041,9 @@ function buildFunnelMaterial(opts) {
       vec3 base = mix(uColorBottom, uColorTop, vHeight);
       vec3 lit = base * diffuse * uSunColor;
       lit += fresnel * base * 0.15;
+
+      float fogF = uFogAmt * smoothstep(uFogNear, uFogFar, vDist);
+      lit = mix(lit, uFogColor, fogF * 0.9);   // 0.9 cap: never fully gone, stays faintly visible
 
       gl_FragColor = vec4(lit, heightMask);
     }
@@ -5096,6 +5145,42 @@ function buildWallCloudMaterial(seed) {
         gl_FragColor = vec4(uColor * darken, alpha);
       }
     `
+  });
+}
+function buildRainShroudMaterial(seed) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 }, uSeed: { value: seed }, uOpacity: { value: 0 },
+      uColor: { value: new THREE.Color(0x8b949b) },
+      uFogColor: tornadoFog.uFogColor, uFogAmt: tornadoFog.uFogAmt,
+      uFogNear: tornadoFog.uFogNear, uFogFar: tornadoFog.uFogFar
+    },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    vertexShader: `
+      varying vec2 vUv; varying float vDist;
+      void main(){
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vDist = length(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `
+      uniform float uTime, uSeed, uOpacity, uFogAmt, uFogNear, uFogFar;
+      uniform vec3 uColor, uFogColor;
+      varying vec2 vUv; varying float vDist;
+      ${TORNADO_NOISE_GLSL}
+      void main(){
+        // vertical rain streaks curtaining around the funnel, with gaps so the funnel peeks through
+        float a = vUv.x * 6.2831;
+        float n = twFbm(vec3(cos(a)*3.0, vUv.y*1.2 + uTime*0.9, sin(a)*3.0) + uSeed, 4) * 0.5 + 0.5;
+        float streak = twFbm(vec3(vUv.x*40.0, vUv.y*0.6 + uTime*2.4, uSeed), 2) * 0.5 + 0.5;
+        float body = smoothstep(0.30, 0.65, n) * (0.6 + 0.4*streak);
+        float ends = smoothstep(0.0, 0.12, vUv.y) * (1.0 - smoothstep(0.85, 1.0, vUv.y));
+        float alpha = uOpacity * body * ends;
+        if (alpha < 0.01) discard;
+        vec3 col = mix(uColor, uFogColor, uFogAmt * smoothstep(uFogNear, uFogFar, vDist) * 0.9);
+        gl_FragColor = vec4(col, alpha);
+      }`
   });
 }
 const TORNADO_DEBRIS_TYPES = [
@@ -5231,6 +5316,16 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     tornadoDust.scale.set(1.45, 1, 1.45);
     haze.scale.set(1.5, 1.5, 1.5);
   }
+  let hpShroud = null;
+  if (appearanceType === 'hp') {
+    funnel.scale.set(1.5, 1, 1.5);
+    tornadoDust.scale.set(1.8, 1, 1.8);
+    haze.scale.set(2, 2, 2);
+    hpShroud = new THREE.Mesh(new THREE.CylinderGeometry(72, 48, 90, 48, 12, true), buildRainShroudMaterial(seed + 5));
+    hpShroud.position.y = 44;
+    hpShroud.renderOrder = 4;
+    group.add(hpShroud);
+  }
   const cloudCluster = new THREE.Group();
   const tornadoCloudGeometry = new THREE.SphereGeometry(5, 16, 10);
   const isTinySubtornado = parent && tornadoClass.name === 'EF0.5';
@@ -5334,7 +5429,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const liftDuration = THREE.MathUtils.randFloat(4, 7);
   const dissipateDuration = THREE.MathUtils.randFloat(2, 4);
   const tornado={
-    class:tornadoClass, group, baseScale:group.scale.clone(), funnel, tornadoDust, haze, debrisSystem, subVortices,
+    class:tornadoClass, group, baseScale:group.scale.clone(), funnel, tornadoDust, haze, debrisSystem, subVortices, hpShroud,
     appearanceType,
     isDevEvent: !!overrides?.isDevEvent,
     debris: { rotation: { y: 0 }, position: { y: 0 } },
@@ -6564,6 +6659,12 @@ function applyRopeShape(tornado, dt) {
   }
 }
 function updateTornadoVisuals(tornado, dt) {
+  if (tornado.hpShroud) {
+    const u = tornado.hpShroud.material.uniforms;
+    u.uTime.value = tornado.age;
+    u.uOpacity.value = 0.8 * tornado.touchdownProgress * Math.pow(1 - tornado.liftProgress, 0.7);
+    tornado.hpShroud.rotation.y += dt * 0.5 * tornado.spinDirection;
+  }
   applyRopeShape(tornado, dt);
   const bottomFrac = Math.max(0.9 * (1 - tornado.touchdownProgress), tornado.liftProgress);
   const outerU = tornado.funnel.material.uniforms;
