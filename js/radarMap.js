@@ -165,6 +165,7 @@ export function createRadarMap(cfg) {
   const minimapCanvas = cfg.minimapCanvas || null;
   const minimapRange = cfg.minimapRange || 150;
   const getServerCells = cfg.getServerCells || (() => []);
+  const getVisualClouds = cfg.getVisualClouds || (() => []);
 
   let time = 0;
   let lastVehiclePosition = { x: vehicle.position.x, z: vehicle.position.z };
@@ -265,12 +266,18 @@ export function createRadarMap(cfg) {
 
   function stepCells(dt) {
     for (const c of cells) if (!c.ambient) c.seen = false;
-    for (const s of getServerCells()) {
+    const cloudCells = [...getServerCells(), ...getVisualClouds()];
+    const tornadoesWithRealCloud = new Set();
+    for (const s of cloudCells) {
+      const linkedIds = s.tornadoIds || (s.tornadoId ? [s.tornadoId] : []);
+      for (const id of linkedIds) tornadoesWithRealCloud.add(id);
+      const linkedTornado = s.tornadoRef || (s.tornadoId ? tornadoes.find((t) => t.serverId === s.tornadoId) || null : null);
+      if (linkedTornado) tornadoesWithRealCloud.add(linkedTornado.serverId || linkedTornado);
       let c = serverRadarCells.get(s.id);
       const fl = Math.hypot(s.dirX, s.dirZ) || 1;
       if (!c) {
         c = {
-          ambient: false, serverCell: true, tornado: null, seen: true,
+          ambient: false, serverCell: !s.cloudOnly, cloudOnly: !!s.cloudOnly, tornado: linkedTornado, seen: true,
           x: s.x, z: s.z, fx: s.dirX / fl, fz: s.dirZ / fl, vx: 0, vz: 0,
           radius: s.radius, peak: s.intensity, level: 0, target: 0, strength: 0
         };
@@ -278,11 +285,16 @@ export function createRadarMap(cfg) {
         cells.push(c);
       }
       c.seen = true;
+      c.tornado = linkedTornado;
+      c.cloudOnly = !!s.cloudOnly;
       c.x = s.x; c.z = s.z; c.fx = s.dirX / fl; c.fz = s.dirZ / fl;
-      c.radius = s.radius; c.target = s.intensity * 0.9;
+      c.radius = s.radius; c.target = s.intensity * (s.cloudOnly ? 1 : 0.9);
     }
     for (const t of tornadoes) {
       if (t.parent || t.state === 'removed') continue;
+      // A visible cloud cell is the real radar return. Only synthesize a local
+      // tornado echo when no real storm cloud is linked to this tornado.
+      if (tornadoesWithRealCloud.has(t.serverId || t)) continue;
       let c = cellByTornado.get(t);
       const info = classInfo(t);
       const dirLen = t.direction ? Math.hypot(t.direction.x, t.direction.y) : 0;
@@ -368,7 +380,7 @@ export function createRadarMap(cfg) {
     fld.active.length = 0; fld.tws.length = 0;
     for (const c of cells) {
       if (c.level < 0.01) continue;
-      fld.active.push({ x:c.x,z:c.z,fx:c.fx,fz:c.fz,ia:1/(c.radius*1.3),ib:1/(c.radius*0.85),R:c.radius,level:c.level,spin:c.tornado?spinOf(c.tornado):1,ambient:c.ambient });    
+      fld.active.push({ x:c.x,z:c.z,fx:c.fx,fz:c.fz,ia:1/(c.radius*(c.cloudOnly?1:1.3)),ib:1/(c.radius*(c.cloudOnly?1:0.85)),R:c.radius,level:c.level,spin:c.tornado?spinOf(c.tornado):1,ambient:c.ambient,cloudOnly:c.cloudOnly });    
     }
     for (const t of tornadoes) if (t.state !== 'removed') fld.tws.push(tornadoWind(t));
     noiseRefresh = time - lastNoise > CFG.noiseRefresh;
@@ -415,6 +427,7 @@ export function createRadarMap(cfg) {
         let u = ambU[idx], v = ambV[idx], labRotationSignal = 0;
         for (let k = 0; k < active.length; k++) {
           const a = active[k];
+          if (a.cloudOnly) continue;
           const dx = x - a.x, dz = z - a.z;
           const d2 = (dx * dx + dz * dz) / (a.R * a.R * 1.5625);
           if (d2 > 5) continue;
@@ -526,6 +539,7 @@ export function createRadarMap(cfg) {
     detectedCells = [];
     activityNearby = contacts.some(c => c.dist < minimapRange * 1.5);
     for (const c of cells) {
+      if (c.cloudOnly) continue;
       if (c.level < CFG.stormCellMinLevel) continue;
       if (c.level * falloffAt(c.x, c.z) < 0.13) continue;
       detectedCells.push(c);
@@ -729,7 +743,12 @@ export function createRadarMap(cfg) {
     c.lineCap = 'butt';
     for (const l of mapLines) {
       c.beginPath(); c.moveTo(X(l.ax), Y(l.az)); c.lineTo(X(l.bx), Y(l.bz));
-      if (l.kind === 'bypass') {
+      if (l.dirt) {
+        c.lineCap = 'round';
+        c.strokeStyle = '#382b1c'; c.lineWidth = Math.max(4, l.w * k + 2); c.stroke();
+        c.strokeStyle = '#a47c4b'; c.lineWidth = Math.max(2.5, l.w * k); c.stroke();
+        c.lineCap = 'butt';
+      } else if (l.kind === 'bypass') {
         c.strokeStyle = '#4a4433'; c.lineWidth = Math.max(3, l.w * k + 2); c.stroke();
         c.strokeStyle = '#8a8266'; c.lineWidth = Math.max(2, l.w * k); c.stroke();
       } else if (l.kind === 'ramp') {
@@ -763,6 +782,17 @@ export function createRadarMap(cfg) {
       c.fillRect(-w/2,-h/2,w,h);
       c.restore();
     }
+    // Fields are painted after the road layer, so redraw dirt access lanes on
+    // top to keep farm tracks visible where their edges meet or cross plots.
+    c.save();
+    c.lineCap = 'round';
+    for (const l of mapLines) {
+      if (!l.dirt) continue;
+      c.beginPath(); c.moveTo(X(l.ax), Y(l.az)); c.lineTo(X(l.bx), Y(l.bz));
+      c.strokeStyle = '#382b1c'; c.lineWidth = Math.max(4, l.w * k + 2); c.stroke();
+      c.strokeStyle = '#a47c4b'; c.lineWidth = Math.max(2.5, l.w * k); c.stroke();
+    }
+    c.restore();
     for(const t of waterTanks){
       if(!t.group)continue;
       c.fillStyle='#b9d6d6';

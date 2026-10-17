@@ -389,7 +389,7 @@ def build_tornado(tornado_class: dict, x: float, z: float,
         for _ in range(random.randint(2, 5)):
             sub_vortices.append({
                 "angle": random.random() * math.tau,
-                "radius": random.uniform(8.0, 16.0),
+                "radius": random.uniform(18.0, 26.0),
                 "orbitSpeed": random.uniform(0.7, 1.35),
                 "size": random.uniform(0.45, 0.8),
                 "rotationSpeed": random.uniform(3.0, 6.0),

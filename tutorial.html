@@ -4,25 +4,32 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tornado Hunter — How to Play</title>
+  <title>Field Manual — Tornado Interceptor</title>
   <link rel="stylesheet" href="../css/tutorial.css">
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 </head>
 <body>
   <main class="tutorial">
+    <div class="reading-progress" aria-hidden="true"><span id="readingProgressFill"></span></div>
     <header class="hero">
       <div>
-        <p class="eyebrow">TORNADO HUNTER</p>
-        <h1>How to Play</h1>
-        <p class="subtitle">Drive into the storm, deploy probes, survive the wind and earn coins.</p>
+        <p class="eyebrow"><i></i> INTERCEPTOR OPS <span>· FIELD MANUAL 01</span></p>
+        <h1>CHASE THE <em>STORM</em></h1>
+        <p class="subtitle">Field procedures for tracking tornadoes, collecting data and getting home in one piece.</p>
       </div>
-      <a class="back-btn" href="../index.html">← Back to Game</a>
+      <a class="back-btn" href="../index.html"><span>←</span> BACK TO BASE</a>
     </header>
 
-<section class="steps">
+    <div class="manual-bar">
+      <nav class="manual-nav" id="manualNav" aria-label="Field manual chapters"></nav>
+      <div class="readout"><span class="live-dot"></span><span id="readingStatus">FIELD GUIDE</span><b id="readingCount">0 / 0 READ</b></div>
+    </div>
+
+<section class="steps" id="controls" data-chapter="Controls">
   <article class="card">
     <div class="art driving-art" aria-label="Illustration of a vehicle driving">
       <div class="road"></div>
-      <div class="car">🚙</div>
+      <div class="tiv-scene" aria-label="Animated TIV storm interceptor"></div>
       <div class="arrow">➜</div>
     </div>
     <div class="content">
@@ -57,9 +64,9 @@
 
   <article class="card">
     <div class="art probe-art" aria-label="Illustration of a tornado probe">
-      <div class="probe">📡</div>
+      <div class="probe" data-tutorial-preview="probe" aria-label="Animated Dot-1 probe model"></div>
       <div class="probe-ring"></div>
-      <div class="tornado">🌪️</div>
+      <div class="tornado-scene" data-tutorial-preview="tornado" aria-label="Animated tornado preview"></div>
       <div class="scan-line"></div>
     </div>
     <div class="content">
@@ -74,8 +81,8 @@
 
   <article class="card">
     <div class="art storm-art" aria-label="Illustration of a tornado warning">
-      <div class="cloud">☁️ ☁️ ☁️</div>
-      <div class="storm-tornado">🌪️</div>
+      <div class="cloud" data-tutorial-preview="cloud" aria-label="Animated storm cloud preview"></div>
+      <div class="storm-tornado tornado-scene" data-tutorial-preview="tornado" aria-label="Animated tornado preview"></div>
       <div class="warning">⚠️</div>
       <div class="sound-wave">)))</div>
     </div>
@@ -93,7 +100,7 @@
 
   <article class="card">
     <div class="art shop-art" aria-label="Illustration of garage and shop">
-      <div class="shop-building">🏢</div>
+      <div class="shop-building" data-tutorial-preview="building" aria-label="Three-dimensional storm shop building"></div>
       <div class="shop-buttons">
         <span>GARAGE</span>
         <span>PROBE SHOP</span>
@@ -113,9 +120,9 @@
 
   <article class="card">
     <div class="art survival-art" aria-label="Illustration of tornado survival">
-      <div class="vehicle">🚙</div>
-      <div class="storm-left">🌪️</div>
-      <div class="storm-right">🌪️</div>
+      <div class="vehicle tiv-scene" aria-label="Animated TIV storm interceptor"></div>
+      <div class="storm-left tornado-scene" data-tutorial-preview="tornado" aria-label="Animated tornado preview"></div>
+      <div class="storm-right tornado-scene" data-tutorial-preview="tornado" aria-label="Animated tornado preview"></div>
       <div class="escape">ESCAPE →</div>
     </div>
     <div class="content">
@@ -130,7 +137,7 @@
   </article>
 </section>
 
-<section class="equipment">
+<section class="equipment" id="vehicles" data-chapter="Vehicles">
   <div class="section-heading">
     <span class="number">FIELD GUIDE</span>
     <h2>Know Your Equipment</h2>
@@ -265,7 +272,7 @@
   </div>
 </section>
 
-<section class="repair-guide">
+<section class="repair-guide" id="repair" data-chapter="Repair">
   <div class="section-heading">
     <span class="number">VEHICLE REPAIR</span>
     <h2>Repair Before the Next Intercept</h2>
@@ -285,7 +292,7 @@
   </div>
 </section>
 
-<section class="fuel-guide">
+<section class="fuel-guide" id="fuel" data-chapter="Fuel">
   <div class="section-heading">
     <span class="number">VEHICLE FUEL</span>
     <h2>Keep the Engine Running</h2>
@@ -305,7 +312,7 @@
   </div>
 </section>
 
-<section class="probe-guide">
+<section class="probe-guide" id="probes" data-chapter="Probes">
   <div class="section-heading">
     <span class="number">PROBE SYSTEM</span>
     <h2>Know Your Probes</h2>
@@ -376,7 +383,7 @@
   </div>
 </section>
 
-<section class="tornado-guide">
+<section class="tornado-guide" id="tornadoes" data-chapter="Storms">
   <div class="section-heading">
     <span class="number">STORM GUIDE</span>
     <h2>Understand Tornadoes</h2>
@@ -453,7 +460,7 @@
   </div>
 </section>
 
-<section class="evolution-guide">
+<section class="evolution-guide" id="evolution" data-chapter="Evolution">
   <div class="section-heading">
     <span class="number">LIVE STORM EVOLUTION</span>
     <h2>Watch the Tornado Build</h2>
@@ -462,10 +469,10 @@
 
   <div class="evolution-layout">
     <div class="evolution-visual" aria-label="Animated tornado cloud evolution">
-      <div class="evo-core">🌪️</div>
-      <div class="evo-cloud evo-cloud-inner">☁️</div>
-      <div class="evo-cloud evo-cloud-middle">☁️</div>
-      <div class="evo-cloud evo-cloud-outer">☁️</div>
+      <div class="evo-core tornado-scene" data-tutorial-preview="tornado" aria-label="Animated tornado preview"></div>
+      <div class="evo-cloud evo-cloud-inner" data-tutorial-preview="cloud" aria-hidden="true"></div>
+      <div class="evo-cloud evo-cloud-middle" data-tutorial-preview="cloud" aria-hidden="true"></div>
+      <div class="evo-cloud evo-cloud-outer" data-tutorial-preview="cloud" aria-hidden="true"></div>
       <span class="evo-label">CORE → OUTER CLOUD</span>
     </div>
     <div class="evolution-content">
@@ -488,7 +495,7 @@
   </div>
 </section>
 
-<section class="quick-start">
+<section class="quick-start" id="quickstart" data-chapter="Quick Start">
   <h2>Quick Start</h2>
   <div class="quick-grid">
     <div><b>1</b><span>Start the game</span></div>
@@ -506,6 +513,6 @@
 </footer>
 
   </main>
-  <script src="../js/tutorial.js"></script>
+  <script type="module" src="../js/tutorial.js"></script>
 </body>
 </html>

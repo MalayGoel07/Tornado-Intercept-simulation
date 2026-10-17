@@ -18,13 +18,31 @@ button { font-family: inherit; }
   position: fixed;
   inset: 0;
   z-index: 1000000;
+  isolation: isolate;
   display: grid;
   place-items: center;
   padding: 24px;
-  background: radial-gradient(ellipse at center, #14283b 0%, #080d16 72%);
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 72% 42%, rgba(65, 111, 138, 0.2), transparent 38%),
+    radial-gradient(ellipse at 15% 90%, rgba(115, 69, 37, 0.13), transparent 35%),
+    linear-gradient(145deg, #080d15 0%, #101c28 52%, #05080e 100%);
   opacity: 1;
   visibility: visible;
   transition: opacity 300ms ease, visibility 300ms ease;
+}
+
+#gameLoadingScreen::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    linear-gradient(rgba(166, 194, 216, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(166, 194, 216, 0.035) 1px, transparent 1px),
+    radial-gradient(ellipse at 50% 105%, transparent 25%, rgba(0, 0, 0, 0.54) 100%);
+  background-size: 36px 36px, 36px 36px, auto;
+  content: "";
+  pointer-events: none;
 }
 
 #gameLoadingScreen.is-hidden {
@@ -34,39 +52,118 @@ button { font-family: inherit; }
 }
 
 .gameLoadingCard {
-  width: min(360px, 100%);
-  text-align: center;
+  position: relative;
+  z-index: 1;
+  width: min(500px, 100%);
+  padding: 34px 38px 30px;
+  border: 1px solid rgba(160, 190, 220, 0.24);
+  border-top: 3px solid #ffb347;
+  background: linear-gradient(155deg, rgba(12, 20, 31, 0.92), rgba(5, 9, 15, 0.86));
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.58), inset 0 1px rgba(255, 255, 255, 0.035);
+  backdrop-filter: blur(12px);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
+  text-align: left;
 }
 
 .gameLoadingSpinner {
-  width: 48px;
-  height: 48px;
-  margin: 0 auto 22px;
-  border: 3px solid rgba(127, 208, 255, 0.2);
-  border-top-color: #7fd0ff;
+  position: absolute;
+  top: 34px;
+  right: 38px;
+  width: 42px;
+  height: 42px;
+  border: 2px solid rgba(255, 179, 71, 0.22);
+  border-top-color: #ffb347;
   border-radius: 50%;
   animation: gameLoadingSpin 900ms linear infinite;
   will-change: transform;
 }
 
+.gameLoadingSpinner::after {
+  position: absolute;
+  inset: 9px;
+  border: 1px solid rgba(127, 208, 255, 0.65);
+  border-radius: 50%;
+  content: "";
+}
+
+.gameLoadingEyebrow {
+  margin-bottom: 14px;
+  color: #ffb347;
+  font: 800 10px/1.3 "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif;
+  letter-spacing: 0.2em;
+}
+
+.gameLoadingEyebrow i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border: 2px solid #ffb347;
+  border-radius: 50%;
+  box-shadow: 0 0 10px rgba(255, 179, 71, 0.55);
+  animation: gameLoadingPulse 1.5s ease-in-out infinite;
+}
+
+.gameLoadingEyebrow span { color: #7f8e9f; }
+
 .gameLoadingCard h1 {
   color: #e8f1ff;
-  font-size: 20px;
-  letter-spacing: 0.04em;
+  max-width: 360px;
+  font: 800 clamp(27px, 5vw, 38px)/1.05 "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif;
+  letter-spacing: 0.015em;
+  text-transform: uppercase;
+  text-shadow: 0 5px 28px rgba(0, 0, 0, 0.6);
 }
 
 .gameLoadingCard p {
-  margin-top: 9px;
-  color: #a9bfd3;
+  margin-top: 12px;
+  color: #a8b8c9;
   font-size: 13px;
+  line-height: 1.5;
+}
+
+.gameLoadingFact {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  min-height: calc(54px + env(safe-area-inset-bottom));
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 10px 24px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid rgba(160, 190, 220, 0.2);
+  background: rgba(4, 7, 12, 0.9);
+  box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.22);
+  text-align: left;
+}
+
+.gameLoadingFact span {
+  flex: 0 0 auto;
+  color: #ffb347;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+}
+
+.gameLoadingFact p {
+  max-width: min(700px, 72vw);
+  min-height: 20px;
+  margin: 0;
+  color: #d2deeb;
+  font-size: 13px;
+  line-height: 1.5;
+  transition: opacity 180ms ease;
 }
 
 .gameLoadingTrack {
-  height: 4px;
-  margin-top: 24px;
+  height: 5px;
+  margin-top: 26px;
   overflow: hidden;
-  border-radius: 4px;
-  background: rgba(127, 208, 255, 0.16);
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .gameLoadingTrack span {
@@ -74,7 +171,8 @@ button { font-family: inherit; }
   width: 38%;
   height: 100%;
   border-radius: inherit;
-  background: #7fd0ff;
+  background: linear-gradient(90deg, #e0861c, #ffb347);
+  box-shadow: 0 0 14px rgba(255, 179, 71, 0.38);
   animation: gameLoadingProgress 1.5s ease-in-out infinite;
   will-change: transform;
 }
@@ -83,9 +181,30 @@ button { font-family: inherit; }
   to { transform: rotate(360deg); }
 }
 
+@keyframes gameLoadingPulse {
+  50% { opacity: 0.35; box-shadow: 0 0 3px rgba(255, 179, 71, 0.2); }
+}
+
 @keyframes gameLoadingProgress {
   from { transform: translateX(-110%); }
   to { transform: translateX(370%); }
+}
+
+@media (max-width: 560px) {
+  #gameLoadingScreen { padding: 16px; }
+  .gameLoadingCard { padding: 30px 22px 24px; }
+  .gameLoadingSpinner { top: 27px; right: 22px; width: 34px; height: 34px; }
+  .gameLoadingCard h1 { max-width: calc(100% - 38px); font-size: clamp(25px, 8vw, 34px); }
+  .gameLoadingEyebrow { font-size: 9px; letter-spacing: 0.16em; }
+  .gameLoadingFact { justify-content: flex-start; gap: 10px; padding-right: 16px; padding-left: 16px; }
+  .gameLoadingFact p { max-width: none; font-size: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gameLoadingSpinner,
+  .gameLoadingSpinner::after,
+  .gameLoadingEyebrow i,
+  .gameLoadingTrack span { animation-duration: 8s; }
 }
 
 /* =========================================

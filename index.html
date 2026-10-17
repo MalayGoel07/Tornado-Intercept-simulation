@@ -1,93 +1,57 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>Tornado Interceptor</title>
-
-    <link rel="stylesheet" href="../css/start.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Tornado Interceptor</title>
+<link rel="stylesheet" href="../css/start.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 </head>
-
 <body>
+<div id="startScreen">
+  <div id="startCanvas"></div>
+  <div class="vignette"></div>
 
-    <div id="startScreen">
+  <header class="topbar">
+    <div class="brand"><i></i>Interceptor Ops</div>
+    <div class="live"><span class="dot"></span>Storm feed live</div>
+  </header>
 
-        <!-- THREE.JS SCENE -->
-        <div id="startCanvas"></div>
+  <aside class="telemetry" aria-hidden="true">
+    <div class="warn">Tornado warning in effect</div>
+    <div class="tm"><span>Wind</span><b id="tmWind">--</b><small>km/h</small></div>
+    <div class="tm"><span>Rating</span><b id="tmEF">EF-</b><small>est.</small></div>
+    <div class="tm"><span>Distance</span><b id="tmDist">--</b><small>km</small></div>
+  </aside>
 
-        <!-- GAME TITLE / UI -->
-        <div class="content">
+  <main class="content">
+    <div class="subtitle">Extreme weather simulation</div>
+    <h1>TORNADO<span>INTERCEPTOR</span></h1>
+    <p>Chase the storm. Deploy probes. Survive the vortex.</p>
 
-            <div class="subtitle">
-                EXTREME WEATHER SIMULATION
-            </div>
-
-            <h1>
-                TORNADO
-                <span>INTERCEPTOR</span>
-            </h1>
-
-            <p>
-                Chase the storm. Deploy probes. Survive the vortex.
-            </p>
-
-            <!-- LOGIN / ACCOUNT -->
-            <div id="callsignGroup" class="callsignGroup hidden">
-
-    <label for="callsignInput" class="callsignLabel">
-        CALLSIGN
-    </label>
-
-    <input
-        id="callsignInput"
-        class="callsignInput"
-        type="text"
-        maxlength="16"
-        autocomplete="username"
-        spellcheck="false"
-        placeholder="e.g. StormChaser99"
-    >
-
-    <label for="passwordInput" class="callsignLabel passwordLabel">
-        PASSWORD
-    </label>
-
-    <input
-        id="passwordInput"
-        class="callsignInput"
-        type="password"
-        minlength="6"
-        autocomplete="current-password"
-        placeholder="Enter password"
-    >
-
-    <div id="callsignError" class="callsignError"></div>
-
-</div>
-
-            <!-- HOW TO PLAY BUTTON -->
-            <button id="tutorialButton">
-                <span>▶</span>
-                HOW TO PLAY?
-            </button>
-
-            <!-- START GAME BUTTON -->
-            <button id="startGameButton">
-                <span>▶</span>
-                LOGIN & START
-            </button>
-
-            <div class="hint">
-                ENTER YOUR CALLSIGN AND PASSWORD
-            </div>
-
-        </div>
-
+    <div id="callsignGroup" class="callsignGroup hidden">
+      <label for="callsignInput" class="callsignLabel">Callsign</label>
+      <input id="callsignInput" class="callsignInput" type="text" maxlength="16" autocomplete="username" spellcheck="false" placeholder="e.g. StormChaser99">
+      <label for="passwordInput" class="callsignLabel passwordLabel">Password</label>
+      <div class="passRow">
+        <input id="passwordInput" class="callsignInput" type="password" minlength="6" autocomplete="current-password" placeholder="At least 6 characters">
+        <button id="togglePass" type="button" aria-label="Show or hide password">Show</button>
+      </div>
+      <div id="callsignError" class="callsignError" role="status" aria-live="polite"></div>
     </div>
 
-    <!-- THREE.JS START PAGE -->
-    <script type="module" src="../js/start.js"></script>
+    <div class="actions">
+      <button id="startGameButton"><span>▶</span>Log in &amp; start</button>
+      <button id="tutorialButton"><span>?</span>How to play</button>
+    </div>
+    <div class="hint">New callsign? An account is created automatically.</div>
+  </main>
 
+  <footer class="ticker"><div class="track">
+    <span>Supercell developing 12 km west of Meridian</span><span>Hail up to 6 cm reported along Route 9</span><span>Probes armed and ready</span><span>Stay off the road when the funnel crosses</span>
+    <span>Supercell developing 12 km west of Meridian</span><span>Hail up to 6 cm reported along Route 9</span><span>Probes armed and ready</span><span>Stay off the road when the funnel crosses</span>
+  </div></footer>
+</div>
+<script type="module" src="../js/start.js"></script>
 </body>
 </html>

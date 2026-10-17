@@ -69,7 +69,7 @@ export function createBypassKit(deps) {
     let li = 0;
     for (let u = BYPASS.uMin + 42; u < BYPASS.uMax - 30; u += 42) {
       const s = li++ % 2 === 0 ? 1 : -1;
-      lamp(B, u - uMid, topY, s * 5.45, s);
+      lamp(B, u - uMid, topY, s * (W / 2 - 0.55), s);
     }
 
     const innerZ = axis === 'z' ? bSign(side) : -bSign(side);
@@ -89,8 +89,8 @@ export function createBypassKit(deps) {
     for (const e of merged) {
       if (e.u < BYPASS.uMin + 30 || e.u > BYPASS.uMax - 30) continue;
       const lx = e.u - uMid;
-      for (const s of [-1, 1]) B.add(new THREE.CylinderGeometry(0.17, 0.22, 8.6, 10), galv, M(lx, topY - 1.0 + 4.3, s * 6.55));
-      box(0.5, 0.6, 13.4, galv, lx, topY + 7.0, 0);
+      for (const s of [-1, 1]) B.add(new THREE.CylinderGeometry(0.17, 0.22, 8.6, 10), galv, M(lx, topY - 1.0 + 4.3, s * (W / 2 + 0.55)));
+      box(0.5, 0.6, W + 1.4, galv, lx, topY + 7.0, 0);
       const panel = (info, z, facePlus) => {
         if (!info) return;
         const exitRight = facePlus ? innerZ > 0 : innerZ < 0;
@@ -142,27 +142,28 @@ export function createBypassKit(deps) {
     const shape = new THREE.Shape();
     shape.moveTo(x0, 0); shape.lineTo(xEnd, 0); shape.lineTo(xEnd, yfEnd); shape.lineTo(x0, yf(x0)); shape.closePath();
     const wallGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.5, bevelEnabled: false });
-    B2.add(wallGeo, wallMat, M(0, 0, 6.0));
-    B2.add(wallGeo, wallMat, M(0, 0, -6.5));
-    B2.add(new THREE.BoxGeometry(1.0, yfEnd + 0.3, W + 1.0), wallMat, M(xEnd + 0.5, (yfEnd + 0.3) / 2, 0));
+    B2.add(wallGeo, wallMat, M(0, 0, W / 2));
+    B2.add(wallGeo, wallMat, M(0, 0, -(W / 2 + 0.5)));
+    // The side retaining walls already support the ramp. A full-width end
+    // block here crossed the roadway and made the ramp exit look/feel blocked.
     for (let x = x0; x <= xEnd; x += 2.5) for (const sg of [-1, 1]) {
-      const p = W2(x, sg * 6.3); colliders.push({ x: p.x, z: p.z, radius: 0.3, topY: yf(x) });
+      const p = W2(x, sg * (W / 2 + 0.3)); colliders.push({ x: p.x, z: p.z, radius: 0.3, topY: yf(x) });
     }
-    for (let zl = -6.8; zl <= 6.81; zl += 2.2) { const p = W2(xEnd + 0.5, zl); colliders.push({ x: p.x, z: p.z, radius: 0.6, topY: yfEnd + 0.3 }); }
-
     let li = 0;
-    for (let x = 60; x < depth - 40; x += 50) { const sg = li++ % 2 === 0 ? 1 : -1; lamp(B2, x, surf(x), sg * 5.45, sg); }
+    for (let x = 60; x < depth - 40; x += 50) { const sg = li++ % 2 === 0 ? 1 : -1; lamp(B2, x, surf(x), sg * (W / 2 - 0.55), sg); }
 
     for (let i = 0; i < 9; i++) {
       const t = (i + 0.5) / 9, xh = depth * t;
       if (xh < xEnd + 12) continue;
       const p = bWorld(side, rampU, -depth + depth * t);
-      addBypassPierAt(p.x, p.z, surf(xh) - 0.2, axis);
+      // Keep ramp supports clear of the widened driving surface. The wider
+      // cap still bridges the support columns beneath the ramp.
+      addBypassPierAt(p.x, p.z, surf(xh) - 0.2, axis, W / 2 + 2.2);
     }
 
     const flareR = 14, N = 10;
     for (const sg of [-1, 1]) {
-      const ox = ringHalf + flareR, oz = 6 + flareR;
+      const ox = ringHalf + flareR, oz = W / 2 + flareR;
       const pos = [ringHalf, 0.07, sg * 6], uv = [sg * 6 / 10, ringHalf / 10], idx = [];
       for (let k = 0; k <= N; k++) {
         const a = -PI / 2 - k * (PI / 2) / N, px = ox + flareR * Math.cos(a), pz = sg * (oz + flareR * Math.sin(a));

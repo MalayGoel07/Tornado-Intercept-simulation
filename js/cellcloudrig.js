@@ -16,8 +16,8 @@ const TUNE = {
   funnelHeight: 85,        // CylinderGeometry height in createTornado
   funnelTopRadius: 105,    // 35 * 3, multiplied by tornado.size
   minBase: 110,            // lowest the deck base ever sits (m)
-  deckRadiusFrac: 1.05,    // visual cloud coverage; radar still uses the server cell radius
-  deckMinFunnelMul: 1.3,   // ... but never narrower than this * funnel top radius
+  alongRadiusScale: 1.3,   // matches the radar cell's along-track cloud footprint
+  crossRadiusScale: 0.85,  // matches the radar cell's cross-track cloud footprint
   wallRadiusFrac: 0.20,    // wall cloud radius = this * cell radius
   spin: 0.10,              // rad/s, mesocyclone rotation of the deck
   follow: 1.2              // how fast base/radius chase their targets (1/s)
@@ -26,13 +26,13 @@ const TUNE = {
 // inner -> outer. r0..r1 in deck radii, thick in metres. Colours/opacity are the main look knobs.
 // All shells share ONE colour matching the tornado's cluster cloud (main.js shellColors[0]).
 const SHELLS = [
-  { n: 52,  r0: 0.00, r1: 0.48, color: 0x6e7378, opacity: 0.72, thick: 48 },
-  { n: 88,  r0: 0.25, r1: 0.60, color: 0x6e7378, opacity: 0.66, thick: 44 },
-  { n: 126, r0: 0.50, r1: 0.85, color: 0x6e7378, opacity: 0.58, thick: 38 },
-  { n: 164, r0: 0.75, r1: 1.00, color: 0x6e7378, opacity: 0.48, thick: 32 }
+  { n: 52,  r0: 0.00, r1: 0.48, color: 0x858b90, opacity: 0.72, thick: 48 },
+  { n: 88,  r0: 0.25, r1: 0.60, color: 0x858b90, opacity: 0.66, thick: 44 },
+  { n: 126, r0: 0.50, r1: 0.85, color: 0x858b90, opacity: 0.58, thick: 38 },
+  { n: 164, r0: 0.75, r1: 1.00, color: 0x858b90, opacity: 0.48, thick: 32 }
 ];
-// Just a bit darker than the supercell deck colour (0x6e7378) — was near-black 0x2e353d.
-const WALL = { n: 36, color: 0x5c6166, opacity: 0.85 };
+// Wall cloud stays shaded, but is lifted slightly so the supercell remains readable.
+const WALL = { n: 36, color: 0x70777d, opacity: 0.85 };
 
 const puffGeo = new THREE.SphereGeometry(1, 16, 12);
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
@@ -126,14 +126,15 @@ export function createCellCloudRig({ scene, getTornadoSize }) {
       const s = c.hasTornado ? Math.max(1, getTornadoSize(c)) : 1 + 0.8 * wall;
       const funnelTop = TUNE.funnelHeight * s;
       const targetBase = Math.max(TUNE.minBase, funnelTop * 1.15 + 20);
-      const targetR = Math.max(TUNE.deckRadiusFrac * c.radius, TUNE.funnelTopRadius * s * TUNE.deckMinFunnelMul);
+      const targetR = Math.max(1, c.radius);
       if (rig.fresh) { rig.base = targetBase; rig.R = targetR; rig.fresh = false; }
       const k = 1 - Math.exp(-dt * TUNE.follow);
       rig.base += (targetBase - rig.base) * k;
       rig.R += (targetR - rig.R) * k;
 
       rig.deck.position.set(c.x, rig.base, c.z);
-      rig.deck.scale.set(rig.R, 1, rig.R);
+      rig.deck.scale.set(rig.R * TUNE.alongRadiusScale, 1, rig.R * TUNE.crossRadiusScale);
+      rig.deck.rotation.y = Math.atan2(-(c.dirZ || 0), c.dirX || 1);
       const spinDirection = c.spinDirection ?? 1;
       for (let i = 0; i < rig.shells.length; i++) {
         const sh = rig.shells[i];

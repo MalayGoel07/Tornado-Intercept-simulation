@@ -82,6 +82,7 @@ const CSS = String.raw`
   #settingsPanel.hidden { display:none; }
   #settingsPanel label { display:flex; align-items:center; justify-content:space-between; gap:12px; font:500 13px 'Barlow Condensed',sans-serif; }
   #settingsPanel input[type="range"] { width:100%; accent-color:#ffb52e; }
+  #settingsPanel select { width:100%; padding:6px 8px; color:var(--paper); background:#151d21; border:1px solid #566168; border-radius:3px; font:500 13px 'Barlow Condensed',sans-serif; }
   #settingsPanel .setting-row { display:flex; flex-direction:column; gap:5px; }
   #deleteAccountButton { padding:7px 9px; border:1px solid #70251f; border-radius:3px; background:#53231f; color:#fff; font:600 13px 'Barlow Condensed',sans-serif; cursor:pointer; }
   .rail-btn:hover { background: linear-gradient(180deg, #424d54, #2a343a); }
@@ -321,8 +322,12 @@ const HTML = String.raw`
       <button id="fullscreenButton" class="rail-btn" aria-label="Enter fullscreen"><span class="actionGlyph">⛶</span><span class="rail-cap">Screen</span></button>
       <button id="settingsButton" class="rail-btn" aria-label="Open settings" aria-expanded="false"><span class="actionGlyph" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span class="rail-cap">Settings</span></button>
       <section id="settingsPanel" class="plate hidden" aria-label="Settings">
+        <div class="setting-row"><label for="graphicsQuality"><span>Graphics quality</span></label><select id="graphicsQuality" aria-label="Graphics quality"><option value="low">Low</option><option value="mid">Mid</option><option value="high">High</option></select></div>
         <label><span>SSAO</span><input id="ssaoToggle" type="checkbox"></label>
         <label><span>Bloom</span><input id="bloomToggle" type="checkbox" checked></label>
+        <div class="setting-row"><label for="masterVolume"><span>Master volume</span><span id="masterVolumeValue">20%</span></label><input id="masterVolume" type="range" min="0" max="100" step="1" value="20"></div>
+        <div class="setting-row"><label for="vehicleVolume"><span>Vehicle volume</span><span id="vehicleVolumeValue">25%</span></label><input id="vehicleVolume" type="range" min="0" max="100" step="1" value="25"></div>
+        <div class="setting-row"><label for="tornadoVolume"><span>Tornado volume</span><span id="tornadoVolumeValue">35%</span></label><input id="tornadoVolume" type="range" min="0" max="100" step="1" value="35"></div>
         <div class="setting-row"><label for="cameraSensitivity"><span>Camera sensitivity</span><span id="cameraSensitivityValue">1.0×</span></label><input id="cameraSensitivity" type="range" min="0.25" max="3" step="0.05" value="1"></div>
         <div class="setting-row"><label for="renderDistance"><span>Render distance</span><span id="renderDistanceValue">1.0×</span></label><input id="renderDistance" type="range" min="0.5" max="2" step="0.1" value="1" aria-label="Render distance"></div>
         <button id="deleteAccountButton" type="button">Delete account</button>
