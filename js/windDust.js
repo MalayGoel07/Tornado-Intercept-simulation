@@ -1,5 +1,5 @@
 export function createWindDust(parent){
-  const BLUR_MAX=7;                                   // px at full intensity, set 0 to disable the blur layer
+  const BLUR_MAX=2;                                   // keep the full-screen backdrop filter inexpensive
   const MASK='radial-gradient(ellipse at center, rgba(0,0,0,0.25) 15%, #000 85%)';
   const blur=document.createElement('div');
   Object.assign(blur.style,{position:'fixed',inset:0,pointerEvents:'none',zIndex:4,display:'none',
@@ -9,7 +9,7 @@ export function createWindDust(parent){
   parent.appendChild(blur);parent.appendChild(cv);
   const g=cv.getContext('2d');
   let W=0,H=0;
-  function resize(){const d=Math.min(devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);}
+  function resize(){const d=1;W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);}
   resize();addEventListener('resize',resize);
 
   // soft dust-cloud sprite
@@ -19,9 +19,9 @@ export function createWindDust(parent){
     c.fillStyle=r;c.fillRect(0,0,128,128);})();
 
   const rnd=(a,b)=>a+Math.random()*(b-a);
-  const blobs=Array.from({length:22},()=>({x:rnd(0,1),y:rnd(0,1),s:rnd(280,700),v:rnd(0.6,1.4),a:rnd(0.5,1)}));
-  const streaks=Array.from({length:150},()=>({x:rnd(0,1),y:rnd(0,1),len:rnd(60,260),v:rnd(0.6,1.5),a:rnd(0.15,0.5),w:rnd(0.6,1.8)}));
-  const specks=Array.from({length:45},()=>({x:rnd(0,1),y:rnd(0,1),v:rnd(1.2,2.4),r:rnd(1,3.2),vy:rnd(-0.15,0.25)}));
+  const blobs=Array.from({length:14},()=>({x:rnd(0,1),y:rnd(0,1),s:rnd(280,700),v:rnd(0.6,1.4),a:rnd(0.5,1)}));
+  const streaks=Array.from({length:90},()=>({x:rnd(0,1),y:rnd(0,1),len:rnd(60,260),v:rnd(0.6,1.5),a:rnd(0.15,0.5),w:rnd(0.6,1.8)}));
+  const specks=Array.from({length:28},()=>({x:rnd(0,1),y:rnd(0,1),v:rnd(1.2,2.4),r:rnd(1,3.2),vy:rnd(-0.15,0.25)}));
 
   let I=0,t=0,lastBlur=-1,shown=false;
 

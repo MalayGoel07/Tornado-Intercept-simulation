@@ -258,7 +258,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-// Refresh dynamic shadows at 30 Hz to keep moving shadows smooth without a full update every frame.
+// Refresh dynamic shadows at 15 Hz to reduce render cost during dense storm scenes.
 renderer.shadowMap.autoUpdate = false;
 document.body.style.position = 'relative';
 document.body.appendChild(renderer.domElement);
@@ -520,7 +520,7 @@ scene.add(ambientLight);
 const sun = new THREE.DirectionalLight(0xffe6bd, 4);
 sun.position.set(60, 100, 40);
 sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.mapSize.set(1536, 1536);
 sun.shadow.camera.left = -85;
 sun.shadow.camera.right = 85;
 sun.shadow.camera.top = 85;
@@ -552,6 +552,7 @@ const originalHemiGroundColor = new THREE.Color(originalHemiGround);
 let hemiTargetIntensity = 1.1;
 const daySkyColor = clearSkyColor.clone();
 let dayTimeHours = 10;
+let serverClockOffsetMs = 0;
 let nightFactor = 0;
 const DAY_LENGTH_SECONDS = 600;
 const SUN_ORBIT_RADIUS = 1500;
@@ -2317,9 +2318,14 @@ function createSeededRandom(seed) {
 const _originalMathRandom = Math.random;
 let WORLD_SEED = Date.now();
 try {
+  const worldClockRequestStarted = Date.now();
   const seedRes = await fetch(`${API_BASE_URL}/api/world/seed`);
   const seedData = await seedRes.json();
   if (typeof seedData.seed === 'number') WORLD_SEED = seedData.seed;
+  if (typeof seedData.serverTimeMs === 'number') {
+    const requestMidpoint = (worldClockRequestStarted + Date.now()) / 2;
+    serverClockOffsetMs = seedData.serverTimeMs - requestMidpoint;
+  }
 } catch (err) {
   console.warn('Could not fetch shared world seed (offline?) - using a local one:', err);
 }
@@ -2648,7 +2654,7 @@ let hemiFlash = 0;
 let thunderTimer = THREE.MathUtils.randFloat(10, 40) / 1.2;
 
 const rainGroup = new THREE.Group();
-const RAIN_COUNT = 3000, RAIN_AREA = 90, RAIN_HEIGHT = 60;
+const RAIN_COUNT = 1800, RAIN_AREA = 90, RAIN_HEIGHT = 60;
 let devVehicleAccess=false;
 const rainUniforms = {
   uTime:{value:0}, uOpacity:{value:0}, uArea:{value:RAIN_AREA}, uHeight:{value:RAIN_HEIGHT},
@@ -2906,7 +2912,8 @@ function sampleSkyColors(hour) {
   skyHorizon.copy(_kA.setHex(a.o)).lerp(_kB.setHex(b.o), t);
 }
 function updateDayNightCycle(dt){
-  dayTimeHours=(dayTimeHours+dt*(24/DAY_LENGTH_SECONDS))%24;
+  const sharedWorldSeconds = (Date.now() + serverClockOffsetMs) / 1000;
+  dayTimeHours = (10 + (sharedWorldSeconds % DAY_LENGTH_SECONDS) * (24 / DAY_LENGTH_SECONDS)) % 24;
   const angle=((dayTimeHours-6)/24)*Math.PI*2;
   const sunHeight=Math.sin(angle);
   const dayFactor=THREE.MathUtils.clamp(sunHeight,0,1);
@@ -2949,8 +2956,6 @@ function updateDayNightCycle(dt){
   moonMesh.position.copy(camera.position).addScaledVector(_celestialDir, -CELESTIAL_RADIUS);
   moonMesh.visible = -_celestialDir.y > -0.05;
 
-  const timeGlyphEl=document.querySelector('#timeSkipButton .actionGlyph');
-  if(timeGlyphEl)timeGlyphEl.textContent=dayFactor>0.06?'☀️':'🌙';
   const clockEl=document.getElementById('clockValue');
   if(clockEl){
     const h=Math.floor(dayTimeHours);
@@ -4996,7 +5001,22 @@ function applyTornadoEvolution(tornado, level, classNum, trend) {
     // The funnel's ground tip is 20 m across and its mesh is 85 m tall.
     tornado.visualHeight = heightAtLevel(level);
     tornado.visualWidth = widthAtLevel(level);
-    tornado.group.scale.set(tornado.visualWidth / 20, tornado.visualHeight / 85, tornado.visualWidth / 20);
+    // Keep the cloud, debris, dust, and sub-vortices on the class scale. Apply
+    // the comparison-chart dimensions to the funnel alone; scaling the whole
+    // group made EF5 cloud/debris effects several kilometres across.
+    tornado.group.scale.set(3 * size, size, 3 * size);
+    const baseFunnelWidth = 20 * tornado.group.scale.x;
+    const baseFunnelHeight = 85 * tornado.group.scale.y;
+    tornado.funnel.scale.set(
+      tornado.visualWidth / baseFunnelWidth,
+      tornado.visualHeight / baseFunnelHeight,
+      tornado.visualWidth / baseFunnelWidth
+    );
+    tornado.funnel.position.y = tornado.visualHeight / (2 * size);
+    if (tornado.appearanceType !== 'rope' && tornado.cloudCluster) {
+      tornado.cloudCluster.position.y = tornado.visualHeight / size;
+      if (tornado.wallCloud) tornado.wallCloud.position.y = tornado.cloudCluster.position.y - 3;
+    }
   }
   tornado.dangerRadius = TORNADO_DANGER_RADIUS * size;
   tornado.probeRadius = TORNADO_PROBE_RADIUS * size;
@@ -5376,7 +5396,7 @@ const TORNADO_DEBRIS_TYPES = [
   { geometry: new THREE.CylinderGeometry(0.06, 0.06, 1.2, 5), color: 0x626970, massScale: 0.7, riseScale: 0.8 }
 ];
 function createTornadoDebrisSystem(tornadoClass, group) {
-  const totalCount = Math.max(12, Math.round(18 + tornadoClass.size * 10));
+  const totalCount = Math.max(12, Math.round(12 + tornadoClass.size * 6));
   const perType = Math.max(4, Math.round(totalCount / TORNADO_DEBRIS_TYPES.length));
   const meshes = [];
   const data = [];
@@ -5480,14 +5500,14 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     : { colorTop: 0x707477, colorBottom: 0x64686b, turbulence: 0.42, twist: 3.2, seed, opacity: 1 });
   const funnelGeometry = isRope
     ? new THREE.CylinderGeometry(1, 1, ROPE_HEIGHT, 24, 48, true)   // unit radius, straight pipe
-    : new THREE.CylinderGeometry(35, 10, 85, 56, 48, true);
+    : new THREE.CylinderGeometry(35, 10, 85, 44, 36, true);
   const funnel = new THREE.Mesh(funnelGeometry, outerFunnelMaterial);
   funnel.position.y = isRope ? ROPE_HEIGHT / 2 : 42.5;
-  funnel.castShadow = true;
+  funnel.castShadow = false;
   funnel.receiveShadow = false;
   group.add(funnel);
   const dustMaterial = buildDustMaterial(seed + 71);
-  const tornadoDust = new THREE.Mesh(new THREE.CylinderGeometry(22.2, 4.0, 2.2, 80, 6, true), dustMaterial);
+  const tornadoDust = new THREE.Mesh(new THREE.CylinderGeometry(22.2, 4.0, 2.2, 48, 4, true), dustMaterial);
   tornadoDust.position.y = 1.1;
   group.add(tornadoDust);
   const hazeMaterial = new THREE.MeshBasicMaterial({ color: 0xcdd6e0, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false });
@@ -5536,17 +5556,26 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     const puffsInShell = isTinySubtornado
       ? Math.round(16 + s * 5)
       : Math.round(50 + s * 18);
+    const puffInstances = new THREE.InstancedMesh(tornadoCloudGeometry, cloudShellMaterials[s], puffsInShell);
+    puffInstances.castShadow = false;
+    puffInstances.receiveShadow = false;
+    const puffMatrix = new THREE.Matrix4();
+    const puffQuaternion = new THREE.Quaternion();
+    const puffPosition = new THREE.Vector3();
+    const puffScaleVector = new THREE.Vector3();
     for (let i = 0; i < puffsInShell; i++) {
-      const puff = new THREE.Mesh(tornadoCloudGeometry, cloudShellMaterials[s]);
       const angle = Math.random() * Math.PI * 2;
       const radius = THREE.MathUtils.randFloat(radiusMin, radiusMax);
       const heightJitter = THREE.MathUtils.randFloat(-8, 10) * (isTinySubtornado ? 0.6 : 1) - s * 1.3;
-      puff.position.set(Math.cos(angle) * radius, heightJitter, Math.sin(angle) * radius);
+      puffPosition.set(Math.cos(angle) * radius, heightJitter, Math.sin(angle) * radius);
       const puffScale = THREE.MathUtils.randFloat(1.2, 2.6) * (1 + s * 0.16);
-      puff.scale.set(puffScale, puffScale * THREE.MathUtils.randFloat(0.55, 0.85), puffScale * THREE.MathUtils.randFloat(0.85, 1.15));
-      puff.rotation.set(THREE.MathUtils.randFloatSpread(0.4), Math.random() * Math.PI * 2, THREE.MathUtils.randFloatSpread(0.4));
-      shellGroup.add(puff);
+      puffScaleVector.set(puffScale, puffScale * THREE.MathUtils.randFloat(0.55, 0.85), puffScale * THREE.MathUtils.randFloat(0.85, 1.15));
+      puffQuaternion.setFromEuler(new THREE.Euler(THREE.MathUtils.randFloatSpread(0.4), Math.random() * Math.PI * 2, THREE.MathUtils.randFloatSpread(0.4)));
+      puffMatrix.compose(puffPosition, puffQuaternion, puffScaleVector);
+      puffInstances.setMatrixAt(i, puffMatrix);
     }
+    puffInstances.instanceMatrix.needsUpdate = true;
+    shellGroup.add(puffInstances);
     shellGroup.position.y = 38;
     shellGroup.userData.rotationSpeed = (0.9 - s * 0.15) * (isTinySubtornado ? 0.7 : 1);
     shellGroup.userData.revealIndex = s;
@@ -5558,15 +5587,24 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
 
   const topShellGroup = new THREE.Group();
   const topPuffCount = isTinySubtornado ? 10 : 22;
+  const topPuffInstances = new THREE.InstancedMesh(tornadoCloudGeometry, cloudShellMaterials[0], topPuffCount);
+  topPuffInstances.castShadow = false;
+  topPuffInstances.receiveShadow = false;
+  const topPuffMatrix = new THREE.Matrix4();
+  const topPuffPosition = new THREE.Vector3();
+  const topPuffScale = new THREE.Vector3();
+  const topPuffQuaternion = new THREE.Quaternion();
   for (let i = 0; i < topPuffCount; i++) {
-    const topPuff = new THREE.Mesh(tornadoCloudGeometry, cloudShellMaterials[0]);
     const angle = Math.random() * Math.PI * 2;
     const radius = THREE.MathUtils.randFloat(2, 11);
-    topPuff.position.set(Math.cos(angle) * radius, THREE.MathUtils.randFloat(2, 9), Math.sin(angle) * radius);
-    topPuff.scale.set(THREE.MathUtils.randFloat(1.3, 2.2), THREE.MathUtils.randFloat(1.0, 1.7), THREE.MathUtils.randFloat(1.3, 2.2));
-    topPuff.rotation.y = Math.random() * Math.PI * 2;
-    topShellGroup.add(topPuff);
+    topPuffPosition.set(Math.cos(angle) * radius, THREE.MathUtils.randFloat(2, 9), Math.sin(angle) * radius);
+    topPuffScale.set(THREE.MathUtils.randFloat(1.3, 2.2), THREE.MathUtils.randFloat(1.0, 1.7), THREE.MathUtils.randFloat(1.3, 2.2));
+    topPuffQuaternion.setFromEuler(new THREE.Euler(0, Math.random() * Math.PI * 2, 0));
+    topPuffMatrix.compose(topPuffPosition, topPuffQuaternion, topPuffScale);
+    topPuffInstances.setMatrixAt(i, topPuffMatrix);
   }
+  topPuffInstances.instanceMatrix.needsUpdate = true;
+  topShellGroup.add(topPuffInstances);
   topShellGroup.position.y = 44;
   topShellGroup.userData.rotationSpeed = 1.1;
   topShellGroup.userData.revealIndex = 0;
@@ -6208,7 +6246,6 @@ menuToggle.addEventListener('click', () => {
 });
 
 const fullscreenButton = document.getElementById('fullscreenButton');
-const timeSkipButton = document.getElementById('timeSkipButton');
 const settingsButton = document.getElementById('settingsButton');
 const settingsPanel = document.getElementById('settingsPanel');
 const savedSettings = (() => { try { return JSON.parse(localStorage.getItem('gameSettings') || '{}'); } catch { return {}; } })();
@@ -6228,8 +6265,8 @@ const renderDistanceValue = document.getElementById('renderDistanceValue');
 let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || 1, 0.5, 2);
 const GRAPHICS_QUALITY = {
   low: { maxPixelRatio: 0.7, shadows: false, shadowMapSize: 512, shadowType: THREE.PCFShadowMap },
-  mid: { maxPixelRatio: 1, shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFShadowMap },
-  high: { maxPixelRatio: 2, shadows: true, shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap }
+  mid: { maxPixelRatio: 1, shadows: true, shadowMapSize: 768, shadowType: THREE.PCFShadowMap },
+  high: { maxPixelRatio: 1.5, shadows: true, shadowMapSize: 1536, shadowType: THREE.PCFShadowMap }
 };
 let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : 'high';
 function applyGraphicsQuality(quality) {
@@ -6307,7 +6344,6 @@ document.getElementById('deleteAccountButton').addEventListener('click', async (
     window.location.href = '/';
   } catch (error) { alert(`Could not delete account: ${error.message}`); }
 });
-if (timeSkipButton) timeSkipButton.addEventListener('click', () => { dayTimeHours = (dayTimeHours + 3) % 24; });
 fullscreenButton.addEventListener('click', async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -6973,7 +7009,9 @@ function updateTornadoVisuals(tornado, dt) {
     tornado.hpShroud.rotation.y += dt * 0.5 * tornado.spinDirection;
   }
   applyRopeShape(tornado, dt);
-  const bottomFrac = Math.max(0.9 * (1 - tornado.touchdownProgress), tornado.liftProgress);
+  // Keep the funnel grounded while it forms. Clipping its lower 90% made
+  // newly scaled tornadoes appear to hang high above the terrain.
+  const bottomFrac = tornado.liftProgress;
   const outerU = tornado.funnel.material.uniforms;
   outerU.uTime.value = tornado.age;
   outerU.uBottomFrac.value = bottomFrac;
@@ -7098,7 +7136,7 @@ function updateTornado(dt) {
       if (tornado.subVortices?.length) {
         const isMajorTornado = tornado.class.size >= 1.25;
         const lifecycleFactor = THREE.MathUtils.lerp(0.4, 1, tornado.lifecycleStrength);
-        const bottomFrac = Math.max(0.9 * (1 - tornado.touchdownProgress), tornado.liftProgress);
+        const bottomFrac = tornado.liftProgress;
         for (let v = 0; v < tornado.subVortices.length; v++) {
           const vortex = tornado.subVortices[v];
           vortex.angle += dt * vortex.orbitSpeed * tornado.spinDirection;

@@ -314,11 +314,10 @@ const HTML = String.raw`
     <button id="menuToggle" class="rocker" aria-expanded="true" aria-label="Hide menu">×</button>
     <nav id="hudMenu" class="plate rail" aria-label="Game menu">
       <div class="plate id-plate">
-        <div class="clock-row"><span class="legend">Local time</span><span class="lcd" id="clockValue">10:00AM</span></div>
+        <div class="clock-row"><span class="legend">World time</span><span class="lcd" id="clockValue">10:00AM</span></div>
       </div>
       <button id="garageButton" class="rail-btn"><span class="actionGlyph">🚗</span><span class="rail-cap">Garage</span></button>
       <button id="probeShopButton" class="rail-btn"><span class="actionGlyph">📡</span><span class="rail-cap">Probes</span></button>
-      <button id="timeSkipButton" class="rail-btn"><span class="actionGlyph">☀️</span><span class="rail-cap">+3 hours</span></button>
       <button id="fullscreenButton" class="rail-btn" aria-label="Enter fullscreen"><span class="actionGlyph">⛶</span><span class="rail-cap">Screen</span></button>
       <button id="settingsButton" class="rail-btn" aria-label="Open settings" aria-expanded="false"><span class="actionGlyph" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span class="rail-cap">Settings</span></button>
       <section id="settingsPanel" class="plate hidden" aria-label="Settings">

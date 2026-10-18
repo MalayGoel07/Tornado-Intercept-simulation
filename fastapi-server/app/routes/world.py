@@ -13,4 +13,4 @@ _WORLD_SEED = int(time.time())
 
 @router.get("/seed")
 def get_world_seed():
-    return {"seed": _WORLD_SEED}
+    return {"seed": _WORLD_SEED, "serverTimeMs": int(time.time() * 1000)}
