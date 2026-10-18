@@ -14,8 +14,6 @@ import { createRepairSystem } from './repairShop.js';
 import { createFuelSystem } from './Fuel.js';
 import {getDevColorTime,createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,addDevTag,hasDevVehicleAccess,getLocalUid,grantDevVehicleToUid,revokeDevVehicleFromUid,updateDevInterceptorRainbow,setDevVehicleAccess,DEV_UID_ALLOWLIST} from './DevEvent.js';
 import {API_BASE_URL, loadPlayer, queueSave, grantDevFriendToPlayer, deletePlayer } from './api.js';
-import {createReputationSystem} from './reputation.js';
-import {createAchievementSystem} from './achievment.js';
 import { createNetworkSystem } from './network.js';
 import { createRemotePlayerRenderer } from './remotePlayers.js';
 import { createRemoteProbeRenderer } from './remoteProbes.js';
@@ -260,7 +258,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.shadowMap.autoUpdate = true;
+// Refresh dynamic shadows at 30 Hz to keep moving shadows smooth without a full update every frame.
+renderer.shadowMap.autoUpdate = false;
 document.body.style.position = 'relative';
 document.body.appendChild(renderer.domElement);
 const windowDrops = createWindowDrops(renderer.domElement.parentElement);
@@ -874,9 +873,14 @@ grid.visible = false;
 scene.add(grid);
 const structures = [];
 const largeDebris = [];
-const HOUSE_CAP = 50;
-const NORTH_CITY_HOUSE_CAP = 32;
-const HOUSE_RESPAWN_INTERVAL = 90;
+// Bound flying debris so a tornado moving through a populated area cannot
+// flood the scene with thousands of independently simulated meshes.
+const MAX_LARGE_DEBRIS = 280;
+const MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME = 24;
+let largeDebrisSpawnsThisFrame = 0;
+const HOUSE_CAP = 40;
+const NORTH_CITY_HOUSE_CAP = 25;
+const HOUSE_RESPAWN_INTERVAL = 120;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 6.5 };
 const CITY_ROAD_REGIONS = [REGIONS.mainCity, REGIONS.northCity];
 const RING_ROAD_RADIUS = 450;
@@ -898,6 +902,7 @@ const ROAD_CURB_WIDTH = 0.2;
 const ROAD_GUTTER_WIDTH = 0.34;
 const ZEBRA_CROSSING_WIDTH = 3.1;
 let houseRespawnTimer = 0;
+let houseRespawnPending = false;
 const asphaltTexture = createSurfaceTexture('#383c40', ['#22262a', '#4c5052', '#5b5c58'], 48, 4);
 const roadMaterial = new THREE.MeshStandardMaterial({ color: 0xb4b4b0, map: asphaltTexture, roughness: 0.95 });
 const roadLineMaterial = new THREE.MeshStandardMaterial({ color: 0xd7c979, roughness: 0.8 });
@@ -2408,6 +2413,7 @@ function createLargeDebris(position, strength) {
   else if (strength >= 4) { sizeMultiplier = 0.38; minCount = 2; maxCount = 5; }
   const count = THREE.MathUtils.clamp(Math.round(3 + strength * 1.5), minCount, maxCount);
   for (let i = 0; i < count; i++) {
+    if (largeDebris.length >= MAX_LARGE_DEBRIS || largeDebrisSpawnsThisFrame >= MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME) break;
     const debris = new THREE.Mesh(
       new THREE.BoxGeometry(THREE.MathUtils.randFloat(0.45, 1.4) * sizeMultiplier, THREE.MathUtils.randFloat(0.35, 1.1) * sizeMultiplier, THREE.MathUtils.randFloat(0.45, 1.4) * sizeMultiplier),
       new THREE.MeshStandardMaterial({ color: i % 2 ? 0x5e5146 : 0x747b7d, roughness: 1 })
@@ -2418,6 +2424,7 @@ function createLargeDebris(position, strength) {
     debris.userData.spin = new THREE.Vector3(THREE.MathUtils.randFloatSpread(10), THREE.MathUtils.randFloatSpread(10), THREE.MathUtils.randFloatSpread(10));
     scene.add(debris);
     largeDebris.push({ mesh: debris, life: THREE.MathUtils.randFloat(4, 7) });
+    largeDebrisSpawnsThisFrame++;
   }
 }
 function createHouseDebris(building, tornado) {
@@ -2431,6 +2438,7 @@ function createHouseDebris(building, tornado) {
   const windStrength = { EF3: 10, EF4: 17, EF5: 25 ,EF6: 40}[tornado.class.name] || 8;
   const worldRotation = building.getWorldQuaternion(new THREE.Quaternion());
   function addFragment(localPosition, dimensions, material, life = THREE.MathUtils.randFloat(5, 9)) {
+    if (largeDebris.length >= MAX_LARGE_DEBRIS || largeDebrisSpawnsThisFrame >= MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME) return;
     const fragment = new THREE.Mesh(new THREE.BoxGeometry(dimensions.x, dimensions.y, dimensions.z), material.clone());
     building.localToWorld(fragment.position.copy(localPosition));
     fragment.quaternion.copy(worldRotation);
@@ -2441,10 +2449,11 @@ function createHouseDebris(building, tornado) {
     fragment.userData.tornado = tornado;
     scene.add(fragment);
     largeDebris.push({ mesh: fragment, life });
+    largeDebrisSpawnsThisFrame++;
   }
   const floors = 2;
-  const acrossFront = Math.max(3, Math.round(width / 3));
-  const acrossSide = Math.max(3, Math.round(depth / 3));
+  const acrossFront = THREE.MathUtils.clamp(Math.round(width / 5), 2, 3);
+  const acrossSide = THREE.MathUtils.clamp(Math.round(depth / 5), 2, 3);
   for (let level = 0; level < floors; level++) {
     const y = height * ((level + 0.5) / floors);
     for (let i = 0; i < acrossFront; i++) {
@@ -2458,12 +2467,12 @@ function createHouseDebris(building, tornado) {
       addFragment(new THREE.Vector3(width / 2, y, z), new THREE.Vector3(0.28, height / floors * 0.9, depth / acrossSide * 0.92), wallMaterial);
     }
   }
-  for (let i = 0; i < 8; i++) {
-    const angle = i / 8 * Math.PI * 2;
+  for (let i = 0; i < 4; i++) {
+    const angle = i / 4 * Math.PI * 2;
     const radius = THREE.MathUtils.randFloat(0.15, 0.55) * Math.max(width, depth);
     addFragment(new THREE.Vector3(Math.cos(angle) * radius, height + THREE.MathUtils.randFloat(0.6, 1.8), Math.sin(angle) * radius), new THREE.Vector3(THREE.MathUtils.randFloat(1.2, 2.5), 0.16, THREE.MathUtils.randFloat(1.2, 2.5)), roofMaterial, THREE.MathUtils.randFloat(6, 10));
   }
-  for (let i = 0; i < 6; i++) addFragment(new THREE.Vector3(THREE.MathUtils.randFloatSpread(width * 0.35), THREE.MathUtils.randFloat(height * 0.3, height * 0.8), depth / 2 + 0.08), new THREE.Vector3(THREE.MathUtils.randFloat(0.2, 0.5), THREE.MathUtils.randFloat(0.2, 0.5), 0.035), windowMaterial, THREE.MathUtils.randFloat(2, 4));
+  for (let i = 0; i < 3; i++) addFragment(new THREE.Vector3(THREE.MathUtils.randFloatSpread(width * 0.35), THREE.MathUtils.randFloat(height * 0.3, height * 0.8), depth / 2 + 0.08), new THREE.Vector3(THREE.MathUtils.randFloat(0.2, 0.5), THREE.MathUtils.randFloat(0.2, 0.5), 0.035), windowMaterial, THREE.MathUtils.randFloat(2, 4));
 }
 function updateLargeDebris(dt) {
   for (let i = largeDebris.length - 1; i >= 0; i--) {
@@ -2546,6 +2555,7 @@ function updateStreetLamps(dt){
   }
 }
 function updateStructures(dt) {
+  largeDebrisSpawnsThisFrame = 0;
   const tornadoDamageRate = { EF1: 0.08, EF2: 0.22, EF3: 0.6, EF4: 1.4, EF5: 3.2, EF6: 7 };
   for (const structure of structures) {
     if (structure.type === 'road' || structure.type === 'laboratory') continue;
@@ -2610,15 +2620,22 @@ function updateStructures(dt) {
   windmillRespawnTimer += dt;
   if (windmillRespawnTimer >= WINDMILL_RESPAWN_INTERVAL) {
     windmillRespawnTimer = 0;
-    while (windmills.filter(w => !w.destroyed).length < WINDMILL_CAP && addWindmill()) {}
+    windmillRespawnPending = true;
   }
-  if (houseRespawnTimer < HOUSE_RESPAWN_INTERVAL) return;
-  houseRespawnTimer = 0;
-  houseRespawnTimer = 0;
-  houseManager.respawn(s =>
-    !tornadoes.some(t => Math.hypot(s.x - t.group.position.x, s.z - t.group.position.z) <= t.dangerRadius + 40) &&
-    Math.hypot(s.x - vehicle.position.x, s.z - vehicle.position.z) > 60   // no pop-in in front of the player
-  );
+  if (houseRespawnTimer >= HOUSE_RESPAWN_INTERVAL) {
+    houseRespawnTimer = 0;
+    houseRespawnPending = true;
+  }
+  if (windmillRespawnPending) {
+    const activeWindmills = windmills.reduce((count, w) => count + !w.destroyed, 0);
+    if (activeWindmills >= WINDMILL_CAP || !addWindmill()) windmillRespawnPending = false;
+  }
+  if (houseRespawnPending) {
+    const spawned = houseManager.respawn(s =>
+      !tornadoes.some(t => Math.hypot(s.x - t.group.position.x, s.z - t.group.position.z) <= t.dangerRadius + 40) &&
+      Math.hypot(s.x - vehicle.position.x, s.z - vehicle.position.z) > 60, 1);
+    if (!spawned) houseRespawnPending = false;
+  }
 }
 const cloudLayer = new THREE.Group();
 scene.add(cloudLayer);
@@ -3004,7 +3021,7 @@ function updateWetGround(dt) {
 }
   if (w <= 0.05) return;
   wetEnvTimer += dt;
-  if (wetEnvTarget && wetEnvTimer < 6) return;
+  if (wetEnvTarget && wetEnvTimer < 30) return;
   wetEnvTimer = 0;
   const next = wetPMREM.fromScene(wetEnvScene, 0, 1, 100);
   const first = !wetEnvTarget;
@@ -3164,17 +3181,6 @@ if (!userId) {
   window.location.replace('../index.html');
   throw new Error('Missing player uid');
 }
-const reputationSystem=createReputationSystem({userId});
-const achievementSystem=createAchievementSystem({
-  userId,
-  reputation:reputationSystem,
-  onSecretVehicleUnlock:(vehicleId)=>{
-    if(vehicleId!=='rainbow-neon-led-tornado-interceptor')return;
-    if(!unlockedTiers.includes(DEV_TIER_INDEX))unlockedTiers.push(DEV_TIER_INDEX);
-    setDevVehicleAccess(true);
-    queueSave(userId,snapshotForSave);
-  }
-});
 let playerSaveLoaded = false;
 const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')).then((save) => {
 
@@ -3208,14 +3214,6 @@ const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')
     ) {
         unlockedTiers.push(DEV_TIER_INDEX);
     }
-
-    reputationSystem.load(
-        save.extra?.reputation
-    );
-
-    achievementSystem.load(
-        save.extra?.achievements
-    );
 
     const savedTierIndex = needsTierIndexMigration
       ? remapLegacyTierIndex(save.currentTierIndex, save.extra?.vehicleTierOrderVersion)
@@ -5657,8 +5655,8 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     return tornado;
 
 }
-const TREE_CAP = 600;
-const VEGETATION_RESPAWN_INTERVAL = 90;
+const TREE_CAP = 300;
+const VEGETATION_RESPAWN_INTERVAL = 120;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
 const treeTrunkGeometry=new THREE.CylinderGeometry(0.22,0.34,3.5,6,1);
@@ -5673,6 +5671,7 @@ const TREE_FLIGHT_SPEED_BY_CLASS = {EF1: 0,EF2: 2,EF3: 10,EF4: 50,EF5: 100,};
 const TREE_FLIGHT_LIFT_BY_CLASS = {EF1: 20,EF2: 30,EF3: 40,EF4: 60,EF5: 80,};
 const TREE_FLIGHT_DURATION = 6;
 let vegetationRespawnTimer = 0;
+let vegetationRespawnPending = false;
 function isVegetationPositionClear(position) {
   if (serviceLayout.isInLot(position.x, position.z, 6)) return false;
   if (isRiverOrLakeAt(position.x, position.z)) return false;
@@ -5809,14 +5808,20 @@ function updateVegetation(dt){
     }
   }
   vegetationRespawnTimer+=dt;
-  if(vegetationRespawnTimer<VEGETATION_RESPAWN_INTERVAL)return;
-  vegetationRespawnTimer=0;
-  while(trees.length<TREE_CAP&&addTree()){}
+  if(vegetationRespawnTimer>=VEGETATION_RESPAWN_INTERVAL){
+    vegetationRespawnTimer=0;
+    vegetationRespawnPending=true;
+  }
+  if(vegetationRespawnPending){
+    const added=trees.length<TREE_CAP&&addTree();
+    if(!added||trees.length>=TREE_CAP)vegetationRespawnPending=false;
+  }
 }
 const WINDMILL_CAP = 24, WINDMILL_RESPAWN_INTERVAL = 120;
 const windmills = [];
 const windmillClusterSites = [];
 let windmillRespawnTimer = 0;
+let windmillRespawnPending = false;
 const windmillTowerMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.55, metalness: 0.1 });
 const windmillNacelleMat = new THREE.MeshStandardMaterial({ color: 0xd2d2cc, roughness: 0.5, metalness: 0.15 });
 const windmillBladeMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.4 });
@@ -5934,11 +5939,6 @@ const probeResearch = createProbeResearch({
   addCoins: (amount) => { coins += amount; updateCoinsUI(); },
   getVehiclePosition: () => vehicle.position,
   retrieveProbe: (p) => retrieveProbe(p),
-  onProbeCore: (t,p) => {
-    achievementSystem.record('probe-core',{className:t.class?.name});
-    reputationSystem.record('tornado-core',{className:t.class?.name});
-    queueSave(userId,snapshotForSave);
-  },
   reportProbeReward: (p, reward) => {
     if (p.networkId) networkSystem.finishProbe(p.networkId, reward);
   }
@@ -6128,7 +6128,6 @@ function tryDropProbe(){
   networkSystem.deployProbe(probeEntry.networkId, activeProbeType, marker.position.x, marker.position.z);
   probeMarkers.push(probeEntry);
   probeResearch.attach(probeEntry);
-  reputationSystem.record('probe-deploy',{probeType:activeProbeType});
   queueSave(userId,snapshotForSave);
 }
 function retrieveProbe(p){
@@ -6230,7 +6229,7 @@ let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.render
 const GRAPHICS_QUALITY = {
   low: { maxPixelRatio: 0.7, shadows: false, shadowMapSize: 512, shadowType: THREE.PCFShadowMap },
   mid: { maxPixelRatio: 1, shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFShadowMap },
-  high: { maxPixelRatio: 3, shadows: true, shadowMapSize: 4096, shadowType: THREE.PCFSoftShadowMap }
+  high: { maxPixelRatio: 2, shadows: true, shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap }
 };
 let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : 'high';
 function applyGraphicsQuality(quality) {
@@ -6810,8 +6809,6 @@ function updateVehicle(dt) {
     const inNearbyZone = distance > tierDangerRadius && distance <= tierNearbyRadius;
     if(inDangerZone&&!tornado.intercepted){
       tornado.intercepted=true;
-      reputationSystem.record('interception',{className:tornado.class.name});
-      achievementSystem.record('interception',{className:tornado.class.name});
     }
     if(inDangerZone || inNearbyZone){
       tornado.damageTimer += dt;
@@ -7128,18 +7125,6 @@ function updateTornado(dt) {
         }
       }
       if (tornado.state === 'removed') {
-        if(tornado.intercepted&&!tornado.parent&&tornado.class?.name==='EF4'&&vehicle.health>0){
-          reputationSystem.record('dangerous-survival',{className:'EF4'});
-          achievementSystem.record('encounter-complete',{className:'EF4',destroyed:false,healthPercent:(vehicle.health/vehicle.maxHealth)*100});
-          queueSave(userId,snapshotForSave);
-        }
-        if(tornado.intercepted&&!tornado.parent&&vehicle.health>0){
-          const healthPercent=(vehicle.health/vehicle.maxHealth)*100;
-          if(healthPercent<10){
-            achievementSystem.record('encounter-complete',{className:tornado.class?.name,destroyed:false,healthPercent});
-            queueSave(userId,snapshotForSave);
-          }
-        }
         disposeObject3D(tornado.group);
         scene.remove(tornado.group);
         tornadoes.splice(i, 1);
@@ -7632,10 +7617,15 @@ function updateMinimap() {
 minimapCanvas.addEventListener('click', () => stormRadar.toggle());
 const cameraBasePosition = new THREE.Vector3();
 const cameraShakeOffset = new THREE.Vector3();
+const _cameraOffset = new THREE.Vector3();
+const _cameraDesired = new THREE.Vector3();
+const _cameraTornadoOffset = new THREE.Vector3();
 let cameraDistance = 13;
 const MIN_CAMERA_DISTANCE = 6;
 const MAX_CAMERA_DISTANCE = 35;
 const ZOOM_SPEED = 0.05;
+let shadowRefreshTimer = 0;
+const SHADOW_REFRESH_INTERVAL = 1 / 30;
 window.addEventListener('wheel', (event) => {
   cameraDistance += event.deltaY * ZOOM_SPEED;
   cameraDistance = THREE.MathUtils.clamp(cameraDistance,MIN_CAMERA_DISTANCE,MAX_CAMERA_DISTANCE);
@@ -7643,8 +7633,8 @@ window.addEventListener('wheel', (event) => {
 function updateCamera(dt) {
   const cameraAngle = vehicle.heading + cameraYaw;
   const horizontalDistance = Math.cos(cameraPitch) * cameraDistance;
-  const camOffset = new THREE.Vector3(-Math.sin(cameraAngle) * horizontalDistance, 4 + Math.sin(cameraPitch) * cameraDistance, -Math.cos(cameraAngle) * horizontalDistance);
-  const desired = vehicle.position.clone().add(camOffset);
+  _cameraOffset.set(-Math.sin(cameraAngle) * horizontalDistance, 4 + Math.sin(cameraPitch) * cameraDistance, -Math.cos(cameraAngle) * horizontalDistance);
+  const desired = _cameraDesired.copy(vehicle.position).add(_cameraOffset);
   cameraBasePosition.lerp(desired, 1 - Math.exp(-8 * dt));
   const cameraGroundY = Math.max(
     terrainHeightAt(cameraBasePosition.x, cameraBasePosition.z),
@@ -7653,7 +7643,7 @@ function updateCamera(dt) {
   cameraBasePosition.y = Math.max(cameraBasePosition.y, cameraGroundY + 1.5);
   let shakeAmount = 0;
   tornadoes.forEach((tornado) => {
-    const offset = vehicle.position.clone().sub(tornado.group.position);
+    const offset = _cameraTornadoOffset.copy(vehicle.position).sub(tornado.group.position);
     offset.y = 0;
     const distance = offset.length();
     const isViolentTornado = ['EF4','EF5','EF6'].includes(tornado.class.name);
@@ -7730,11 +7720,7 @@ function snapshotForSave(){
     vehicleHealth:vehicle.health,
     redeemedCodes,
     probeInventory,
-    extra:{
-      reputation:reputationSystem.snapshot(),
-      achievements:achievementSystem.snapshot(),
-      vehicleTierOrderVersion: VEHICLE_TIER_ORDER_VERSION
-    }
+    extra:{ vehicleTierOrderVersion: VEHICLE_TIER_ORDER_VERSION }
   };
 }
 
@@ -7784,9 +7770,6 @@ function mountDevControls() {
 
 mountDevControls();
 
-achievementSystem.mountUI();
-reputationSystem.render();
-
 function mountDevGiftPanel(){
   if(document.getElementById('devGiftPanel'))return;
   const sidebar=document.getElementById('devSidebar');
@@ -7795,9 +7778,9 @@ function mountDevGiftPanel(){
   const panel=document.createElement('div');
   panel.id='devGiftPanel';
   panel.innerHTML=`
-    <div class="devColumnTitle" style="margin-top:16px;">DEV'S FRIENDS</div>
+    <div class="devColumnTitle" style="margin-top:16px;">DEV VEHICLE ACCESS</div>
     <input id="devGiftUserId" type="text" placeholder="Enter Player User ID" autocomplete="off">
-    <button id="devGiftButton">🎁 GIVE DIV!</button>
+    <button id="devGiftButton">GRANT ACCESS</button>
     <div id="devGiftStatus"></div>
   `;
 
@@ -7849,15 +7832,15 @@ function mountDevGiftPanel(){
       return;
     }
 
-    status.textContent='Granting DEV access...';
+    status.textContent='Granting vehicle access...';
     button.disabled=true;
 
     try{
       const result = await grantDevFriendToPlayer(targetUserId);
       if(result.alreadyUnlocked){
-        status.textContent='⚠️ DEV’S FRIENDS already unlocked.';
+        status.textContent='⚠️ This player already has access.';
       }else{
-        status.textContent='🌈 DEV’S FRIENDS granted successfully!';
+        status.textContent='✅ Vehicle access granted.';
         input.value='';
       }
     }catch(error){
@@ -7955,6 +7938,13 @@ function animate() {
   }
   stormRadar.update(dt);
   updateCamera(dt);
+  if (renderer.shadowMap.enabled) {
+    shadowRefreshTimer += dt;
+    if (shadowRefreshTimer >= SHADOW_REFRESH_INTERVAL) {
+      shadowRefreshTimer %= SHADOW_REFRESH_INTERVAL;
+      renderer.shadowMap.needsUpdate = true;
+    }
+  }
   composer.render();
   if (!gameReady) {
     gameReady = true;

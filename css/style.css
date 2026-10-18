@@ -1212,11 +1212,6 @@ button { font-family: inherit; }
   pointer-events:auto;
 }
 
-#stormReputationBox{
-  pointer-events:auto;
-  position:relative;
-}
-
 button,
 input,
 select,

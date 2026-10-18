@@ -41,7 +41,6 @@ This repo is a "vibe-coded" storm-chasing prototype with a live game world, pers
 │   ├── remotePlayers.js
 │   ├── remoteProbes.js
 │   ├── repairShop.js
-│   ├── reputation.js
 │   ├── roads.js
 │   ├── streetFurniture.js
 │   ├── tutorial.js

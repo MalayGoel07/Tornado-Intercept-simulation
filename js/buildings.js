@@ -460,14 +460,17 @@ export function createHouseManager({ addBuilding, structures, slots }) {
   const spawn = (s) => live.set(s, addBuilding(new THREE.Vector3(s.x, 0, s.z), s.width, s.depth, s.height, s.materialIndex, s.rotation, s.drive, s.cityId));
   return {
     populate() { slots.forEach(spawn); },
-    respawn(canRespawn = () => true) {
+    respawn(canRespawn = () => true, maxSpawns = Infinity) {
+      let spawned = 0;
       for (const s of slots) {
         const rec = live.get(s);
         if (rec && !rec.destroyed) continue;
         if (!canRespawn(s)) continue;
         if (rec) { const i = structures.indexOf(rec); if (i >= 0) structures.splice(i, 1); }
         spawn(s);
+        if (++spawned >= maxSpawns) break;
       }
+      return spawned;
     }
   };
 }

@@ -486,13 +486,11 @@ function enhance() {
 }
 
 // Anything left over from the old HUD that I don't know the id of: list a CSS selector for it here.
-// Also catches elements other modules (reputation, achievements, radar...) add after load.
+// Also catches elements other modules add after load.
 // Selectors are guesses; run the finder snippet in the console, then put the real ones in.
 const LEGACY_HIDE = [
   '[id*="speedo" i]', '[class*="speedo" i]',
   '[id*="nearest" i]', '[class*="nearest" i]',
-  '[id*="xp" i]', '[class*="xp" i]',
-  '[id*="reputation" i]', '[class*="reputation" i]',
 ];
 
 function sweepLegacy() {

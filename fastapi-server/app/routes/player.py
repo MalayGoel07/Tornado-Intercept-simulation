@@ -1,8 +1,6 @@
 import os
 import re
 import secrets
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, HTTPException, Header
 from pymongo.errors import DuplicateKeyError
 from pwdlib import PasswordHash
@@ -316,35 +314,16 @@ def grant_dev_friend(user_id: str, authorization: str | None = Header(default=No
     if doc is None:
         raise HTTPException(status_code=404, detail="Player not found")
 
-    extra = doc.get("extra") or {}
-    achievements = extra.get("achievements") or {}
-    data = achievements.get("achievements") or {}
-
-    if data.get("devs-friends", {}).get("unlocked"):
+    already_unlocked = bool(doc.get("devVehicleAccess"))
+    if already_unlocked:
         return {
             "granted": False,
             "alreadyUnlocked": True,
             "player": {k: v for k, v in doc.items() if k != "passwordHash"},
         }
-
-    data["devs-friends"] = {
-        "unlocked": True,
-        "unlockedAt": datetime.now(timezone.utc).isoformat(),
-        "unlockedSession": "DEV-GRANT",
-        "secret": True,
-        "reward": {
-            "reputation": 0,
-            "vehicle": "rainbow-neon-led-tornado-interceptor",
-            "nameplate": "DEV'S FRIENDS",
-        },
-        "event": {"type": "dev-grant"},
-    }
-    achievements["achievements"] = data
-    extra["achievements"] = achievements
-
     players_collection.update_one(
         {"userId": user_id},
-        {"$set": {"extra": extra, "devVehicleAccess": True}},
+        {"$set": {"devVehicleAccess": True}},
     )
 
     updated = players_collection.find_one({"userId": user_id}, {"_id": 0, "passwordHash": 0})
