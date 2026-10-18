@@ -779,8 +779,40 @@ function createRiverBankRails() {
 }
 const groundSize = 2200;
 const GROUND_TEXTURE_TILE_M = groundSize / 36;
-const groundTexture = createSurfaceTexture('#31472a', ['#1e301d', '#49623b', '#6e7540'], 1, 1);
-const groundMaterial = new THREE.MeshStandardMaterial({ color: 0x6f8562, map: groundTexture, roughness: 0.92, metalness: 0.02 });
+function createGroundTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#71804b';
+  ctx.fillRect(0, 0, 256, 256);
+  const patchColors = ['#665d43', '#897653', '#5c6042', '#687d45', '#7f914e', '#526d3e', '#8a9853', '#5e7542', '#74834b'];
+  for (let i = 0; i < 150; i++) {
+    ctx.save();
+    ctx.translate(Math.random() * 256, Math.random() * 256);
+    ctx.rotate(Math.random() * Math.PI);
+    ctx.globalAlpha = 0.08 + Math.random() * 0.14;
+    ctx.fillStyle = patchColors[Math.floor(Math.random() * patchColors.length)];
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 5 + Math.random() * 24, 3 + Math.random() * 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  for (let i = 0; i < 3200; i++) {
+    ctx.globalAlpha = Math.random() * 0.2;
+    ctx.fillStyle = patchColors[Math.floor(Math.random() * patchColors.length)];
+    const size = Math.random() < 0.94 ? 1 : THREE.MathUtils.randInt(2, 4);
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, size, size);
+  }
+  ctx.globalAlpha = 1;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(1, 1);
+  texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return texture;
+}
+const groundTexture = createGroundTexture();
+const groundMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, map: groundTexture, roughness: 0.92, metalness: 0.02 });
 function addGroundTile(minX, maxX, minZ, maxZ, material = groundMaterial) {
   const width = maxX - minX, depth = maxZ - minZ;
   const centerX = (minX + maxX) / 2, centerZ = (minZ + maxZ) / 2;
@@ -1180,7 +1212,7 @@ const BYPASS_CURVE_SEGMENTS=[];
 function addRingRoadSegment(ax, az, bx, bz, width) {
   RING_ROAD_SEGMENTS.push({ ax, az, bx, bz, halfWidth: width / 2 });
 }
-function buildRingRoad(r) {
+function buildRingRoad(r, centerX = 0, centerZ = 0) {
   const c = [[-r, -r], [r, -r], [r, r], [-r, r], [-r, -r]];
   const radius = 46;
   const rounded = [];
@@ -1190,18 +1222,18 @@ function buildRingRoad(r) {
     const inZ = corner[1] + Math.sign(prev[1] - corner[1]) * radius;
     const outX = corner[0] + Math.sign(next[0] - corner[0]) * radius;
     const outZ = corner[1] + Math.sign(next[1] - corner[1]) * radius;
-    if (i === 0) rounded.push({ x: inX, z: inZ });
+    if (i === 0) rounded.push({ x: centerX + inX, z: centerZ + inZ });
     for (let k = 0; k <= 6; k++) {
       const u = k / 6, w = 1 - u;
       rounded.push({
-        x: w * w * inX + 2 * w * u * corner[0] + u * u * outX,
-        z: w * w * inZ + 2 * w * u * corner[1] + u * u * outZ
+        x: centerX + w * w * inX + 2 * w * u * corner[0] + u * u * outX,
+        z: centerZ + w * w * inZ + 2 * w * u * corner[1] + u * u * outZ
       });
     }
     const nextCorner = c[(i + 1) % 4];
     rounded.push({
-      x: nextCorner[0] - Math.sign(nextCorner[0] - corner[0]) * radius,
-      z: nextCorner[1] - Math.sign(nextCorner[1] - corner[1]) * radius
+      x: centerX + nextCorner[0] - Math.sign(nextCorner[0] - corner[0]) * radius,
+      z: centerZ + nextCorner[1] - Math.sign(nextCorner[1] - corner[1]) * radius
     });
   }
   for (let i = 0; i < rounded.length - 1; i++) {
@@ -1209,10 +1241,11 @@ function buildRingRoad(r) {
     RING_ROAD_SEGMENTS.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, halfWidth: RING_ROAD_WIDTH / 2 });
   }
   RING_ROAD_POLE_PATHS.push({ points: rounded, halfWidth: RING_ROAD_WIDTH / 2 });
-  roadKit.addPath(c.slice(0, 4).map(p => ({ x: p[0], z: p[1] })), { width: RING_ROAD_WIDTH, kind: 'rural', radius: 46, closed: true });
+  roadKit.addPath(c.slice(0, 4).map(p => ({ x: centerX + p[0], z: centerZ + p[1] })), { width: RING_ROAD_WIDTH, kind: 'rural', radius: 46, closed: true });
   // Random branched spurs near main city removed - ring stays clean.
 }
 buildRingRoad(RING_ROAD_RADIUS);
+buildRingRoad(RING_ROAD_RADIUS, REGIONS.northCity.centerX, REGIONS.northCity.centerZ);
 
 const BYPASS_CITY_CONNECTORS = [];
 function isPointOnRingRoad(x, z, margin = 0) {
@@ -1424,7 +1457,7 @@ function buildOffroadNetwork(){
   const V2=(x,z)=>new THREE.Vector2(x,z);
   const cityEdge=ROAD_LAYOUT.length/2, lip=RING_ROAD_WIDTH/2+0.5;
   // Paved city -> ring connectors (matches screenshot: asphalt + shoulder, not dirt).
-  // Perfect joints: same asphalt width as city streets (9.7), deep overlap into
+  // Perfect joints: same asphalt width as city streets, deep overlap into
   // city (+15m) and end exactly at ring centreline so the T has no gap or stub.
   // Small lift (+0.025) puts connector 1.5cm above city top (0.08) and 2.5cm
   // above ring (0.07) -> no z-fighting, step invisible from driving cam.
@@ -1433,11 +1466,12 @@ function buildOffroadNetwork(){
     const connW = ROAD_LAYOUT.halfWidth * 2, connLift = 0.06;
     const connOpts = { kind: 'rural', shoulder: 1.6, posts: false, rails: false, lamps: false };
     const cIn = cityEdge - 15, cOut = RING_ROAD_RADIUS; // ring centreline
-    for (const o of [-150, 0, 150]) {
-      addStraightRoad(V2(cIn, o), V2(cOut, o), connW, connLift, connOpts);
-      addStraightRoad(V2(-cIn, o), V2(-cOut, o), connW, connLift, connOpts);
-      addStraightRoad(V2(o, cIn), V2(o, cOut), connW, connLift, connOpts);
-      addStraightRoad(V2(o, -cIn), V2(o, -cOut), connW, connLift, connOpts);
+    for (const region of CITY_ROAD_REGIONS) for (const o of [-150, 0, 150]) {
+      const { centerX: cx, centerZ: cz } = region;
+      addStraightRoad(V2(cx + cIn, cz + o), V2(cx + cOut, cz + o), connW, connLift, connOpts);
+      addStraightRoad(V2(cx - cIn, cz + o), V2(cx - cOut, cz + o), connW, connLift, connOpts);
+      addStraightRoad(V2(cx + o, cz + cIn), V2(cx + o, cz + cOut), connW, connLift, connOpts);
+      addStraightRoad(V2(cx + o, cz - cIn), V2(cx + o, cz - cOut), connW, connLift, connOpts);
     }
   }
   const segmentCrossesWater=(a,b)=>{
@@ -1476,7 +1510,13 @@ function buildOffroadNetwork(){
   signAt(hwA,hwB,140,'NORTH CITY',km(hwA,hwB));
   signAt(hwB,hwA,140,'MAIN CITY',km(hwA,hwB));
 
-  addRoute([V2(-cityEdge,350),V2(-1100,350),V2(-1100,2850),V2(LAB_POSITION.x,LAB_POSITION.z)],'STORM LAB');
+  // Keep the lab approach outside the farm belts: run along the south edge,
+  // then use the west boundary and the open land north of the fields.
+  const labRoadJunction=V2(-2020,3000);
+  addRoute([V2(-RING_ROAD_RADIUS,0),V2(-850,0),V2(-850,-1030),V2(-2020,-1030),labRoadJunction],'STORM LAB');
+  // The north city reaches the same lab junction via open ground above the farms.
+  addRoute([V2(REGIONS.northCity.centerX,REGIONS.northCity.centerZ+RING_ROAD_RADIUS),V2(0,3000),labRoadJunction],'STORM LAB - NORTH CITY');
+  addRoute([labRoadJunction,V2(LAB_POSITION.x,3000),V2(LAB_POSITION.x,LAB_POSITION.z)]);
   addRoute([V2(cityEdge,350),V2(1100,350),V2(1100,2450)],'EAST VILLAGE');
   const northVillageBridgeRoute=[V2(1100,2450),NORTH_RIVER_BRIDGE.start,NORTH_RIVER_BRIDGE.end,V2(1400,2850)];
   VILLAGE_CONNECTOR_ROUTES.push(northVillageBridgeRoute);
@@ -2937,7 +2977,7 @@ metalnessFactor = mix(metalnessFactor, ${metal}, wetPud);`);
   material.needsUpdate = true;
 }
 applyWetShader(roadMaterial, { darken: 0.3, rough: 0.05, metal: 0.55, scale: 0.06 });
-applyWetShader(groundMaterial, { darken: 0.35, rough: 0.08, metal: 0.3, scale: 0.02 });
+applyWetShader(groundMaterial, { darken: 0.22, rough: 0.16, metal: 0.15, scale: 0.02 });
 
 const wetEnvScene = new THREE.Scene();
 const wetEnvSky = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 12), sunsetSkyMaterial); // shares the live sky uniforms
@@ -5599,7 +5639,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     return tornado;
 
 }
-const TREE_CAP = 200;
+const TREE_CAP = 600;
 const VEGETATION_RESPAWN_INTERVAL = 90;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
@@ -6549,6 +6589,13 @@ function resolveBypassCollision(){
   for(const side of BYPASS_SIDES){
     const {u,v}=bLocal(side,p.x,p.z);
     const axis=bAxis(side);
+    const vNX=axis==='x'?0:bSign(side),vNZ=axis==='x'?bSign(side):0;
+    const lateralSupport=Math.max(getVehicleSupport(vehicle,vNX,vNZ),getVehicleSupport(vehicle,-vNX,-vNZ));
+    const nearRamp=BYPASS_RAMP_US[side].some(ru=>Math.abs(u-ru)<=10);
+    const onRampApproach=nearRamp&&v>=-BYPASS.rampDepth-lateralSupport&&v<=lateralSupport;
+    // Both bypasses share the same along-road coordinate. Ignore the opposite
+    // side unless the vehicle is actually near its deck or one of its ramps.
+    if(!onRampApproach&&Math.abs(v)>BYPASS.width*0.5+lateralSupport)continue;
     const uNX=axis==='x'?1:0,uNZ=axis==='x'?0:1;
     const positiveUSupport=getVehicleSupport(vehicle,uNX,uNZ);
     const negativeUSupport=getVehicleSupport(vehicle,-uNX,-uNZ);
@@ -6560,8 +6607,6 @@ function resolveBypassCollision(){
       const w=bWorld(side,BYPASS.uMin+negativeUSupport,v);
       p.x=w.x;p.z=w.z;bumpVehicle(uNX,uNZ);
     }
-    const nearRamp=BYPASS_RAMP_US[side].some(ru=>Math.abs(u-ru)<=10);
-    const vNX=axis==='x'?0:bSign(side),vNZ=axis==='x'?bSign(side):0;
     const positiveOverrun=v+getVehicleSupport(vehicle,vNX,vNZ)-BYPASS.width*0.5;
     const negativeOverrun=-v+getVehicleSupport(vehicle,-vNX,-vNZ)-BYPASS.width*0.5;
     if(positiveOverrun>0&&!(nearRamp&&v<0)){
@@ -7327,7 +7372,7 @@ const stormRadar = createRadarMap({
   cityRegions: CITY_ROAD_REGIONS,
   roadLayout: ROAD_LAYOUT,
   roadSidewalkWidth: ROAD_SIDEWALK_WIDTH,
-  vehicle, tornadoes, structures, trees, probeMarkers,
+  vehicle, tornadoes, structures, probeMarkers,
   remotePlayers: networkSystem.remotePlayers,
   farmPlots:FARM_PLOTS,
   waterTanks:WATER_TANKS,

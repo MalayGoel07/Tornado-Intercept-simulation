@@ -153,7 +153,7 @@ export function createRadarMap(cfg) {
   const worldDepth = worldBounds.maxZ - worldBounds.minZ;
   const worldCenterX = (worldBounds.minX + worldBounds.maxX) / 2;
   const worldCenterZ = (worldBounds.minZ + worldBounds.maxZ) / 2;
-  const {vehicle,tornadoes,structures,trees,probeMarkers,farmPlots=[],waterTanks=[]}=cfg;
+  const {vehicle,tornadoes,structures,probeMarkers,farmPlots=[],waterTanks=[]}=cfg;
   const remotePlayers = cfg.remotePlayers || new Map();
   const roadLayout = cfg.roadLayout;
   const cityRegions = cfg.cityRegions || [{ centerX: 0, centerZ: 0 }];
@@ -765,12 +765,6 @@ export function createRadarMap(cfg) {
       const bw = Math.max(3, ((d && d.width) || 8) * k), bd = Math.max(3, ((d && d.depth) || 8) * k);
       c.save(); c.translate(X(s.object.position.x), Y(s.object.position.z)); c.rotate(-(s.object.rotation ? s.object.rotation.y : 0));
       c.fillRect(-bw / 2, -bd / 2, bw, bd); c.strokeRect(-bw / 2, -bd / 2, bw, bd); c.restore();
-    }
-    // trees
-    c.fillStyle = '#18503a';
-    for (const t of trees) {
-      if (!t || !t.position || (t.userData && t.userData.flight)) continue;
-      c.beginPath(); c.arc(X(t.position.x), Y(t.position.z), 1.6, 0, TAU); c.fill();
     }
     c.fillStyle='#665b32';
     for(const f of farmPlots){

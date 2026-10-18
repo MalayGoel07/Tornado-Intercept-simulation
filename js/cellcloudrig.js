@@ -26,13 +26,13 @@ const TUNE = {
 // inner -> outer. r0..r1 in deck radii, thick in metres. Colours/opacity are the main look knobs.
 // All shells share ONE colour matching the tornado's cluster cloud (main.js shellColors[0]).
 const SHELLS = [
-  { n: 52,  r0: 0.00, r1: 0.48, color: 0x858b90, opacity: 0.72, thick: 48 },
-  { n: 88,  r0: 0.25, r1: 0.60, color: 0x858b90, opacity: 0.66, thick: 44 },
-  { n: 126, r0: 0.50, r1: 0.85, color: 0x858b90, opacity: 0.58, thick: 38 },
-  { n: 164, r0: 0.75, r1: 1.00, color: 0x858b90, opacity: 0.48, thick: 32 }
+  { n: 52,  r0: 0.00, r1: 0.48, color: 0x969da2, opacity: 0.72, thick: 48 },
+  { n: 88,  r0: 0.25, r1: 0.60, color: 0x969da2, opacity: 0.66, thick: 44 },
+  { n: 126, r0: 0.50, r1: 0.85, color: 0x969da2, opacity: 0.58, thick: 38 },
+  { n: 164, r0: 0.75, r1: 1.00, color: 0x969da2, opacity: 0.48, thick: 32 }
 ];
 // Wall cloud stays shaded, but is lifted slightly so the supercell remains readable.
-const WALL = { n: 36, color: 0x70777d, opacity: 0.85 };
+const WALL = { n: 36, color: 0x858c91, opacity: 0.85 };
 
 const puffGeo = new THREE.SphereGeometry(1, 16, 12);
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
@@ -42,7 +42,7 @@ const rnd = THREE.MathUtils.randFloat;
 function makeMat(color, opacity) {
   return new THREE.MeshLambertMaterial({
     color, transparent: true, opacity, depthWrite: false, fog: false,
-    emissive: 0x08090a
+    emissive: 0x282b2e
   });
 }
 
