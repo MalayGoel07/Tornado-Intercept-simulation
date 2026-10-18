@@ -845,10 +845,10 @@ const largeDebris = [];
 const HOUSE_CAP = 50;
 const NORTH_CITY_HOUSE_CAP = 32;
 const HOUSE_RESPAWN_INTERVAL = 90;
-const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 4.85 };
+const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 6.5 };
 const CITY_ROAD_REGIONS = [REGIONS.mainCity, REGIONS.northCity];
 const RING_ROAD_RADIUS = 450;
-const BYPASS = { ringDist: 860, uMin: -760, uMax: 2960, deckY: 12, width: 16, rampBottomY: 0.08, pierSpacing: 42, rampUs: [-304, 304, 1975, 2425] };
+const BYPASS = { ringDist: 860, uMin: -760, uMax: 2960, deckY: 12, width: 20, rampBottomY: 0.08, pierSpacing: 42, rampUs: [-304, 304, 1975, 2425] };
 BYPASS.rampDepth = BYPASS.ringDist - RING_ROAD_RADIUS; // ramps land exactly on the ring road
 const BYPASS_DECK_SURFACE_Y = BYPASS.deckY + 0.35;
 const BYPASS_RAMP_SNAP_TOLERANCE = 2.4;
@@ -1471,8 +1471,8 @@ function buildOffroadNetwork(){
   const hwA=V2(0,RING_ROAD_RADIUS+lip), hwB=V2(0,REGIONS.northCity.centerZ-cityEdge);
   // Expressway overlaps ring + city edge: +0.08 lift kills z-fight vs ring (0.07).
   // 8cm step is invisible from car cam but depth buffer sees clear separation.
-  addStraightRoad(hwA,hwB,14,0.08,{lamps:true,posts:false});
-  EXPRESSWAY_SEGMENTS.push({a:hwA,b:hwB,halfWidth:7});
+  addStraightRoad(hwA,hwB,20,0.08,{lamps:true,posts:false});
+  EXPRESSWAY_SEGMENTS.push({a:hwA,b:hwB,halfWidth:10});
   signAt(hwA,hwB,140,'NORTH CITY',km(hwA,hwB));
   signAt(hwB,hwA,140,'MAIN CITY',km(hwA,hwB));
 
@@ -2221,8 +2221,8 @@ if (BYPASS_SPECIAL_RAMP) {
       [new THREE.Vector2(b.x, citySouthEdge), new THREE.Vector2(cityRoadX, citySouthEdge)]
     ];
     for (const [a, end] of expresswaySegments) {
-      addStraightRoad(a, end, 14, 0.08, { posts: false });
-      EXPRESSWAY_SEGMENTS.push({ a, b: end, halfWidth: 7 });
+      addStraightRoad(a, end, 20, 0.08, { posts: false });
+      EXPRESSWAY_SEGMENTS.push({ a, b: end, halfWidth: 10 });
     }
   }
 }
@@ -2315,6 +2315,16 @@ function poleSpotClear(x, z, allowCity = false) {
   if (Math.hypot((x - LAKE.centerX) / LAKE.radiusX, (z - LAKE.centerZ) / LAKE.radiusZ) < 1.3) return false;
   if (nearBypass(x, z, 8)) return false;
   if (!allowCity && CITY_ROAD_REGIONS.some(r => Math.max(Math.abs(x - r.centerX), Math.abs(z - r.centerZ)) < ROAD_LAYOUT.length / 2 + 12)) return false;
+  // Keep poles beside streets, and out of perpendicular road surfaces at intersections.
+  const cityPoleClearance = ROAD_LAYOUT.halfWidth + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH + 0.35;
+  for (const region of CITY_ROAD_REGIONS) {
+    for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
+      const offset = i * ROAD_LAYOUT.spacing;
+      const halfLength = cityRoadHalfLength(offset);
+      if (Math.abs(x - (region.centerX + offset)) <= cityPoleClearance && Math.abs(z - region.centerZ) <= halfLength) return false;
+      if (Math.abs(z - (region.centerZ + offset)) <= cityPoleClearance && Math.abs(x - region.centerX) <= halfLength) return false;
+    }
+  }
   if (isPointOnRingRoad(x, z, 1.8) || isPointOnDirtTrack(x, z, 1.5)) return false;      // not on a crossing road
   if (Math.hypot(x - LAB_POSITION.x, z - LAB_POSITION.z) < 140 || Math.hypot(x - INDUSTRIAL_CENTER.x, z - INDUSTRIAL_CENTER.z) < 150) return false;
   if (FARM_PLOTS.some(f => Math.hypot(f.center.x - x, f.center.y - z) < Math.hypot(f.width, f.depth) / 2 + 3)) return false;
