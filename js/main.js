@@ -21,10 +21,11 @@ import { createRemotePlayerRenderer } from './remotePlayers.js';
 import { createRemoteProbeRenderer } from './remoteProbes.js';
 import { createIndustrialArea } from './industrial.js';
 import { createFarmKit } from './farm.js';
+import { createHouseKit } from './housekit.js';
 import { createRoadKit } from './roads.js';
 import { createBypassKit } from './bypass.js';
 import {
-  computeServiceLayout, createHouseKit, createHouseManager,
+  computeServiceLayout, createHouseManager,
   worldColliders, resolveColliders,
   buildGasStationMesh, buildRepairShopMesh,
   GAS_INTERACTION_RADIUS, REPAIR_INTERACTION_RADIUS, REPAIR_INTERACTION_LOCAL
@@ -1615,7 +1616,7 @@ function roadsideSpotClear(p, r, away) {
 
 const houseKit = createHouseKit({
   scene, structures, lampGlowMaterial, litWindowMaterial,
-  createSurfaceTexture, litWindowChance: LIT_WINDOW_CHANCE
+  litWindowChance: LIT_WINDOW_CHANCE
 });
 const { addBuilding, buildingMaterials } = houseKit;
 

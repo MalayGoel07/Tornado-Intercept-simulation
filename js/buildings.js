@@ -7,7 +7,7 @@ import { resolveVehicleBox, resolveVehicleCircle } from './vehicleCollision.js';
 //  buildings.js  -  every building in the game lives here
 //    1. FIXED LAYOUT      computeServiceLayout()  -> houses / gas stations / repair shops
 //    2. COLLISION         worldColliders(), resolveColliders()
-//    3. HOUSES            createHouseKit(), createHouseManager()
+//    3. HOUSES            createHouseManager()
 //    4. GAS STATION       buildGasStationMesh()   (real-world metres, 24 x 17 m canopy)
 //    5. REPAIR SHOP       buildRepairShopMesh()   (28 x 16 m service centre)
 //  All meshes use a local frame: origin = building anchor, +z = FRONT (faces the road), y up.
@@ -454,133 +454,6 @@ function shrubRow(k, m, x0, x1, z) {
 // =====================================================================================
 //  3. HOUSES
 // =====================================================================================
-export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowMaterial, createSurfaceTexture, litWindowChance = 0.3 }) {
-  const mk = (color, roughness, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
-  const buildingMaterials = [
-    new THREE.MeshStandardMaterial({ color: 0x9b6f52, roughness: 0.9 }),
-    new THREE.MeshStandardMaterial({ color: 0x687d8c, roughness: 0.85 }),
-    new THREE.MeshStandardMaterial({ color: 0x927f67, roughness: 0.9 })
-  ];
-  const sidingTextures = [
-    createSurfaceTexture('#9b6f52', ['#7f5a41', '#b1815f', '#8c6349'], 3, 22),
-    createSurfaceTexture('#687d8c', ['#54656f', '#7a92a3', '#5f717d'], 3, 22),
-    createSurfaceTexture('#927f67', ['#786655', '#a5917a', '#8a7561'], 3, 22)
-  ];
-  buildingMaterials.forEach((mt, i) => { mt.map = sidingTextures[i]; mt.needsUpdate = true; });
-  const houseTrimMaterial = mk(0xd4d0c4, 0.78);
-  const houseRoofMaterial = mk(0x34383b, 0.92);
-  houseRoofMaterial.map = createSurfaceTexture('#34383b', ['#25282a', '#404448', '#2c2f31'], 10, 30);
-  const houseWoodMaterial = mk(0x59402e, 0.8);
-  const houseGlassMaterial = new THREE.MeshStandardMaterial({ color: 0x9dc8e8, emissive: 0x163044, emissiveIntensity: 0.3, roughness: 0.2, metalness: 0.08 });
-  const houseGarageMaterial = mk(0x303437, 0.75);
-  const houseMetalMaterial = mk(0x73777a, 0.62, 0.45);
-  const foundationMaterial = new THREE.MeshStandardMaterial({ color: 0xb7ada0, map: createSurfaceTexture('#8a7e72', ['#6f6459', '#a09284', '#7a6e62'], 20, 4), roughness: 0.88 });
-  const shutterMaterial = mk(0x2f4a3a, 0.75);
-  const gutterMaterial = mk(0x54595d, 0.4, 0.5);
-  const ventMaterial = mk(0x1c1e20, 0.7, 0.2);
-  const mailboxPostMaterial = mk(0x3c3f42, 0.5, 0.4);
-  const mailboxMaterial = mk(0x2e5f3b, 0.55, 0.15);
-  const doorMaterial = mk(0x2d241e, 0.72, 0.08);
-  const drivewayMaterial = mk(0x636566, 0.82, 0.03);
-
-  function addBuilding(position, width, depth, height, materialIndex, rotation = 0, drivewayLength = 0, cityId = 'mainCity') {
-    const building = new THREE.Group();
-    building.position.copy(position); building.rotation.y = rotation;
-    const swaps = Math.abs(Math.sin(rotation)) > 0.5;
-    building.userData.collisionHalfWidth = (swaps ? depth : width) / 2;
-    building.userData.collisionHalfDepth = (swaps ? width : depth) / 2;
-    building.userData.dimensions = { width, depth, height, materialIndex };
-    const wallMaterial = buildingMaterials[materialIndex % buildingMaterials.length], twoStory = height > 7;
-    const core = makeBatcher(building, true), mid = makeBatcher(building), near = makeBatcher(building);
-    const roof = makeBatcher(building, true), windows = makeBatcher(building);
-    const P = (b, geo, mt, x, y, z, rx = 0, ry = 0, rz = 0) => b.add(geo, mt, mat4(x, y, z, rx, ry, rz));
-    const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-    if (drivewayLength > 0) {
-      P(mid, B(2.8, 0.045, drivewayLength), drivewayMaterial, 0, 0.025, depth / 2 + drivewayLength / 2);
-      for (let i = 0; i < 3; i++) P(mid, B(2.82, 0.01, 0.03), houseGarageMaterial, 0, 0.05, depth / 2 + drivewayLength * ((i + 1) / 4));
-      P(mid, new THREE.CylinderGeometry(0.035, 0.045, 0.95, 8), mailboxPostMaterial, -1.7, 0.475, depth / 2 + drivewayLength - 0.3);
-      P(mid, new RoundedBoxGeometry(0.16, 0.18, 0.36, 2, 0.05), mailboxMaterial, -1.7, 0.98, depth / 2 + drivewayLength - 0.3);
-    }
-    P(core, new THREE.BoxGeometry(width, height, depth, 3, 3, 3), wallMaterial, 0, height / 2, 0);
-    if (twoStory) P(mid, B(width + 0.05, 0.1, depth + 0.05), houseTrimMaterial, 0, height * 0.52, 0);
-    P(mid, B(width + 0.18, 0.35, depth + 0.18), foundationMaterial, 0, 0.18, 0);
-    P(mid, B(width + 0.12, 0.12, depth + 0.12), houseTrimMaterial, 0, 0.38, 0);
-    const ventCount = Math.max(2, Math.round(width / 5));
-    for (let i = 0; i < ventCount; i++) P(mid, B(0.35, 0.14, 0.02), ventMaterial, ((i + 0.5) / ventCount - 0.5) * width * 0.85, 0.28, depth / 2 + 0.1);
-    const roofHeight = THREE.MathUtils.clamp(height * 0.22, 1.5, 2.4), roofAngle = Math.atan2(roofHeight, width * 0.5);
-    const roofGeo = B(width * 0.59, 0.22, depth + 0.72);
-    P(roof, roofGeo, houseRoofMaterial, -width * 0.245, height + roofHeight * 0.5, 0, 0, 0, roofAngle);
-    P(roof, roofGeo, houseRoofMaterial, width * 0.245, height + roofHeight * 0.5, 0, 0, 0, -roofAngle);
-    for (const s of [-1, 1]) P(mid, B(0.09, 0.09, depth + 0.78), gutterMaterial, s * width * 0.497, height - width * 0.295 * Math.tan(roofAngle) + 0.02, 0);
-    for (const z of [depth / 2 + 0.38, -depth / 2 - 0.38]) P(mid, B(width * 0.95, 0.12, 0.18), houseTrimMaterial, 0, height + 0.12, z);
-    P(core, B(width * 0.1, 0.2, depth + 0.9), houseMetalMaterial, 0, height + roofHeight, 0);
-    P(mid, B(width * 0.13, 0.1, depth + 0.96), houseTrimMaterial, 0, height + roofHeight + 0.1, 0);
-    for (const zs of [-1, 1]) P(near, new THREE.CylinderGeometry(0.28, 0.28, 0.06, 6), ventMaterial, 0, height + roofHeight * 0.55, zs * (depth / 2 + 0.34), Math.PI / 2, 0, Math.PI / 6);
-    const ww = Math.min(1.35, width * 0.19), wh = Math.min(1.25, height * 0.2);
-    const addWindow = (x, y, z, ry = 0) => {
-      const M = mat4(x, y, z, 0, ry, 0), w = (geo, mt, px, py, pz) => windows.add(geo, mt, M.clone().multiply(mat4(px, py, pz))), ft = 0.09;
-      w(B(ww, wh, 0.07), Math.random() < litWindowChance ? litWindowMaterial : houseGlassMaterial, 0, 0, 0.025);
-      w(B(ww + 0.16, ft, 0.11), houseTrimMaterial, 0, wh / 2 + 0.05, 0); w(B(ww + 0.16, ft, 0.11), houseTrimMaterial, 0, -wh / 2 - 0.05, 0);
-      w(B(ww + 0.3, 0.06, 0.16), houseTrimMaterial, 0, -wh / 2 - 0.13, 0.03);
-      w(B(ft, wh + 0.16, 0.11), houseTrimMaterial, -ww / 2 - 0.05, 0, 0); w(B(ft, wh + 0.16, 0.11), houseTrimMaterial, ww / 2 + 0.05, 0, 0);
-      w(B(0.055, wh, 0.12), houseTrimMaterial, 0, 0, 0); w(B(ww, 0.055, 0.12), houseTrimMaterial, 0, 0, 0);
-      for (const s of [-1, 1]) w(B(ww * 0.42, wh + 0.16, 0.05), shutterMaterial, s * (ww / 2 + 0.05 + ww * 0.24), 0, -0.01);
-    };
-    const fwc = width > 12 ? 3 : 2, floorY = twoStory ? [height * 0.32, height * 0.74] : [height * 0.58];
-    for (const fy of floorY) for (let i = 0; i < fwc; i++) addWindow(((i + 1) / (fwc + 1) - 0.5) * width * 0.72, fy, depth / 2 + 0.055, 0);
-    if (width > 11) for (const fy of floorY) { addWindow(-width * 0.25, fy, -depth / 2 - 0.055, Math.PI); addWindow(width * 0.25, fy, -depth / 2 - 0.055, Math.PI); }
-    if (depth > 7) {
-      const n = Math.max(2, Math.floor(depth / 5));
-      for (const fy of floorY) for (let i = 0; i < n; i++) { const z = ((i + 1) / (n + 1) - 0.5) * depth * 0.72; addWindow(-width / 2 - 0.055, fy, z, Math.PI / 2); addWindow(width / 2 + 0.055, fy, z, -Math.PI / 2); }
-    }
-    const dw = Math.min(1.15, width * 0.15), dh = Math.min(2.25, height * 0.4);
-    P(near, B(dw, dh, 0.12), doorMaterial, 0, dh / 2 + 0.35, depth / 2 + 0.07);
-    P(near, B(dw * 0.3, dh * 0.35, 0.03), houseGlassMaterial, 0, dh * 0.72 + 0.35, depth / 2 + 0.135);
-    P(near, B(dw + 0.25, 0.14, 0.16), houseTrimMaterial, 0, dh + 0.42, depth / 2 + 0.09);
-    P(near, B(0.13, dh, 0.16), houseTrimMaterial, -dw / 2 - 0.06, dh / 2 + 0.35, depth / 2 + 0.09);
-    P(near, B(0.13, dh, 0.16), houseTrimMaterial, dw / 2 + 0.06, dh / 2 + 0.35, depth / 2 + 0.09);
-    P(mid, new THREE.SphereGeometry(0.055, 8, 6), houseMetalMaterial, dw * 0.27, dh * 0.48 + 0.35, depth / 2 + 0.15);
-    const pw = Math.min(width * 0.42, 5.5), rh = 0.85;
-    P(mid, B(pw, 0.18, 1.65), houseWoodMaterial, 0, 0.1, depth / 2 + 0.85);
-    P(mid, B(pw + 0.25, 0.14, 1.8), houseRoofMaterial, 0, 3, depth / 2 + 0.85);
-    for (const x of [-pw / 2 + 0.35, -pw / 6, pw / 6, pw / 2 - 0.35]) P(mid, B(0.06, rh, 0.06), houseTrimMaterial, x, rh / 2 + 0.19, depth / 2 + 1.6);
-    P(mid, B(pw - 0.5, 0.06, 0.06), houseTrimMaterial, 0, rh + 0.19, depth / 2 + 1.6);
-    for (const x of [-pw / 2 + 0.25, pw / 2 - 0.25]) P(mid, B(0.18, 1.7, 0.18), houseTrimMaterial, x, 0.95, depth / 2 + 1.42);
-    P(mid, B(Math.min(1.7, pw * 0.45), 0.18, 0.55), houseTrimMaterial, 0, 0.1, depth / 2 + 1.9);
-    if (width > 11) {
-      const gw = width * 0.32, gh = 3;
-      P(near, B(gw, gh, 0.13), houseGarageMaterial, width * 0.27, gh / 2 + 0.12, depth / 2 + 0.08);
-      for (let i = 0; i < 5; i++) P(near, B(gw * 0.88, 0.045, 0.15), houseMetalMaterial, width * 0.27, 0.35 + i * (gh / 5), depth / 2 + 0.16);
-      P(mid, B(gw + 0.16, 0.12, 0.17), houseTrimMaterial, width * 0.27, gh + 0.2, depth / 2 + 0.08);
-      P(mid, B(0.12, 0.16, 0.08), lampGlowMaterial, width * 0.27 - gw / 2 - 0.15, gh * 0.75 + 0.12, depth / 2 + 0.1);
-    }
-    if (height > 6) {
-      const cx = width * 0.22, cy = height + roofHeight * 0.65, cz = -depth * 0.12;
-      P(near, B(0.65, 1.5, 0.65), houseTrimMaterial, cx, cy, cz);
-      P(mid, B(0.82, 0.12, 0.82), houseMetalMaterial, cx, cy + 0.78, cz);
-      P(mid, B(0.58, 0.1, 0.58), houseTrimMaterial, cx, cy + 0.86, cz);
-    }
-    const acX = -width * 0.28, acZ = -depth / 2 - 0.38;
-    P(mid, B(0.85, 0.6, 0.7), houseMetalMaterial, acX, 0.9, acZ);
-    P(mid, B(0.92, 0.08, 0.76), houseTrimMaterial, acX, 1.24, acZ);
-    P(mid, new THREE.CylinderGeometry(0.18, 0.18, 0.04, 12), houseGarageMaterial, acX, 0.9, acZ - 0.36, Math.PI / 2);
-    const wallMeshes = core.flush();
-    building.userData.damageParts = {
-      walls: wallMeshes,
-      roof: roof.flush(),
-      windows: windows.flush()
-    };
-    building.userData.lodFarDetails = mid.flush();
-    building.userData.lodDetails = near.flush();
-    scene.add(building);
-    const rec = { object: building, type: 'building', destroyed: false, damage: 0, damageStage: 0, cityId };
-    structures.push(rec);
-    return rec;
-  }
-
-  return { addBuilding, buildingMaterials };
-}
-
 //  Fixed house slots: spawn once, and put the SAME house back in the SAME place after a tornado.
 export function createHouseManager({ addBuilding, structures, slots }) {
   const live = new Map();
