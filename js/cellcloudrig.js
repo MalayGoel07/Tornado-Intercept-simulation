@@ -77,7 +77,7 @@ function fillWall(mesh) {
   mesh.instanceMatrix.needsUpdate = true;
 }
 
-export function createCellCloudRig({ scene, getTornadoSize }) {
+export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) {
   const rigs = new Map();   // cell id -> rig
 
   function build() {
@@ -124,7 +124,9 @@ export function createCellCloudRig({ scene, getTornadoSize }) {
       // size that decides the height: the real tornado when there is one, a modest guess while it organises
       const wall = c.wall || 0;
       const s = c.hasTornado ? Math.max(1, getTornadoSize(c)) : 1 + 0.8 * wall;
-      const funnelTop = TUNE.funnelHeight * s;
+      const funnelTop = c.hasTornado && getTornadoHeight
+        ? getTornadoHeight(c)
+        : TUNE.funnelHeight * s;
       const targetBase = Math.max(TUNE.minBase, funnelTop * 1.15 + 20);
       const targetR = Math.max(1, c.radius);
       if (rig.fresh) { rig.base = targetBase; rig.R = targetR; rig.fresh = false; }

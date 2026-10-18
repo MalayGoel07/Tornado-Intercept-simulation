@@ -14,6 +14,10 @@
 
 export const LEVEL_SIZE = [1.0, 1.5, 2.5, 4.0, 6.0];
 export const LEVEL_WIND = [43, 54, 67, 83, 100];   // m/s, same as TORNADO_CLASSES windMS
+// EF0–EF5 visual dimensions; ratios use a 1.5 m sedan height.
+const DIMENSION_LEVELS = [0, 1, 2, 3, 4, 5];
+const LEVEL_HEIGHT_M = [50, 100, 150, 200, 250, 300];
+const LEVEL_WIDTH_M = [15, 30, 75, 150, 300, 500];
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -27,6 +31,8 @@ function interp(xs, ys, x) {
 }
 
 export const sizeAtLevel = (level) => interp([1, 2, 3, 4, 5], LEVEL_SIZE, level);
+export const heightAtLevel = (level) => interp(DIMENSION_LEVELS, LEVEL_HEIGHT_M, level);
+export const widthAtLevel = (level) => interp(DIMENSION_LEVELS, LEVEL_WIDTH_M, level);
 // null above EF5 size (dev EF6) so the caller falls back to the class's own windMS
 export const windAtSize = (size) => (size > LEVEL_SIZE[LEVEL_SIZE.length - 1] ? null : interp(LEVEL_SIZE, LEVEL_WIND, size));
 

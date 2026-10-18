@@ -37,7 +37,7 @@ import { createCellCloudRig } from './cellcloudrig.js';
 import { createAmbientClouds } from './ambientClouds.js';
 import { createWindowDrops } from './windowDrops.js';
 import { createWindDust } from './windDust.js';
-import { rollEvolutionParams, stepEvolution, sizeAtLevel, windAtSize } from './tornadoEvolution.js';
+import { rollEvolutionParams, stepEvolution, sizeAtLevel, heightAtLevel, widthAtLevel, windAtSize } from './tornadoEvolution.js';
 
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
@@ -4708,6 +4708,11 @@ const localStorm = createLocalStorm({
 const ambientClouds = createAmbientClouds(scene);
 const cellCloudRig = createCellCloudRig({
   scene,
+  getTornadoHeight: (cell) => {
+    const tornado = tornadoes.find((t) => t.serverId === cell.tornadoId);
+    if (tornado?.appearanceType === 'rope') return ROPE_HEIGHT;
+    return tornado?.visualHeight ?? (85 * (tornado?.evolutionSize ?? cell.tornadoSize ?? 1));
+  },
   getTornadoSize: (cell) => {
     const tornado = tornadoes.find((t) => t.serverId === cell.tornadoId);
     // rope is a fixed 100 m pipe: tell the rig it is a constant-height funnel
@@ -4985,13 +4990,26 @@ function applyTornadoEvolution(tornado, level, classNum, trend) {
   tornado.evolutionWindMS = tornado.isDevEvent ? peakClass.windMS : (windAtSize(size) || peakClass.windMS);
   tornado.evolutionTrend = trend || 0;
   if (!tornado.isDevEvent && peakClass) tornado.class = peakClass;
-  const baseSize = tornado.baseScale.x / 3 || 1;
-  const scale = size / baseSize;
-  tornado.group.scale.copy(tornado.baseScale).multiplyScalar(scale);
+  if (tornado.isDevEvent) {
+    const baseSize = tornado.baseScale.x / 3 || 1;
+    const scale = size / baseSize;
+    tornado.group.scale.copy(tornado.baseScale).multiplyScalar(scale);
+  } else {
+    // The funnel's ground tip is 20 m across and its mesh is 85 m tall.
+    tornado.visualHeight = heightAtLevel(level);
+    tornado.visualWidth = widthAtLevel(level);
+    tornado.group.scale.set(tornado.visualWidth / 20, tornado.visualHeight / 85, tornado.visualWidth / 20);
+  }
   tornado.dangerRadius = TORNADO_DANGER_RADIUS * size;
   tornado.probeRadius = TORNADO_PROBE_RADIUS * size;
   tornado.outerRadius = TORNADO_DANGER_RADIUS * size + TORNADO_OUTER_ZONE_WIDTH * size;
   tornado.coreRadius = TORNADO_PROBE_RADIUS * size * 0.45;
+  if (!tornado.isDevEvent) {
+    const sx = tornado.group.scale.x;
+    const ringScale = size / sx;
+    if (tornado.dangerRing) tornado.dangerRing.scale.set(ringScale, 1 / 3, ringScale);
+    if (tornado.probeZone) tornado.probeZone.scale.set(ringScale, 1 / 3, ringScale);
+  }
 }
 const TIV_UNDEPLOYED_REPEL = { EF1: 0, EF2: 0, EF3: 0, EF4: 3, EF5: 7 , EF6: 10 };
 const TIV_UNDEPLOYED_DANGER_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 3, EF5: 6, EF6: 15 };
