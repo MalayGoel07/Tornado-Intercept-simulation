@@ -3102,7 +3102,7 @@ function updateWetGround(dt) {
 let supFog = 0;
 let hpRain = 0;
 let hpTornadoFog = 0;
-const HP_TORNADO_FOG_RADIUS = 500;
+const HP_TORNADO_FOG_RADIUS = 1800;
 const _supFogGrey = new THREE.Color(0x6d767d);
 function updateWeather(dt) {
   if(!networkSystem.isConnected()&&rainStormAmount>0.5)
@@ -3128,7 +3128,8 @@ function updateWeather(dt) {
     const t = c.tornadoId && tornadoes.find(t => t.serverId === c.tornadoId);
     if (t?.appearanceType === 'hp') {
       const tornadoDistance = Math.hypot(px - t.group.position.x, pz - t.group.position.z);
-      const hpFogFalloff = 1 - THREE.MathUtils.smoothstep(tornadoDistance, HP_TORNADO_FOG_RADIUS * 0.55, HP_TORNADO_FOG_RADIUS);
+      const fogRadius = Math.min(HP_TORNADO_FOG_RADIUS, R * 0.9);
+      const hpFogFalloff = 1 - THREE.MathUtils.smoothstep(tornadoDistance, fogRadius * 0.55, fogRadius);
       hpFogTarget = Math.max(hpFogTarget, hpFogFalloff * c.intensity);
       hpTarget = Math.max(hpTarget, (1 - THREE.MathUtils.smoothstep(d, R * 0.4, R * 1.4)) * c.intensity);
     }
@@ -7105,8 +7106,30 @@ function updateTornadoVisuals(tornado, dt) {
     tornado.tornadoDust.scale.set(dustRadiusScale, 1, dustRadiusScale);
   }
   if (tornado.haze) {
-    tornado.haze.material.opacity = 0.08 * dustStrength;
-    tornado.haze.scale.setScalar(THREE.MathUtils.lerp(0.5, 1, dustStrength) * (tornado.hazeFootprint ?? 1));
+    const isHP = tornado.appearanceType === 'hp';
+    const distanceToPlayer = isHP
+      ? Math.hypot(vehicle.position.x - tornado.group.position.x, vehicle.position.z - tornado.group.position.z)
+      : Infinity;
+    const hpCell = isHP ? localStorm.getCells().find(cell =>
+      cell.tornadoRef === tornado || (cell.tornadoId != null && tornado.serverId != null && String(cell.tornadoId) === String(tornado.serverId))
+    ) : null;
+    const fogRadius = Math.min(HP_TORNADO_FOG_RADIUS, (hpCell?.radius ?? HP_TORNADO_FOG_RADIUS) * 0.9);
+    const hpFogStrength = isHP
+      ? 1 - THREE.MathUtils.smoothstep(distanceToPlayer, fogRadius * 0.2, fogRadius)
+      : 0;
+    const hazeOpacity = isHP ? 0.08 + hpFogStrength * 0.2 : 0.08;
+    let hazeScale = THREE.MathUtils.lerp(0.5, 1, dustStrength) * (tornado.hazeFootprint ?? 1);
+    if (isHP) {
+      const geometryRadius = tornado.haze.geometry.parameters.radius;
+      const worldRadius = geometryRadius * Math.abs(tornado.group.scale.x) * hazeScale;
+      const expandedRadius = Math.min(fogRadius * 0.82, worldRadius * 7);
+      const localScale = expandedRadius / Math.max(geometryRadius * Math.abs(tornado.group.scale.x), 0.001);
+      hazeScale = THREE.MathUtils.lerp(hazeScale, localScale, hpFogStrength);
+    }
+    // Keep the HP fog in the camera overlay; the expanding ground haze reads
+    // as a flat white/grey disk on the terrain.
+    tornado.haze.material.opacity = isHP ? 0 : hazeOpacity * dustStrength;
+    tornado.haze.scale.setScalar(hazeScale);
   }
 }
 function updateTornado(dt) {
@@ -7318,39 +7341,62 @@ const crackSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
 crackSvg.setAttribute('viewBox', '0 0 480 900');
 crackSvg.setAttribute('preserveAspectRatio', 'none');
 crackSvg.setAttribute('aria-hidden', 'true');
-crackSvg.style.cssText = 'position:fixed;left:0;top:0;width:min(54vw,520px);height:100vh;z-index:8;pointer-events:none;overflow:visible;opacity:0;transition:opacity .25s ease;';
+crackSvg.style.cssText = 'display:none;';
 const crackPaths = [
-  { start:0.00, impact:true, d:'M252 466 L264 455 L276 458 L282 470 L276 482 L263 487 L251 480 L246 469 Z' },
-  { start:0.00, impact:true, d:'M252 466 L238 454 L229 457 L222 449' },
-  { start:0.00, impact:true, d:'M252 466 L239 473 L232 485 L221 489' },
-  { start:0.00, impact:true, d:'M252 466 L256 450 L251 440 L258 430' },
-  { start:0.00, impact:true, d:'M252 466 L270 468 L282 462 L293 466' },
-  { start:0.00, impact:true, d:'M264 455 L270 447 L268 439' },
-  { start:0.00, impact:true, d:'M246 469 L238 466 L231 470' },
-  { start:0.00, impact:true, d:'M263 487 L267 497 L276 503' },
-  { start:0.00, impact:true, d:'M276 482 L288 489 L297 487' },
-  { start:0.00, d:'M252 466 L236 441 L245 416 L224 393 L230 366 L207 342 L218 315 L197 290 L203 265 L181 239' },
-  { start:0.08, d:'M237 442 L212 447 L194 433 L171 442 L149 428 L127 437 L104 420' },
-  { start:0.16, d:'M245 417 L268 405 L278 382 L302 373 L313 349 L338 340 L352 316' },
-  { start:0.24, d:'M225 393 L201 391 L184 372 L158 371 L142 352 L116 349' },
-  { start:0.31, d:'M230 366 L255 351 L263 328 L287 316 L294 293 L319 279 L325 254' },
-  { start:0.38, d:'M207 342 L183 330 L176 306 L151 294 L145 271 L121 257 L114 232' },
-  { start:0.45, d:'M218 315 L239 296 L237 272 L259 254 L256 231 L277 213' },
-  { start:0.52, d:'M197 290 L174 281 L161 260 L137 252 L126 230 L103 219' },
-  { start:0.58, d:'M203 265 L224 245 L219 223 L237 202 L229 180' },
-  { start:0.64, d:'M236 441 L249 467 L240 491 L260 511 L250 535 L269 554 L259 581 L281 603' },
-  { start:0.70, d:'M212 447 L201 472 L177 481 L169 506 L145 516 L135 540' },
-  { start:0.75, d:'M268 405 L292 415 L306 436 L332 439 L348 461 L374 465' },
-  { start:0.81, d:'M278 382 L301 391 L315 410 L339 413 L355 433' },
-  { start:0.86, d:'M255 351 L279 355 L295 372 L318 373 L337 391' },
-  { start:0.91, d:'M239 296 L262 291 L279 304 L302 299 L322 314' },
-  { start:0.95, d:'M250 491 L274 481 L295 490 L316 478 L340 486' }
+  // Tight impact star and small conchoidal rings.
+  { start:0.00, impact:true, d:'M240 450 L247 443 L255 446 L260 453 L257 462 L249 467 L241 463 L237 456 Z' },
+  { start:0.00, impact:true, d:'M240 450 L226 441 L219 444 L213 437 L204 438 L198 431' },
+  { start:0.00, impact:true, d:'M241 452 L229 460 L226 469 L216 473 L212 482' },
+  { start:0.00, impact:true, d:'M244 448 L241 436 L246 428 L243 419 L249 410' },
+  { start:0.00, impact:true, d:'M250 450 L262 444 L269 447 L276 439 L286 440' },
+  { start:0.00, impact:true, d:'M250 459 L260 467 L260 477 L270 483 L273 493' },
+  { start:0.00, impact:true, d:'M238 459 L231 470 L234 479 L228 488' },
+  { start:0.00, impact:true, d:'M248 444 L253 435 L250 428' },
+  { start:0.00, impact:true, d:'M232 448 L222 450 L216 446' },
+  { start:0.00, impact:true, d:'M254 462 L264 460 L271 465' },
+  { start:0.00, impact:true, d:'M245 466 L245 477 L250 483' },
+  // Long, slightly wandering radial fractures with fine forked branches.
+  { start:0.00, d:'M240 450 L224 421 L230 395 L210 373 L215 347 L195 323 L202 296 L181 270 L187 241 L169 213 L176 184 L160 156 L165 126 L148 98 L153 68 L137 38' },
+  { start:0.08, d:'M224 421 L202 426 L186 414 L166 420 L150 405 L130 409 L113 392 L94 396 L77 380 L57 382 L40 365' },
+  { start:0.15, d:'M230 395 L251 384 L258 360 L280 349 L289 325 L311 313 L319 289 L342 278 L351 253 L374 240 L380 216 L405 201 L413 176 L438 160 L448 132 L470 116' },
+  { start:0.22, d:'M210 373 L187 372 L172 356 L150 358 L136 341 L113 340 L98 321 L76 319 L62 300 L40 298 L26 280' },
+  { start:0.29, d:'M215 347 L236 333 L238 310 L259 296 L258 273 L279 258 L276 234 L296 218 L293 194 L313 178 L311 153 L330 137 L327 112 L347 94 L344 70' },
+  { start:0.36, d:'M195 323 L176 311 L171 289 L151 277 L149 254 L128 241 L127 218 L107 204 L104 181 L84 168 L81 145 L61 132 L57 109 L38 96 L34 73 L17 60' },
+  { start:0.43, d:'M202 296 L220 280 L216 258 L234 241 L229 218 L246 201 L240 178 L257 160 L252 137 L270 120 L266 96 L284 78 L279 55 L295 38 L291 14' },
+  { start:0.50, d:'M181 270 L160 262 L148 244 L127 240 L114 223 L93 220 L81 201 L60 197 L47 178 L27 174 L14 157' },
+  { start:0.56, d:'M187 241 L205 224 L200 202 L216 184 L210 162 L227 145 L221 122 L238 104 L232 82 L249 64 L244 43 L259 24' },
+  { start:0.61, d:'M176 184 L157 177 L149 159 L130 153 L122 135 L103 128 L96 108 L77 101 L70 82 L51 76 L43 57' },
+  { start:0.66, d:'M240 450 L256 480 L249 506 L268 527 L260 553 L279 575 L270 602 L291 624 L283 651 L304 675 L297 704 L316 726 L309 755 L329 780 L322 810 L342 833 L336 865 L353 890' },
+  { start:0.70, d:'M256 480 L278 482 L294 499 L315 497 L331 514 L352 512 L368 531 L390 529 L406 548 L428 548 L445 567 L468 568' },
+  { start:0.74, d:'M249 506 L229 520 L225 543 L204 556 L200 579 L179 592 L174 615 L153 628 L148 651 L128 665 L123 689 L103 702 L98 726 L78 739 L73 762 L53 776 L49 800 L29 814' },
+  { start:0.78, d:'M268 527 L290 521 L307 535 L329 530 L346 545 L369 541 L386 557 L408 554 L425 571 L448 570 L466 588' },
+  { start:0.82, d:'M260 553 L241 570 L244 592 L226 609 L230 632 L212 650 L216 673 L198 690 L202 713 L184 731 L189 754 L171 771 L176 794 L158 812 L162 837 L145 855 L148 880' },
+  { start:0.86, d:'M279 575 L299 585 L308 606 L329 615 L337 637 L359 646 L367 668 L389 677 L397 699 L419 709 L427 731 L449 741 L457 763 L478 774' },
+  { start:0.90, d:'M270 602 L289 615 L292 637 L311 651 L314 674 L333 688 L336 711 L355 725 L358 748 L377 762 L380 785 L399 800 L402 823 L421 838 L424 861 L443 877' },
+  { start:0.93, d:'M291 624 L314 616 L333 628 L354 621 L374 633 L395 626 L414 639 L436 633 L456 647 L478 641' },
+  // Secondary branches split off the main fractures like real laminated glass.
+  { start:0.18, d:'M210 373 L211 356 L202 345' },
+  { start:0.25, d:'M150 358 L143 375 L128 381' },
+  { start:0.32, d:'M258 360 L276 367 L283 380' },
+  { start:0.40, d:'M151 277 L135 285 L124 279' },
+  { start:0.47, d:'M279 258 L298 265 L307 278' },
+  { start:0.53, d:'M127 218 L111 229 L96 226' },
+  { start:0.59, d:'M238 104 L255 111 L265 125' },
+  { start:0.68, d:'M279 575 L299 566 L312 571' },
+  { start:0.73, d:'M204 556 L188 548 L178 535' },
+  { start:0.80, d:'M346 545 L358 526 L356 511' },
+  { start:0.84, d:'M226 609 L208 601 L195 605' },
+  { start:0.89, d:'M389 677 L409 668 L423 674' },
+  { start:0.95, d:'M354 621 L360 602 L373 591' }
 ];
 const crackStrokes = crackPaths.map(({ start, d, impact }) => {
   const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  // Keep the fracture pattern concentrated around the impact point instead
+  // of letting the longest branches reach the windshield edges.
+  group.setAttribute('transform', 'translate(240 450) scale(0.65) translate(-240 -450)');
   for (const style of [
-    { stroke:'#111820', width:'3.0', opacity:'0.72' },
-    { stroke:'#e7f5ff', width:'1.05', opacity:'0.92' }
+    { stroke:'#10252a', width:'2.0', opacity:'0.62' },
+    { stroke:'#b8e8df', width:'0.72', opacity:'0.82' }
   ]) {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', d);
@@ -8023,7 +8069,6 @@ function animate() {
   updateRoadTireSuspension(dt);
   updateVehicleSmoke(dt);
   updateTornado(dt);
-  updateWindshieldCrack();
   updateWindmills(dt);
   if (LAB_DISH_YAW) LAB_DISH_YAW.rotation.y += dt * 0.25;
   updateStructures(dt);
@@ -8038,7 +8083,7 @@ function animate() {
   updateSplashes(dt);
   windowDrops.update(dt, getWindowRainIntensity());
   const ds = getTornadoDustState();
-  windDust.update(dt, ds.intensity, ds.wind);
+  windDust.update(dt, ds.intensity, ds.wind, hpTornadoFog);
   updateDayNightCycle(dt);
   updateStarTwinkle(clock.elapsedTime);
   updateWeather(dt);

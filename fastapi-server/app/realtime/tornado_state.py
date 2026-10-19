@@ -383,7 +383,7 @@ def build_tornado(tornado_class: dict, x: float, z: float,
 
     peak_level = min(5, max(1, round(size)))
     evolve = size > 1
-    appearance = appearance_type if appearance_type in TORNADO_APPEARANCE_TYPES else random.choices(TORNADO_APPEARANCE_TYPES, weights=(35, 10, 25, 20))[0]
+    appearance = appearance_type if appearance_type in TORNADO_APPEARANCE_TYPES else random.choices(TORNADO_APPEARANCE_TYPES, weights=(40, 13, 27, 20))[0]
     sub_vortices = []
     if appearance == "multiple-vortex":
         for _ in range(random.randint(2, 5)):
