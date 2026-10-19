@@ -322,6 +322,7 @@ const HTML = String.raw`
       <button id="settingsButton" class="rail-btn" aria-label="Open settings" aria-expanded="false"><span class="actionGlyph" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span class="rail-cap">Settings</span></button>
       <section id="settingsPanel" class="plate hidden" aria-label="Settings">
         <div class="setting-row"><label for="graphicsQuality"><span>Graphics quality</span></label><select id="graphicsQuality" aria-label="Graphics quality"><option value="low">Low</option><option value="mid">Mid</option><option value="high">High</option></select></div>
+        <label><span>Shadows</span><input id="shadowsToggle" type="checkbox" checked></label>
         <label><span>SSAO</span><input id="ssaoToggle" type="checkbox"></label>
         <label><span>Bloom</span><input id="bloomToggle" type="checkbox" checked></label>
         <div class="setting-row"><label for="masterVolume"><span>Master volume</span><span id="masterVolumeValue">20%</span></label><input id="masterVolume" type="range" min="0" max="100" step="1" value="20"></div>

@@ -349,10 +349,8 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
       }
       if (o.box) {
         L(bN, paint, 0x6b4a2e, ww + 0.2, 0.28, 0.32, 0, -wh / 2 - 0.34, 0.2);
-        for (let i = 0; i < 3; i++) ps(bN, paint, pick(FOLIAGE), 0.2, 0, 0, 0); // placeholder replaced below
       }
     };
-    // (flower boxes use world-space shrubs, so replace placeholder loop with nothing)
     const sideWin = (sx, z, f, o) => win(mtx(sx * W2, winY(f), z, 0, sx * PI / 2, 0), winW, winH, o);
 
     // ------------------------------------------------------------- core: foundation + walls + gable ends
@@ -635,6 +633,11 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     building.userData.lodFarDetails = bM.flush();
     building.userData.lodDetails = bN.flush();
     scene.add(building);
+    building.updateMatrixWorld(true);
+    building.traverse(object => {
+      object.matrixAutoUpdate = false;
+      object.matrixWorldAutoUpdate = false;
+    });
     const rec = { object: building, type: 'building', destroyed: false, damage: 0, damageStage: 0, cityId };
     structures.push(rec);
     return rec;

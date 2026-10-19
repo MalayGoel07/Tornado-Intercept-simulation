@@ -10,6 +10,15 @@ export function createRoadKit(deps) {
   const M = (x, y, z, rx = 0, ry = 0, rz = 0) =>
     new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(_e.set(rx, ry, rz)), _one);
   const mat = (color, metalness = 0.1, roughness = 0.7, extra = {}) => new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
+  function freezeStaticTransforms(root) {
+    root.updateMatrixWorld(true);
+    const freeze = object => {
+      object.matrixAutoUpdate = false;
+      object.matrixWorldAutoUpdate = false;
+      for (const child of object.children) freeze(child);
+    };
+    freeze(root);
+  }
   const ctex = (w, h, draw, repeat = false) => {
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     draw(c.getContext('2d'), w, h);
@@ -160,6 +169,7 @@ export function createRoadKit(deps) {
     if (posts) walk(path, 40, (x, z, tx, tz) => postQ.push({ x, z, tx, tz, hw: width / 2, shoulder }));
     if (lamps) { let s = 1; walk(path, 56, (x, z, tx, tz) => { lampQ.push({ x, z, tx, tz, hw: width / 2, shoulder, side: s }); s = -s; }); }
     if (rails) walk(path, 4, (x, z, tx, tz) => { if (nearWater(x, z) && nearWater(x + tx * 4, z + tz * 4)) railQ.push({ x, z, tx, tz, hw: width / 2, shoulder }); });
+    freezeStaticTransforms(g);
     return g;
   }
 
@@ -172,6 +182,7 @@ export function createRoadKit(deps) {
     for (const sx of [-1.6, 1.6]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 4.4, 8), galv); p.position.set(sx, 2.2, -0.08); g.add(p); }
     g.traverse(o => { o.castShadow = true; });
     scene.add(g);
+    freezeStaticTransforms(g);
   }
 
   function finalize() {
@@ -198,6 +209,7 @@ export function createRoadKit(deps) {
       B.add(railPost, galv, M(ax, gy + 0.42, az));
     }
     B.flush();
+    freezeStaticTransforms(g);
     const host = new THREE.Group(); scene.add(host);
     for (const l of lampQ) {
       const off = l.hw + l.shoulder + 0.9, nx = -l.tz * l.side, nz = l.tx * l.side, x = l.x + nx * off, z = l.z + nz * off;
@@ -205,6 +217,7 @@ export function createRoadKit(deps) {
       addStreetLamp(host, new THREE.Vector3(x, terrainHeightAt(x, z), z), 1, true);
       streetLamps[streetLamps.length - 1].rotation.y = Math.atan2(nx, nz);
     }
+    freezeStaticTransforms(host);
     postQ.length = lampQ.length = railQ.length = 0;
   }
 

@@ -314,6 +314,8 @@ function tiv2LampMaterials(custom) {
             material.userData.emergencyBeacon = true;
             material.userData.beaconBaseIntensity = material.emissiveIntensity;
         }
+        _tiv2Lamps.redBeacon.userData.beaconColor = 'red';
+        _tiv2Lamps.amberBeacon.userData.beaconColor = 'amber';
     }
     return custom ? Object.assign({}, _tiv2Lamps, custom) : _tiv2Lamps;
 }

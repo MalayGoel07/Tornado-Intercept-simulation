@@ -33,9 +33,9 @@ const CFG = {
   labRotationFloor: 0.08,
   labRotationFull: 0.35,
 
-  gridN: 96,              // low-res weather grid (cells per side)
+  gridN: 64,              // low-res weather grid (cells per side)
   imageSize: 192,         // upscaled radar image (pixels per side)
-  fieldInterval: 0.25,    // seconds between weather field recomputes
+  fieldInterval: 0.5,     // seconds between weather field recomputes
   falloffK: 3,            // range falloff strength
   visFloor: 0.10,         // return strength where data starts to appear
   visFull: 0.20,          // return strength where data is fully shown
@@ -205,12 +205,9 @@ export function createRadarMap(cfg) {
   const fld = { active: [], tws: [] };
 
   const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-  const cloudSrc = mk(N, N), windSrc = mk(N, N);
-  const cloudSrcCtx = cloudSrc.getContext('2d'), windSrcCtx = windSrc.getContext('2d');
-  const cloudSrcImg = cloudSrcCtx.createImageData(N, N), windSrcImg = windSrcCtx.createImageData(N, N);
-  const midCanvas = mk(M, M), midCtx = midCanvas.getContext('2d', { willReadFrequently: true });
   const cloudOut = mk(M, M), windOut = mk(M, M);
   const cloudOutCtx = cloudOut.getContext('2d'), windOutCtx = windOut.getContext('2d');
+  const cloudSrcImg = cloudOutCtx.createImageData(N, N), windSrcImg = windOutCtx.createImageData(N, N);
   const outImg = cloudOutCtx.createImageData(M, M);
 
   // =========================================================== stations / coverage
@@ -484,23 +481,33 @@ export function createRadarMap(cfg) {
       cd[o] = cloudBuf[p] * 255; cd[o + 1] = visCBuf[p] * 255; cd[o + 2] = 0; cd[o + 3] = 255;
       wd[o] = clamp(windBuf[p] / WIND_MAX_MPH, 0, 1) * 255; wd[o + 1] = visWBuf[p] * 255; wd[o + 2] = 0; wd[o + 3] = 255;
     }
-    cloudSrcCtx.putImageData(cloudSrcImg, 0, 0);
-    palettize(cloudSrc, cloudOutCtx, CLOUD_LUT);       // needed by the minimap, always
+    palettize(cloudSrcImg, cloudOutCtx, CLOUD_LUT);    // needed by the minimap, always
     // wind image is only used by the WIND view of the full radar: skip unless it is being shown
-    if (open && mode === 'wind') { windSrcCtx.putImageData(windSrcImg, 0, 0); palettize(windSrc, windOutCtx, WIND_LUT); windStale = false; }
+    if (open && mode === 'wind') { palettize(windSrcImg, windOutCtx, WIND_LUT); windStale = false; }
     else windStale = true;
   }
-  function palettize(src, outCtx, lut) {
-    midCtx.imageSmoothingEnabled = true;
-    midCtx.imageSmoothingQuality = 'high';
-    midCtx.clearRect(0, 0, M, M);
-    midCtx.drawImage(src, 0, 0, M, M);
-    const inD = midCtx.getImageData(0, 0, M, M).data;
+  function palettize(srcImg, outCtx, lut) {
+    const inD = srcImg.data;
     const od = outImg.data;
-    for (let p = 0; p < inD.length; p += 4) {
-      const li = inD[p] * 4;
-      od[p] = lut[li]; od[p + 1] = lut[li + 1]; od[p + 2] = lut[li + 2];
-      od[p + 3] = lut[li + 3] * (inD[p + 1] / 255);
+    const scale = N / M;
+    for (let y = 0; y < M; y++) {
+      const sy = Math.max(0, (y + 0.5) * scale - 0.5);
+      const y0 = Math.min(N - 1, Math.floor(sy)), y1 = Math.min(N - 1, y0 + 1), fy = sy - y0;
+      for (let x = 0; x < M; x++) {
+        const sx = Math.max(0, (x + 0.5) * scale - 0.5);
+        const x0 = Math.min(N - 1, Math.floor(sx)), x1 = Math.min(N - 1, x0 + 1), fx = sx - x0;
+        const i00 = (y0 * N + x0) * 4, i10 = (y0 * N + x1) * 4;
+        const i01 = (y1 * N + x0) * 4, i11 = (y1 * N + x1) * 4;
+        const p = (y * M + x) * 4;
+        const r0 = inD[i00] + (inD[i10] - inD[i00]) * fx;
+        const r1 = inD[i01] + (inD[i11] - inD[i01]) * fx;
+        const g0 = inD[i00 + 1] + (inD[i10 + 1] - inD[i00 + 1]) * fx;
+        const g1 = inD[i01 + 1] + (inD[i11 + 1] - inD[i01 + 1]) * fx;
+        const li = Math.round(r0 + (r1 - r0) * fy) * 4;
+        const visibility = (g0 + (g1 - g0) * fy) / 255;
+        od[p] = lut[li]; od[p + 1] = lut[li + 1]; od[p + 2] = lut[li + 2];
+        od[p + 3] = lut[li + 3] * visibility;
+      }
     }
     outCtx.putImageData(outImg, 0, 0);
   }
@@ -837,8 +844,11 @@ export function createRadarMap(cfg) {
   }
 
   // =========================================================== full radar drawing
+  function setCachedFont(c, font) {
+    if (c.font !== font) c.font = font;
+  }
   function halo(c, text, x, y, fs, color, align) {
-    c.font = `700 ${fs}px ui-monospace,Menlo,Consolas,monospace`;
+    setCachedFont(c, `700 ${fs}px ui-monospace, Menlo, Consolas, monospace`);
     c.textAlign = align || 'center'; c.textBaseline = 'middle';
     c.lineWidth = 3; c.strokeStyle = 'rgba(2,8,12,0.9)'; c.strokeText(text, x, y);
     c.fillStyle = color; c.fillText(text, x, y);
@@ -878,7 +888,7 @@ function drawLabIcon(c, x, y, r) {
   c.beginPath(); c.rect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7); c.fill(); c.stroke();
   c.restore();
   c.fillStyle = '#1a1200'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.font = `700 ${Math.round(r * 1.1)}px sans-serif`;
+  setCachedFont(c, `700 ${Math.round(r * 1.1)}px sans-serif`);
   c.fillText('!', x, y + r * 0.05);
 }
 function drawIndustrialIcon(c, x, y, r) {
@@ -921,9 +931,9 @@ function drawIndustrialIcon(c, x, y, r) {
     }
     c.fillStyle = '#ff3b3b';
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = `900 ${Math.round(S * 0.075)}px ui-monospace,Menlo,Consolas,monospace`;
+    setCachedFont(c, `900 ${Math.round(S * 0.075)}px ui-monospace, Menlo, Consolas, monospace`);
     c.fillText('SIGNAL LOST', S / 2, S / 2 - S * 0.035);
-    c.font = `700 ${Math.round(S * 0.042)}px ui-monospace,Menlo,Consolas,monospace`;
+    setCachedFont(c, `700 ${Math.round(S * 0.042)}px ui-monospace, Menlo, Consolas, monospace`);
     c.fillStyle = '#ffb3b3';
     c.fillText('RADAR OVERLOADED', S / 2, S / 2 + S * 0.045);
     c.restore();
@@ -941,7 +951,7 @@ function drawIndustrialIcon(c, x, y, r) {
     c.clearRect(0, 0, S, S);
     c.drawImage(baseCanvas, 0, 0);
     c.imageSmoothingEnabled = true;
-    if (mode === 'wind' && windStale) { windSrcCtx.putImageData(windSrcImg, 0, 0); palettize(windSrc, windOutCtx, WIND_LUT); windStale = false; }
+    if (mode === 'wind' && windStale) { palettize(windSrcImg, windOutCtx, WIND_LUT); windStale = false; }
 
     // weather fill
     c.globalAlpha = 0.92;

@@ -66,6 +66,26 @@ let gameReady = false;
 await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
 const scene = new THREE.Scene();
+scene.matrixAutoUpdate = false;
+function freezeStaticTransforms(root) {
+  root.updateMatrixWorld(true);
+  const freeze = object => {
+    object.matrixAutoUpdate = false;
+    object.matrixWorldAutoUpdate = false;
+    for (const child of object.children) freeze(child);
+  };
+  freeze(root);
+}
+function wakeTransforms(object) {
+  object.traverse(child => {
+    child.matrixAutoUpdate = true;
+    child.matrixWorldAutoUpdate = true;
+  });
+  for (let parent = object.parent; parent && parent !== scene; parent = parent.parent) {
+    parent.matrixWorldAutoUpdate = true;
+  }
+}
+const keepAlive = [];
 
 const clearSkyColor = new THREE.Color(0x77abe9);
 const stormSkyColor = new THREE.Color(0x07101d);
@@ -270,6 +290,13 @@ const ssaoPass = new SSAOPass(scene,camera,Math.floor(window.innerWidth * 0.3),M
 ssaoPass.kernelRadius = 2;
 ssaoPass.minDistance = 0.005;
 ssaoPass.maxDistance = 0.06;
+function resizeSSAOPass() {
+  const pixelRatio = renderer.getPixelRatio();
+  ssaoPass.setSize(
+    Math.max(1, Math.floor(window.innerWidth * pixelRatio * 0.3)),
+    Math.max(1, Math.floor(window.innerHeight * pixelRatio * 0.3))
+  );
+}
 // Keep bloom focused on emissive lights and the brightest highlights, with minimal scene-wide lift.
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.10, 0.22, 1.25);
 ssaoPass.enabled = false;
@@ -508,6 +535,7 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   composer.setSize(window.innerWidth, window.innerHeight);
+  resizeSSAOPass();
 });
 
 const originalHemiSky = 0xc9e2ff;
@@ -829,6 +857,7 @@ function addGroundTile(minX, maxX, minZ, maxZ, material = groundMaterial) {
   mesh.position.set(centerX, 0, centerZ);
   mesh.receiveShadow = true;
   scene.add(mesh);
+  freezeStaticTransforms(mesh);
   return mesh;
 }
 addGroundTile(WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX, WORLD_BOUNDS.minZ, 1100);
@@ -859,6 +888,7 @@ function createRiverWater() {
   river.receiveShadow = true;
   river.renderOrder = 2;
   scene.add(river);
+  freezeStaticTransforms(river);
 
   const lake = new THREE.Mesh(new THREE.CircleGeometry(1, 80), waterMaterial);
   lake.rotation.x = -Math.PI / 2;
@@ -866,6 +896,7 @@ function createRiverWater() {
   lake.position.set(LAKE.centerX, RIVER_WATER_Y, LAKE.centerZ);
   lake.renderOrder = 2;
   scene.add(lake);
+  freezeStaticTransforms(lake);
   createRiverBankRails();
 }
 createRiverWater();
@@ -912,11 +943,11 @@ const sidewalkMaterial = new THREE.MeshStandardMaterial({ color: 0x9a9689, rough
 const crosswalkMaterial = new THREE.MeshStandardMaterial({ color: 0xe8e5d8, roughness: 0.82 });
 const drivewayMaterial = new THREE.MeshStandardMaterial({ color: 0x636566, roughness: 0.82, metalness: 0.03 });
 const lampPoleMaterial = new THREE.MeshStandardMaterial({ color: 0x27303a, metalness: 0.72, roughness: 0.38 });
-const lampGlowMaterial = new THREE.MeshStandardMaterial({ color: 0xffe5a8, emissive: 0xffb347, emissiveIntensity: 5, roughness: 0.25 });
+const lampGlowMaterial = new THREE.MeshStandardMaterial({ color: 0xffedcf, emissive: 0xffd09a, emissiveIntensity: 3, roughness: 0.25 });
 const streetLamps = [];
 const windowMaterial = new THREE.MeshStandardMaterial({color: 0x9dc8e8,emissive: 0x18334a,emissiveIntensity: 0.35,roughness: 0.28,metalness: 0.15,});
 const roofMaterial = new THREE.MeshStandardMaterial({ color: 0x4c4140, roughness: 1 });
-const litWindowMaterial = new THREE.MeshStandardMaterial({color: 0xffe3a0,emissive: 0xffb84d,emissiveIntensity: 0,roughness: 0.35,metalness: 0.05});
+const litWindowMaterial = new THREE.MeshStandardMaterial({color: 0xffefdc,emissive: 0xffd9b3,emissiveIntensity: 0,roughness: 0.35,metalness: 0.05});
 const LIT_WINDOW_CHANCE = 0.3;
 const roadCurbMaterial = new THREE.MeshStandardMaterial({ color: 0xbdb9ac, roughness: 0.85 });
 const roadGutterMaterial = new THREE.MeshStandardMaterial({ color: 0x2c2e30, roughness: 0.9 });
@@ -965,7 +996,7 @@ const STREETLAMP_LIGHT_RADIUS_SQ = STREETLAMP_LIGHT_RADIUS * STREETLAMP_LIGHT_RA
 const STREETLAMP_LIGHTING_INTERVAL = 0.2;
 const streetLampLightPool = [];
 for (let i = 0; i < STREETLAMP_LIGHT_POOL_SIZE; i++) {
-  const spot = new THREE.SpotLight(0xffc98a, 0, 42, Math.PI / 2.9, 0.72, 1.25);
+  const spot = new THREE.SpotLight(0xffe2c2, 0, 42, Math.PI / 2.9, 0.72, 1.25);
   spot.visible = true;
   spot.castShadow = false;
   scene.add(spot);
@@ -1004,7 +1035,7 @@ function updateStreetLampGroundLighting(dt) {
     spot.position.copy(scratchLampWorldPos);
     spot.target.position.set(scratchLampWorldPos.x, 0, scratchLampWorldPos.z);
     spot.target.updateMatrixWorld();
-    spot.intensity = 115 * nightFactor;
+    spot.intensity = 65 * nightFactor;
   }
 }
 function createBatcher(target, shadow=false) {
@@ -1104,6 +1135,7 @@ function addRoad(position, size) {
     addStreetLamp(road, new THREE.Vector3(isHorizontal ? offset : side * shoulderOffset, 0, isHorizontal ? side * shoulderOffset : offset), side, isHorizontal);
   }
   scene.add(road);
+  freezeStaticTransforms(road);
   structures.push({ object: road, type: 'road', destroyed: false });
 }
 function cityRoadHalfLength(offset) {
@@ -1213,6 +1245,7 @@ function buildBypassLoop() {
   }
 }
 buildBypassLoop();
+freezeStaticTransforms(bypassGroup);
 const BYPASS_CURVE_SEGMENTS=[];
 
 function addRingRoadSegment(ax, az, bx, bz, width) {
@@ -2526,6 +2559,7 @@ const STREETLIGHT_LIFT_BY_CLASS = { EF1: 10, EF2: 20, EF3: 40, EF4: 60, EF5: 80 
 const STREETLIGHT_FLIGHT_DURATION = 5;
 function breakStreetLamp(lamp, tornado) {
   if (!lamp.userData.active || lamp.userData.flight) return;
+  wakeTransforms(lamp);
   const basePosition = lamp.getWorldPosition(new THREE.Vector3());
   const windOffset = basePosition.clone().sub(tornado.group.position);
   windOffset.y = 0;
@@ -2560,9 +2594,32 @@ function updateStreetLamps(dt){
     if(t)breakStreetLamp(lamp,t);
   }
 }
+const TORNADO_DAMAGE_RATE = { EF1: 0.08, EF2: 0.22, EF3: 0.6, EF4: 1.4, EF5: 3.2, EF6: 7 };
+const structureTornadoHit = { tornado: null, distance: 0 };
+function strongestTornadoAt(position) {
+  let strongest = null;
+  let strongestRate = -1;
+  let strongestDistance = 0;
+  for (const tornado of tornadoes) {
+    const dx = position.x - tornado.group.position.x;
+    const dz = position.z - tornado.group.position.z;
+    const distanceSq = dx * dx + dz * dz;
+    const dangerRadius = tornado.dangerRadius;
+    if (distanceSq > dangerRadius * dangerRadius) continue;
+    const rate = TORNADO_DAMAGE_RATE[tornado.class.name] || 0;
+    if (rate > strongestRate) {
+      strongest = tornado;
+      strongestRate = rate;
+      strongestDistance = Math.sqrt(distanceSq);
+    }
+  }
+  if (!strongest) return null;
+  structureTornadoHit.tornado = strongest;
+  structureTornadoHit.distance = strongestDistance;
+  return structureTornadoHit;
+}
 function updateStructures(dt) {
   largeDebrisSpawnsThisFrame = 0;
-  const tornadoDamageRate = { EF1: 0.08, EF2: 0.22, EF3: 0.6, EF4: 1.4, EF5: 3.2, EF6: 7 };
   for (const structure of structures) {
     if (structure.type === 'road' || structure.type === 'laboratory') continue;
     if (structure.destroyed) continue;
@@ -2578,13 +2635,11 @@ function updateStructures(dt) {
       continue;
     }
     if (structure.type === 'building') {
-      const damageTornado = tornadoes
-        .filter((tornado) => structure.object.position.distanceTo(tornado.group.position) <= tornado.dangerRadius)
-        .sort((a, b) => (tornadoDamageRate[b.class.name] || 0) - (tornadoDamageRate[a.class.name] || 0))[0];
-      if (damageTornado) {
-        const distance = structure.object.position.distanceTo(damageTornado.group.position);
-        const proximity = THREE.MathUtils.clamp(1 - distance / Math.max(damageTornado.dangerRadius, 0.001), 0, 1);
-        const damageRate = tornadoDamageRate[damageTornado.class.name] || 0;
+      const hit = strongestTornadoAt(structure.object.position);
+      if (hit) {
+        const damageTornado = hit.tornado;
+        const proximity = THREE.MathUtils.clamp(1 - hit.distance / Math.max(damageTornado.dangerRadius, 0.001), 0, 1);
+        const damageRate = TORNADO_DAMAGE_RATE[damageTornado.class.name] || 0;
         structure.damage = Math.min(4, (structure.damage || 0) + damageRate * (0.35 + proximity * 0.65) * damageTornado.lifecycleStrength * dt);
         const nextStage = structure.damage >= 3 ? 3 : structure.damage >= 2 ? 2 : structure.damage >= 0.8 ? 1 : 0;
         if (nextStage !== structure.damageStage) {
@@ -2596,6 +2651,7 @@ function updateStructures(dt) {
             if (nextStage >= 3) parts.walls.forEach(mesh => { mesh.visible = false; });
           }
           if (nextStage >= 3) {
+            wakeTransforms(structure.object);
             structure.destroying = true;
             structure.collapseTimer = THREE.MathUtils.randFloat(0.35, 0.7);
             structure.sourceTornado = damageTornado;
@@ -2604,13 +2660,11 @@ function updateStructures(dt) {
       }
       continue;
     }
-    const tornado = tornadoes
-      .filter((candidate) => structure.object.position.distanceTo(candidate.group.position) <= candidate.dangerRadius)
-      .sort((a, b) => (tornadoDamageRate[b.class.name] || 0) - (tornadoDamageRate[a.class.name] || 0))[0];
-    if (!tornado) continue;
-    const distance = structure.object.position.distanceTo(tornado.group.position);
-    const proximity = THREE.MathUtils.clamp(1 - distance / Math.max(tornado.dangerRadius, 0.001), 0, 1);
-    const damageRate = tornadoDamageRate[tornado.class.name] || 0;
+    const hit = strongestTornadoAt(structure.object.position);
+    if (!hit) continue;
+    const tornado = hit.tornado;
+    const proximity = THREE.MathUtils.clamp(1 - hit.distance / Math.max(tornado.dangerRadius, 0.001), 0, 1);
+    const damageRate = TORNADO_DAMAGE_RATE[tornado.class.name] || 0;
     structure.damage = Math.min(2, (structure.damage || 0) + damageRate * (0.35 + proximity * 0.65) * tornado.lifecycleStrength * dt);
     const destructionThreshold = structure.type === 'windmill' ? 1.5 : 1;
     if (structure.damage < destructionThreshold) continue;
@@ -2732,7 +2786,6 @@ function updateRain(dt){
     if(rainDuration <= 0) setRain(false);
   }
   const ls = localStorm.update(vehicle.position, dt);
-
   if (devEventSystem.isActive()) {
     const cloudRate=(rainStormTarget>rainStormAmount)?1/RAIN_CLOUD_FORM_TIME:1/RAIN_CLOUD_CLEAR_TIME;
     rainStormAmount=moveToward(rainStormAmount,rainStormTarget,cloudRate*dt);
@@ -2745,7 +2798,7 @@ function updateRain(dt){
   rainStormUniforms.uTime.value+=dt;
   rainStormUniforms.uAmount.value=THREE.MathUtils.smoothstep(rainStormAmount,0,1);
 
-  const rainRate=rainTarget>rainAmount?1/4:1/5;
+  const rainRate=rainTarget>rainAmount?1/8:1/5;
   rainAmount=moveToward(rainAmount,rainTarget,rainRate*dt);
 
   rainGroup.visible=rainAmount>0.01;
@@ -2798,7 +2851,7 @@ function getWindowRainIntensity() {
     || localRain > 0.01
     || rainAmount > 0.01;
   if (!raining) return 0;
-  return THREE.MathUtils.clamp(Math.max(rainAmount, localRain), 0, 1);
+  return THREE.MathUtils.clamp(Math.max(rainAmount, localRain * rainAmount), 0, 1);
 }
 const _dustWind = new THREE.Vector3(), _dustRight = new THREE.Vector3();
 const _dustState = { intensity: 0, wind: 1 };
@@ -2864,7 +2917,6 @@ function spawnLightning(gx,gz,size){
     const s=size*THREE.MathUtils.clamp(dist/60,1,16);
     createLightningBolt(new THREE.Vector3(gx,s*5,gz),s);
   }
-  if(dist<120){ /* unchanged */ }
   const flash=0.04+0.96*near*near;                 // far strikes: faint flicker, near: full flash
   lightningFlash=Math.max(lightningFlash,flash);
   setTimeout(()=>{lightningFlash=Math.max(lightningFlash,0.7*flash);},90);
@@ -2902,6 +2954,12 @@ const skyZenith = new THREE.Color();
 const skyMid = new THREE.Color();
 const skyHorizon = new THREE.Color();
 const _kA = new THREE.Color(), _kB = new THREE.Color();
+const daySkyColorTarget = new THREE.Color(originalHemiSky);
+const dayGroundColorTarget = new THREE.Color(originalHemiGround);
+const sunMeshNightColor = new THREE.Color(0xfff2c0);
+const moonLightColor = new THREE.Color(0xe8ecff);
+const clockEl = document.getElementById('clockValue');
+let lastClockText = '';
 function sampleSkyColors(hour) {
   let i = 0;
   while (i < SKY_KEYS.length - 2 && hour >= SKY_KEYS[i + 1].h) i++;
@@ -2926,16 +2984,15 @@ function updateDayNightCycle(dt){
   sun.position.copy(vehicle.position).add(_sunOff);  sun.target.position.copy(vehicle.position);
   sun.target.updateMatrixWorld();
   sun.intensity=THREE.MathUtils.lerp(0.05,2.2,dayFactor);
-  const normalMoon=new THREE.Color(0xe8ecff);
-  sunMesh.material.color.setHex(0xff7a30).lerp(new THREE.Color(0xfff2c0),THREE.MathUtils.clamp(sunHeight*2.5,0,1));
-  moonMesh.material.color.copy(normalMoon);
-  hemiSkyColor.copy(nightHemiSky).lerp(new THREE.Color(originalHemiSky),dayFactor).lerp(duskHemiSky,enhancedTwilight*0.5);
-  hemiGroundColor.copy(nightHemiGround).lerp(new THREE.Color(originalHemiGround),dayFactor);
+  sunMesh.material.color.setHex(0xff7a30).lerp(sunMeshNightColor,THREE.MathUtils.clamp(sunHeight*2.5,0,1));
+  moonMesh.material.color.copy(moonLightColor);
+  hemiSkyColor.copy(nightHemiSky).lerp(daySkyColorTarget,dayFactor).lerp(duskHemiSky,enhancedTwilight*0.5);
+  hemiGroundColor.copy(nightHemiGround).lerp(dayGroundColorTarget,dayFactor);
   hemiTargetIntensity=THREE.MathUtils.lerp(0.3,1.1,dayFactor);
   ambientLight.intensity=THREE.MathUtils.lerp(0.08,0.25,dayFactor);
   nightFactor=THREE.MathUtils.clamp(1-dayFactor*1.35,0,1);
-  lampGlowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0.6,7.5,nightFactor);
-  litWindowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0,1.5,nightFactor);
+  lampGlowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0.35,3.5,nightFactor);
+  litWindowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0,0.45,nightFactor);
   sampleSkyColors(dayTimeHours);
   sunsetSkyUniforms.uZenith.value.copy(skyZenith);
   sunsetSkyUniforms.uMid.value.copy(skyMid);
@@ -2956,14 +3013,14 @@ function updateDayNightCycle(dt){
   moonMesh.position.copy(camera.position).addScaledVector(_celestialDir, -CELESTIAL_RADIUS);
   moonMesh.visible = -_celestialDir.y > -0.05;
 
-  const clockEl=document.getElementById('clockValue');
   if(clockEl){
     const h=Math.floor(dayTimeHours);
     const m=Math.floor((dayTimeHours-h)*60);
     const ampm=h>=12?'PM':'AM';
     let displayHour=h%12;
     if(displayHour===0)displayHour=12;
-    clockEl.textContent=`${displayHour}:${m<10?'0':''}${m}${ampm}`;
+    const clockText=`${displayHour}:${m<10?'0':''}${m}${ampm}`;
+    if(clockText!==lastClockText){clockEl.textContent=clockText;lastClockText=clockText;}
   }
 }
 let groundWetness = 0;
@@ -3006,7 +3063,17 @@ const wetEnvSky = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 12), sunsetSky
 wetEnvSky.frustumCulled = false;
 wetEnvScene.add(wetEnvSky);
 const wetPMREM = new THREE.PMREMGenerator(renderer);
-let wetEnvTarget = null, wetEnvTimer = 99;
+let wetEnvTarget = null, wetEnvTimer = 0;
+const wetMaterials = () => [roadMaterial, groundMaterial, ...roadKit.materials];
+function setWetEnv(texture) {
+  for (const material of wetMaterials()) material.envMap = texture;
+}
+function primeWetEnv() {
+  if (wetEnvTarget) return;
+  wetEnvTarget = wetPMREM.fromScene(wetEnvScene, 0, 1, 100);
+  setWetEnv(wetEnvTarget.texture);
+  for (const material of wetMaterials()) material.envMapIntensity = 0;
+}
 function updateWetGround(dt) {
   if (rainAmount > groundWetness) groundWetness = Math.min(rainAmount, groundWetness + dt * 0.3);
   else groundWetness = Math.max(rainAmount, groundWetness - dt * 0.012);
@@ -3020,21 +3087,17 @@ function updateWetGround(dt) {
   roadMaterial.envMapIntensity = k * 1.7;
   groundMaterial.envMapIntensity = k * 0.45;
   for (const m of roadKit.materials) {
-  m.roughness = THREE.MathUtils.lerp(0.93, 0.34, w);
-  m.envMapIntensity = k * 1.7;
-  if (roadMaterial.envMap && m.envMap !== roadMaterial.envMap) { m.envMap = roadMaterial.envMap; m.needsUpdate = true; }
-}
+    m.roughness = THREE.MathUtils.lerp(0.93, 0.34, w);
+    m.envMapIntensity = k * 1.7;
+  }
   if (w <= 0.05) return;
   wetEnvTimer += dt;
-  if (wetEnvTarget && wetEnvTimer < 30) return;
+  if (wetEnvTimer < 120) return;
   wetEnvTimer = 0;
   const next = wetPMREM.fromScene(wetEnvScene, 0, 1, 100);
-  const first = !wetEnvTarget;
+  setWetEnv(next.texture);
   if (wetEnvTarget) wetEnvTarget.dispose();
   wetEnvTarget = next;
-  roadMaterial.envMap = next.texture;
-  groundMaterial.envMap = next.texture;
-  if (first) { roadMaterial.needsUpdate = true; groundMaterial.needsUpdate = true; }
 }
 let supFog = 0;
 let hpRain = 0;
@@ -3263,6 +3326,7 @@ const redLightMat = new THREE.MeshStandardMaterial({color: 0xff1818,emissive: 0x
 const amberLightMat = new THREE.MeshStandardMaterial({color: 0xffb52e,emissive: 0xff6a00,emissiveIntensity: 1.5});
 amberLightMat.userData.emergencyBeacon = true;
 amberLightMat.userData.beaconBaseIntensity = amberLightMat.emissiveIntensity;
+amberLightMat.userData.beaconColor = 'amber';
 const wheelMat = new THREE.MeshStandardMaterial({color: 0x111315,roughness: 0.9,metalness: 0.15});
 const rimMat = new THREE.MeshStandardMaterial({color: 0x7e858c,roughness: 0.3,metalness: 0.85});
 const tireSidewallMat = new THREE.MeshStandardMaterial({color: 0x08090a,roughness: 1});
@@ -4071,6 +4135,7 @@ function createChaserStabilizers(group) {
   const beaconMat = new THREE.MeshStandardMaterial({ color: 0xffb52e, emissive: 0xff6a00, emissiveIntensity: 1.5 });
   beaconMat.userData.emergencyBeacon = true;
   beaconMat.userData.beaconBaseIntensity = beaconMat.emissiveIntensity;
+  beaconMat.userData.beaconColor = 'amber';
   const fixed = chaserBatcher(stabilizerGroup);
   const legPositions = [[-1.55, -3.5, false], [1.55, -3.5, false], [-1.8, 1.05, true], [1.8, 1.05, true]];
   for (const [x, z, rear] of legPositions) {
@@ -4716,14 +4781,15 @@ const ambientClouds = createAmbientClouds(scene);
 const cellCloudRig = createCellCloudRig({
   scene,
   getTornadoHeight: (cell) => {
-    const tornado = tornadoes.find((t) => t.serverId === cell.tornadoId);
-    if (tornado?.appearanceType === 'rope') return ROPE_HEIGHT;
+    const tornado = cell.tornadoRef || (cell.tornadoId != null
+      ? tornadoes.find((t) => String(t.serverId) === String(cell.tornadoId))
+      : null);
     return tornado?.visualHeight ?? (85 * (tornado?.evolutionSize ?? cell.tornadoSize ?? 1));
   },
   getTornadoSize: (cell) => {
-    const tornado = tornadoes.find((t) => t.serverId === cell.tornadoId);
-    // rope is a fixed 100 m pipe: tell the rig it is a constant-height funnel
-    if (tornado?.appearanceType === 'rope') return ROPE_HEIGHT / 85;   // ≈1.18
+    const tornado = cell.tornadoRef || (cell.tornadoId != null
+      ? tornadoes.find((t) => String(t.serverId) === String(cell.tornadoId))
+      : null);
     if (Number.isFinite(cell.tornadoSize)) return cell.tornadoSize;
     return tornado?.evolutionSize ?? tornado?.class?.size ?? 1;
   }
@@ -4947,10 +5013,8 @@ const TORNADO_DAMAGE_INTERVAL = 2;
 const TORNADO_TRAIL_SAMPLE_INTERVAL = 1.2;
 const TORNADO_TRAIL_MAX_AGE = 40;
 const TORNADO_TRAIL_MAX_POINTS = 40;
-const TORNADO_APPEARANCE_TYPES = ['cone', 'wedge', 'multiple-vortex', 'rope', 'hp'];
-const TORNADO_APPEARANCE_GAMEPLAY_MULTIPLIER = Object.freeze({cone: 1, wedge: 1.2, 'multiple-vortex': 1.1, rope: 0.85, hp: 1.15});
-const ROPE_HEIGHT = 100;
-const ropeRadiusForSize = (size) => 6 + 65 * Math.pow((size - 1) / 5, 1.5);
+const TORNADO_APPEARANCE_TYPES = ['cone', 'wedge', 'multiple-vortex', 'hp'];
+const TORNADO_APPEARANCE_GAMEPLAY_MULTIPLIER = Object.freeze({cone: 1, wedge: 1.2, 'multiple-vortex': 1.1, hp: 1.15});
 const TORNADO_PERIMETER_MARGIN = 100;
 const TORNADO_BOUNDS = Object.freeze({
   minX: WORLD_BOUNDS.minX,
@@ -5017,7 +5081,7 @@ function applyTornadoEvolution(tornado, level, classNum, trend) {
       tornado.visualWidth / baseFunnelWidth
     );
     tornado.funnel.position.y = tornado.visualHeight / (2 * size);
-    if (tornado.appearanceType !== 'rope' && tornado.cloudCluster) {
+    if (tornado.cloudCluster) {
       tornado.cloudCluster.position.y = tornado.visualHeight / size;
       if (tornado.wallCloud) tornado.wallCloud.position.y = tornado.cloudCluster.position.y - 3;
     }
@@ -5483,7 +5547,9 @@ function getTornadoWind(tornado, position, out) {
 }
 function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=null,overrides=null){
   const tornadoClass=forcedClass||chooseTornadoClass();
-  const appearanceType = overrides?.appearanceType || TORNADO_APPEARANCE_TYPES[Math.floor(Math.random() * TORNADO_APPEARANCE_TYPES.length)];
+  const appearanceType = overrides?.appearanceType
+    ? (TORNADO_APPEARANCE_TYPES.includes(overrides.appearanceType) ? overrides.appearanceType : 'cone')
+    : TORNADO_APPEARANCE_TYPES[Math.floor(Math.random() * TORNADO_APPEARANCE_TYPES.length)];
   if(!parent && audioUnlocked && !overrides?.isDevEvent){
     playTornadoSpawnAlert();
   }
@@ -5498,15 +5564,10 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   scene.add(group);
   const seed = Math.random() * 500;
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
-  const isRope = appearanceType === 'rope';
-  const outerFunnelMaterial = buildFunnelMaterial(isRope
-    ? { colorTop: 0x707477, colorBottom: 0x64686b, turbulence: 0.18, twist: 6, seed, opacity: 1 }
-    : { colorTop: 0x707477, colorBottom: 0x64686b, turbulence: 0.42, twist: 3.2, seed, opacity: 1 });
-  const funnelGeometry = isRope
-    ? new THREE.CylinderGeometry(1, 1, ROPE_HEIGHT, 24, 48, true)   // unit radius, straight pipe
-    : new THREE.CylinderGeometry(35, 10, 85, 44, 36, true);
+  const outerFunnelMaterial = buildFunnelMaterial({ colorTop: 0x707477, colorBottom: 0x64686b, turbulence: 0.42, twist: 3.2, seed, opacity: 1 });
+  const funnelGeometry = new THREE.CylinderGeometry(35, 10, 85, 44, 36, true);
   const funnel = new THREE.Mesh(funnelGeometry, outerFunnelMaterial);
-  funnel.position.y = isRope ? ROPE_HEIGHT / 2 : 42.5;
+  funnel.position.y = 42.5;
   funnel.castShadow = false;
   funnel.receiveShadow = false;
   group.add(funnel);
@@ -6254,6 +6315,7 @@ const settingsButton = document.getElementById('settingsButton');
 const settingsPanel = document.getElementById('settingsPanel');
 const savedSettings = (() => { try { return JSON.parse(localStorage.getItem('gameSettings') || '{}'); } catch { return {}; } })();
 const graphicsQualitySelect = document.getElementById('graphicsQuality');
+const shadowsToggle = document.getElementById('shadowsToggle');
 const ssaoToggle = document.getElementById('ssaoToggle');
 const bloomToggle = document.getElementById('bloomToggle');
 const masterVolume = document.getElementById('masterVolume');
@@ -6270,26 +6332,29 @@ let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.render
 const GRAPHICS_QUALITY = {
   low: { maxPixelRatio: 0.7, shadows: false, shadowMapSize: 512, shadowType: THREE.PCFShadowMap },
   mid: { maxPixelRatio: 1, shadows: true, shadowMapSize: 768, shadowType: THREE.PCFShadowMap },
-  high: { maxPixelRatio: 1.5, shadows: true, shadowMapSize: 1536, shadowType: THREE.PCFShadowMap }
+  high: { maxPixelRatio: 2, shadows: true, shadowMapSize: 2048, shadowType: THREE.PCFShadowMap }
 };
 let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : 'high';
+let shadowOverride = typeof savedSettings.shadows === 'boolean' ? savedSettings.shadows : null;
 function applyGraphicsQuality(quality) {
   const preset = GRAPHICS_QUALITY[quality] || GRAPHICS_QUALITY.high;
   const pixelRatio = Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio);
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = preset.shadows;
+  renderer.shadowMap.enabled = shadowOverride === null ? preset.shadows : shadowOverride;
   renderer.shadowMap.type = preset.shadowType;
   renderer.shadowMap.needsUpdate = true;
   sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
   sun.shadow.needsUpdate = true;
   composer.setPixelRatio(pixelRatio);
   composer.setSize(window.innerWidth, window.innerHeight);
+  resizeSSAOPass();
 }
 ssaoPass.enabled = savedSettings.ssao === true;
 bloomPass.enabled = savedSettings.bloom !== false;
 graphicsQualitySelect.value = graphicsQuality;
 applyGraphicsQuality(graphicsQuality);
+shadowsToggle.checked = renderer.shadowMap.enabled;
 ssaoToggle.checked = ssaoPass.enabled;
 bloomToggle.checked = bloomPass.enabled;
 for (const [key, input, output] of [
@@ -6307,12 +6372,19 @@ cameraSensitivity.value = String(THREE.MathUtils.clamp(Number(savedSettings.came
 cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`;
 renderDistance.value = String(renderDistanceMultiplier);
 renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
-const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, ssao:ssaoPass.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier }));
+const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, ssao:ssaoPass.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier }));
 settingsButton.addEventListener('click', () => {
   const open = settingsPanel.classList.toggle('hidden') === false;
   settingsButton.setAttribute('aria-expanded', String(open));
 });
 ssaoToggle.addEventListener('change', () => { ssaoPass.enabled = ssaoToggle.checked; saveSettings(); });
+shadowsToggle.addEventListener('change', () => {
+  shadowOverride = shadowsToggle.checked;
+  renderer.shadowMap.enabled = shadowsToggle.checked;
+  renderer.shadowMap.needsUpdate = true;
+  sun.shadow.needsUpdate = true;
+  saveSettings();
+});
 bloomToggle.addEventListener('change', () => { bloomPass.enabled = bloomToggle.checked; saveSettings(); });
 for (const [key, input, output] of [
   ['master', masterVolume, masterVolumeValue],
@@ -6978,34 +7050,6 @@ function updateTornadoDebrisSystem(tornado, dt) {
   for (const m of sys.meshes) m.instanceMatrix.needsUpdate = true;
 }
 
-function applyRopeShape(tornado, dt) {
-  if (tornado.appearanceType !== 'rope') return;
-  const g = tornado.group.scale;                       // (3*size, size, 3*size)
-  const target = ropeRadiusForSize(tornado.evolutionSize ?? tornado.class.size);
-  if (tornado.ropeR === undefined) tornado.ropeR = target;
-  tornado.ropeR += (target - tornado.ropeR) * (1 - Math.exp(-1.5 * dt));   // smooth thickening/thinning
-
-  // cancel the group's scale so the pipe is always exactly ROPE_HEIGHT tall,
-  // and only its radius follows ropeR
-  tornado.funnel.scale.set(tornado.ropeR / g.x, 1 / g.y, tornado.ropeR / g.z);
-  tornado.funnel.position.y = ROPE_HEIGHT / 2 / g.y;
-
-  // keep ground dust/haze sized to the pipe instead of the full group scale
-  tornado.dustFootprint = (4 * tornado.ropeR) / (22.2 * g.x);
-  tornado.hazeFootprint = (6 * tornado.ropeR) / (34.7 * g.x);
-
-  // lift the wall cloud to the top of the rope
-  if (tornado.cloudCluster) {
-    const cloudR = 60 + tornado.ropeR * 10;              // world radius: ~75 m thin rope ... ~185 m thick
-    const s = cloudR / (82.7 * g.x);                      // cancel group's horizontal scale
-    tornado.cloudCluster.scale.set(s, 1 / g.y, s);        // 1/g.y cancels vertical scale
-    tornado.cloudCluster.position.y = ROPE_HEIGHT / g.y;
-  }
-  if (tornado.wallCloud) {
-    tornado.wallCloud.position.y = ROPE_HEIGHT / g.y - 3;
-  }
-
-}
 function updateTornadoVisuals(tornado, dt) {
   if (tornado.hpShroud) {
     const u = tornado.hpShroud.material.uniforms;
@@ -7013,7 +7057,6 @@ function updateTornadoVisuals(tornado, dt) {
     u.uOpacity.value = 0.8 * tornado.touchdownProgress * Math.pow(1 - tornado.liftProgress, 0.7);
     tornado.hpShroud.rotation.y += dt * 0.5 * tornado.spinDirection;
   }
-  applyRopeShape(tornado, dt);
   // Keep the funnel grounded while it forms. Clipping its lower 90% made
   // newly scaled tornadoes appear to hang high above the terrain.
   const bottomFrac = tornado.liftProgress;
@@ -7047,7 +7090,7 @@ function updateTornadoVisuals(tornado, dt) {
   if (tornado.wallCloud) {
     tornado.wallCloud.rotation.z += dt * 0.15 * tornado.spinDirection;
     tornado.wallCloud.material.uniforms.uOpacity.value = 0.7 * cloudStrength;
-    tornado.wallCloud.scale.setScalar(THREE.MathUtils.lerp(0.2, 1, cloudStrength) * (tornado.appearanceType === 'rope' ? 0.35 : 1));
+    tornado.wallCloud.scale.setScalar(THREE.MathUtils.lerp(0.2, 1, cloudStrength));
   }
   const wobbleX = Math.sin(tornado.age * 0.9) * 1.6 + Math.sin(tornado.age * 2.3 + tornado.orbitAngle) * 0.6;
   const wobbleZ = Math.cos(tornado.age * 0.75) * 1.6 + Math.cos(tornado.age * 2.1 + tornado.orbitAngle) * 0.6;
@@ -7554,6 +7597,9 @@ function updateMinimap() {
   minimapCtx.fill();
   minimapCtx.restore();
     for (const l of MAP_LINES) {
+    const R = MINIMAP_RANGE + l.w, vx = vehicle.position.x, vz = vehicle.position.z;
+    if (vx < Math.min(l.ax, l.bx) - R || vx > Math.max(l.ax, l.bx) + R ||
+        vz < Math.min(l.az, l.bz) - R || vz > Math.max(l.az, l.bz) + R) continue;
     const a = worldToLocal(l.ax, l.az), b = worldToLocal(l.bx, l.bz);
     minimapCtx.beginPath();
     minimapCtx.moveTo(a.x, a.y);
@@ -7590,6 +7636,9 @@ function updateMinimap() {
   minimapCtx.lineCap = 'round';
   for (const l of MAP_LINES) {
     if (!l.dirt) continue;
+    const R = MINIMAP_RANGE + l.w, vx = vehicle.position.x, vz = vehicle.position.z;
+    if (vx < Math.min(l.ax, l.bx) - R || vx > Math.max(l.ax, l.bx) + R ||
+        vz < Math.min(l.az, l.bz) - R || vz > Math.max(l.az, l.bz) + R) continue;
     const a = worldToLocal(l.ax, l.az), b = worldToLocal(l.bx, l.bz);
     minimapCtx.beginPath();
     minimapCtx.moveTo(a.x, a.y);
@@ -7898,6 +7947,25 @@ function mountDevGiftPanel(){
 }
 if (DEV_UID_ALLOWLIST.includes(userId)) mountDevGiftPanel();
 
+const watchShaderPrograms = DEV_UID_ALLOWLIST.includes(userId)
+  || window.location.hostname === 'localhost'
+  || window.location.hostname === '127.0.0.1';
+let lastShaderProgramCount = 0;
+let lastLightSignature = '';
+if (watchShaderPrograms) console.warn('Shader diagnostics active; watching visible lights and renderer programs.');
+function getVisibleLightSignature() {
+  let directional = 0, point = 0, spot = 0, hemisphere = 0, other = 0, shadows = 0;
+  scene.traverseVisible(object => {
+    if (!object.isLight || !object.layers.test(camera.layers)) return;
+    if (object.isDirectionalLight) directional++;
+    else if (object.isSpotLight) spot++;
+    else if (object.isPointLight) point++;
+    else if (object.isHemisphereLight) hemisphere++;
+    else other++;
+    if (object.castShadow) shadows++;
+  });
+  return `directional=${directional} point=${point} spot=${spot} hemisphere=${hemisphere} other=${other} shadows=${shadows}`;
+}
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -7905,12 +7973,15 @@ function animate() {
     const pulse=Math.max(0,Math.sin(clock.elapsedTime*Math.PI*2*0.8+beacon.userData.twinklePhase));
     beacon.material.emissiveIntensity=0.15+3.5*pulse**10;
   }
-  const beaconPulse = Math.sin(clock.elapsedTime * Math.PI * 2 * 2.2) > 0 ? 1 : 0.08;
+  const beaconPhase = (clock.elapsedTime * 1.4) % 1;
+  const redBeaconPulse = beaconPhase < 0.22 ? 1 : 0.05;
+  const amberBeaconPulse = beaconPhase >= 0.3 && beaconPhase < 0.52 ? 1 : 0.05;
   vehicleGroup.traverse((object) => {
     const materials = Array.isArray(object.material) ? object.material : [object.material];
     for (const material of materials) {
       if (material?.userData?.emergencyBeacon) {
-        material.emissiveIntensity = material.userData.beaconBaseIntensity * beaconPulse;
+        const pulse = material.userData.beaconColor === 'red' ? redBeaconPulse : amberBeaconPulse;
+        material.emissiveIntensity = material.userData.beaconBaseIntensity * pulse;
       }
     }
   });
@@ -7988,7 +8059,12 @@ function animate() {
     updateHUD();
     updateMinimap();
   }
-  stormRadar.update(dt);
+  radarUpdateAccumulator += dt;
+  if (radarUpdateAccumulator >= RADAR_UPDATE_INTERVAL) {
+    const radarDt = radarUpdateAccumulator;
+    radarUpdateAccumulator %= RADAR_UPDATE_INTERVAL;
+    stormRadar.update(radarDt);
+  }
   updateCamera(dt);
   if (renderer.shadowMap.enabled) {
     shadowRefreshTimer += dt;
@@ -7997,7 +8073,24 @@ function animate() {
       renderer.shadowMap.needsUpdate = true;
     }
   }
+  if (watchShaderPrograms) {
+    const lightSignature = getVisibleLightSignature();
+    if (lightSignature !== lastLightSignature) {
+      console.warn('Visible light signature changed:', lastLightSignature || '(initial)', '->', lightSignature);
+      lastLightSignature = lightSignature;
+    }
+  }
   composer.render();
+  if (watchShaderPrograms) {
+    const programCount = renderer.info.programs.length;
+    if (programCount !== lastShaderProgramCount) {
+      console.warn(
+        'Renderer programs changed:', lastShaderProgramCount, '->', programCount,
+        renderer.info.programs.slice(-3).map(program => program.name)
+      );
+      lastShaderProgramCount = programCount;
+    }
+  }
   if (!gameReady) {
     gameReady = true;
     document.body.removeAttribute('aria-busy');
@@ -8008,15 +8101,90 @@ function animate() {
     }, 2000);
   }
 }
+async function warmGraphics() {
+  const audioWas = audioUnlocked;
+  const rainWas = rainGroup.visible;
+  const vehicleVisibility = [];
+  const temporaryTornadoes = [];
+  const extras = [];
+  audioUnlocked = false;
+  try {
+    for (const appearanceType of TORNADO_APPEARANCE_TYPES) {
+      temporaryTornadoes.push(createTornado(vehicle.position, TORNADO_CLASSES[2], null, {
+        id: `warm-${appearanceType}`,
+        x: vehicle.position.x,
+        z: vehicle.position.z,
+        dirX: 1,
+        dirZ: 0,
+        spinDirection: 1,
+        speed: 0,
+        appearanceType
+      }));
+    }
+
+    const addExtra = object => { scene.add(object); extras.push(object); return object; };
+    const smoke = addExtra(new THREE.Sprite(new THREE.SpriteMaterial({
+      map: vehicleSmokeTexture, transparent: true, depthWrite: false
+    })));
+    smoke.position.copy(vehicle.position);
+    const basic = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 0.1, 0.1),
+      new THREE.MeshBasicMaterial({ transparent: true, depthTest: false })
+    );
+    basic.position.copy(vehicle.position);
+    addExtra(basic);
+    const standard = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ roughness: 1 })
+    );
+    standard.position.copy(vehicle.position);
+    standard.castShadow = true;
+    addExtra(standard);
+
+    rainGroup.visible = true;
+    vehicleGroup.traverse(object => {
+      vehicleVisibility.push([object, object.visible]);
+      object.visible = true;
+    });
+    primeWetEnv();
+    scene.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+    await renderer.compileAsync(scene, camera);
+    renderer.shadowMap.needsUpdate = true;
+    composer.render();
+  } finally {
+    audioUnlocked = audioWas;
+    for (const [object, visible] of vehicleVisibility) object.visible = visible;
+    rainGroup.visible = rainWas;
+    for (const tornado of temporaryTornadoes) {
+      tornado.group.traverse(object => {
+        if (!object.material) return;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        keepAlive.push(...materials);
+      });
+      scene.remove(tornado.group);
+    }
+    for (const object of extras) {
+      if (object.material) keepAlive.push(object.material);
+      scene.remove(object);
+    }
+    if (temporaryTornadoes.length) {
+      const temporarySet = new Set(temporaryTornadoes);
+      for (let i = tornadoes.length - 1; i >= 0; i--) {
+        if (temporarySet.has(tornadoes[i])) tornadoes.splice(i, 1);
+      }
+    }
+  }
+}
 const UI_UPDATE_INTERVAL = 1 / 30;
 let uiUpdateAccumulator = 0;
+const RADAR_UPDATE_INTERVAL = 1 / 30;
+let radarUpdateAccumulator = 0;
 await playerLoadPromise;
 if (playerSaveLoaded) {
   gameLoadingMessage.textContent = 'Preparing the graphics...';
-  scene.updateMatrixWorld(true);
-  camera.updateMatrixWorld(true);
   try {
-    await renderer.compileAsync(scene, camera);
+    await warmGraphics();
   } catch (error) {
     console.error('Could not prepare game graphics:', error);
     gameLoadingMessage.textContent = 'Graphics setup failed. Please refresh to try again.';

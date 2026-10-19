@@ -46,6 +46,34 @@ export function createStreetFurniture(deps) {
   const M = (x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) =>
     new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(_e.set(rx, ry, rz)), _one);
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const wireScratch = {
+    up: new THREE.Vector3(0, 1, 0), tangent: new THREE.Vector3(), side: new THREE.Vector3(), normal: new THREE.Vector3(),
+    center: new THREE.Vector3(), before: new THREE.Vector3(), after: new THREE.Vector3(),
+    start: new THREE.Vector3(), end: new THREE.Vector3(), midpoint: new THREE.Vector3()
+  };
+  const WIRE_RING = Array.from({ length: 7 }, (_, i) => {
+    const angle = i / 6 * Math.PI * 2;
+    return [Math.cos(angle), Math.sin(angle)];
+  });
+  function freezeTransforms(root) {
+    root.updateMatrixWorld(true);
+    root.traverse(object => {
+      object.matrixAutoUpdate = false;
+      object.matrixWorldAutoUpdate = false;
+    });
+  }
+  function wakeTransforms(root) {
+    root.traverse(object => {
+      object.matrixAutoUpdate = true;
+      object.matrixWorldAutoUpdate = true;
+    });
+  }
+  function freezeSignalStaticParts(group, pivot) {
+    group.updateMatrixWorld(true);
+    for (const child of group.children) {
+      if (child !== pivot) freezeTransforms(child);
+    }
+  }
 
   function bar(B, a, b, r, m, seg = 6) {
     _d.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
@@ -235,8 +263,17 @@ export function createStreetFurniture(deps) {
   // =====================================================================================
   //  runtime records, destruction, respawn
   // =====================================================================================
-  const all = [], colliders = [];
+  const all = [], colliders = [], wires = [];
   const poleSparks = [];
+  // Keep the scene's point-light count fixed. Tornado damage can break many
+  // poles at once; creating a light for every spark makes Three.js compile a
+  // new shader variant for each changing point-light count.
+  const SPARK_LIGHT_POOL_SIZE = 8;
+  const sparkLightPool = Array.from({ length: SPARK_LIGHT_POOL_SIZE }, () => {
+    const light = new THREE.PointLight(0x9be6ff, 0, 10, 1.8);
+    scene.add(light);
+    return light;
+  });
   let time = 0;
 
   const refreshWire = (rec) => { if (rec && rec.wire) rec.wire.visible = !!rec.next && !rec.dead && !rec.next.dead; };
@@ -252,8 +289,12 @@ export function createStreetFurniture(deps) {
     const group = new THREE.Group();
     group.position.copy(position);
     group.add(arcs);
-    const flash = new THREE.PointLight(0x9be6ff, 0, 10 * size, 1.8);
-    group.add(flash);
+    const flash = sparkLightPool.find(light => !light.userData.sparkActive) || null;
+    if (flash) {
+      flash.userData.sparkActive = true;
+      flash.position.copy(position);
+      flash.distance = 10 * size;
+    }
     scene.add(group);
     poleSparks.push({ group, geometry, arcs, flash, life: 0.65, age: 0, size });
   }
@@ -265,6 +306,10 @@ export function createStreetFurniture(deps) {
       effect.life -= dt;
       if (effect.life <= 0) {
         scene.remove(effect.group);
+        if (effect.flash) {
+          effect.flash.intensity = 0;
+          effect.flash.userData.sparkActive = false;
+        }
         effect.geometry.dispose();
         effect.arcs.material.dispose();
         poleSparks.splice(i, 1);
@@ -283,7 +328,7 @@ export function createStreetFurniture(deps) {
       effect.geometry.attributes.position.needsUpdate = true;
       effect.arcs.visible = Math.sin(effect.age * 51) > -0.35;
       effect.arcs.material.opacity = THREE.MathUtils.clamp(effect.life * 2.4, 0, 1);
-      effect.flash.intensity = effect.arcs.visible ? 8 * Math.min(1, effect.life * 3) : 0;
+      if (effect.flash) effect.flash.intensity = effect.arcs.visible ? 8 * Math.min(1, effect.life * 3) : 0;
     }
   }
 
@@ -305,8 +350,8 @@ export function createStreetFurniture(deps) {
         }
       }
     }
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.StaticDrawUsage));
-    geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(positions.length), 3).setUsage(THREE.StaticDrawUsage));
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(positions.length), 3).setUsage(THREE.DynamicDrawUsage));
     geometry.setIndex(indices);
     // Give each span its own opacity so distant subpixel wires fade smoothly
     // instead of turning into a hard, speckled horizon line.
@@ -322,12 +367,12 @@ export function createStreetFurniture(deps) {
     };
   }
 
-  function updateFlexibleWire(rec, tornadoes, storm, playerPosition) {
+  function updateFlexibleWire(rec, tornadoes, storm, playerPosition, dt = 0) {
     const link = rec.wireData;
     if (!link) return;
     const next = link.next;
     const live = !!next && !rec.dead && !next.dead && rec.state === 'alive' && next.state === 'alive';
-    if (!live) { link.mesh.visible = false; return; }
+    if (!live) { link.mesh.visible = false; link.calmBuilt = false; return; }
     const aPos = rec.group.position, bPos = next.group.position;
     const distanceSq = !playerPosition ? 0 : Math.min(
       (aPos.x - playerPosition.x) ** 2 + (aPos.z - playerPosition.z) ** 2,
@@ -338,14 +383,11 @@ export function createStreetFurniture(deps) {
     link.material.opacity = visibility;
     link.mesh.visible = visibility > 0.015;
     if (!link.mesh.visible) return;
-    if (link.staticGeometry) return;
-
     const positions = link.geometry.attributes.position.array;
+    const normals = link.geometry.attributes.normal.array;
     const ringSize = WIRE_RADIAL_SEGMENTS + 1;
     const verticesPerWire = (WIRE_SEGMENTS + 1) * ringSize;
-    const up = V(0, 1, 0), tangent = V(0, 0, 0), side = V(0, 0, 0), normal = V(0, 0, 0);
-    const center = V(0, 0, 0), before = V(0, 0, 0), after = V(0, 0, 0);
-    const start = V(0, 0, 0), end = V(0, 0, 0), midpoint = V(0, 0, 0);
+    const { up, tangent, side, normal, center, before, after, start, end, midpoint } = wireScratch;
 
     for (let wi = 0; wi < link.cables.length; wi++) {
       const cable = link.cables[wi], { spec } = cable;
@@ -384,17 +426,22 @@ export function createStreetFurniture(deps) {
         if (side.lengthSq() < 1e-5) side.set(1, 0, 0); else side.normalize();
         normal.crossVectors(tangent, side).normalize();
         for (let around = 0; around <= WIRE_RADIAL_SEGMENTS; around++) {
-          const angle = around / WIRE_RADIAL_SEGMENTS * Math.PI * 2;
+          const [cosAngle, sinAngle] = WIRE_RING[around];
           const offset = (vertexOffset + along * ringSize + around) * 3;
-          positions[offset] = center.x + (side.x * Math.cos(angle) + normal.x * Math.sin(angle)) * WIRE_RADIUS;
-          positions[offset + 1] = center.y + (side.y * Math.cos(angle) + normal.y * Math.sin(angle)) * WIRE_RADIUS;
-          positions[offset + 2] = center.z + (side.z * Math.cos(angle) + normal.z * Math.sin(angle)) * WIRE_RADIUS;
+          const nx = side.x * cosAngle + normal.x * sinAngle;
+          const ny = side.y * cosAngle + normal.y * sinAngle;
+          const nz = side.z * cosAngle + normal.z * sinAngle;
+          positions[offset] = center.x + nx * WIRE_RADIUS;
+          positions[offset + 1] = center.y + ny * WIRE_RADIUS;
+          positions[offset + 2] = center.z + nz * WIRE_RADIUS;
+          normals[offset] = nx;
+          normals[offset + 1] = ny;
+          normals[offset + 2] = nz;
         }
       }
     }
     link.geometry.attributes.position.needsUpdate = true;
-    link.geometry.computeVertexNormals();
-    link.geometry.computeBoundingSphere();
+    link.geometry.attributes.normal.needsUpdate = true;
   }
 
   function snapWireSpark(owner) {
@@ -426,6 +473,7 @@ export function createStreetFurniture(deps) {
   const rankOf = (t) => RANK[t.class?.name] || 0;
 
   function startFlight(rec, t) {
+    wakeTransforms(rec.group);
     const wp = t.group.position;
     let rx = rec.x - wp.x, rz = rec.z - wp.z;
     const l = Math.hypot(rx, rz) || 1; rx /= l; rz /= l;
@@ -437,6 +485,7 @@ export function createStreetFurniture(deps) {
     setDead(rec, true);
   }
   function startTopple(rec, t) {
+    wakeTransforms(rec.group);
     const wp = t.group.position;
     let fx = rec.x - wp.x, fz = rec.z - wp.z;
     const l = Math.hypot(fx, fz) || 1; fx /= l; fz /= l;
@@ -474,6 +523,8 @@ export function createStreetFurniture(deps) {
     rec.group.visible = true; rec.hidden = false;
     if (rec.head) rec.head.rotation.set(0, 0, 0);
     rec.state = 'alive';
+    if (rec.kind === 'pole') freezeTransforms(rec.group);
+    else if (rec.kind === 'signal') freezeSignalStaticParts(rec.group, rec.head);
     setDead(rec, false);
   }
 
@@ -518,6 +569,7 @@ export function createStreetFurniture(deps) {
           instance(heads[(xi + zi) & 1], pivot);
           group.add(pivot);
           scene.add(group);
+          freezeSignalStaticParts(group, pivot);
           const rec = {
             kind: 'signal', group, head: pivot, x: cx, z: cz, groundY: 0, yaw: 0, minRank: 3,
             state: 'alive', dead: false, hidden: false, phase: (xi * 7 + zi * 13) * 0.41, prev: null, next: null, wire: null
@@ -568,6 +620,7 @@ export function createStreetFurniture(deps) {
         group.rotation.y = yaw;
         instance(getPoleTemplate(xfmr, lampDir).tpl, group);
         scene.add(group);
+        freezeTransforms(group);
         const rec = {
           kind: 'pole', group, x, z, groundY, yaw, minRank: 1, state: 'alive', dead: false, hidden: false,
           phase: 0, prev, next: null, wire: null
@@ -577,9 +630,9 @@ export function createStreetFurniture(deps) {
         if (prev && Math.hypot(x - prev.x, z - prev.z) <= spacing * 2.2) {
           prev.wireData = createFlexibleWire(prev, rec);
           prev.wire = prev.wireData.mesh;
+          wires.push(prev);
           prev.next = rec;
           updateFlexibleWire(prev, [], 0, null);
-          prev.wireData.staticGeometry = true;
         }
         placed.push(rec);
         all.push(rec);
@@ -617,7 +670,7 @@ export function createStreetFurniture(deps) {
         if (rec.kind === 'signal' && d2 < SWAY2) sway(rec, storm, tornadoes);
       }
     }
-    for (const rec of all) updateFlexibleWire(rec, tornadoes, storm, pp);
+    for (const rec of wires) updateFlexibleWire(rec, tornadoes, storm, pp, dt);
   }
 
   function resolveCollision(vehicle, margin = 0.12, onCollision = null) {

@@ -28,12 +28,17 @@ export function createLocalStorm({ getServerCells, getTornadoes }) {
       for (const c of server) {
         const p = extrapolate(c, now);
         const tornado = c.tornadoId
-          ? getTornadoes().find((t) => t.serverId === c.tornadoId)
+          ? getTornadoes().find((t) => String(t.serverId) === String(c.tornadoId))
           : null;
+        // Once the cell has a tornado, anchor its visible cloud rig to the
+        // same smoothed world position as the funnel instead of the older,
+        // extrapolated cell snapshot.
+        const centerX = tornado?.group.position.x ?? p.x;
+        const centerZ = tornado?.group.position.z ?? p.z;
         cells.push({
           id: c.id,
-          x: p.x,
-          z: p.z,
+          x: centerX,
+          z: centerZ,
           radius: c.radius,
           intensity: c.intensity,
           wall: c.wallCloud || 0,
@@ -44,8 +49,8 @@ export function createLocalStorm({ getServerCells, getTornadoes }) {
           tornadoIds: c.tornadoIds || (c.tornadoId ? [c.tornadoId] : []),
           tornadoSize: tornado?.evolutionSize ?? tornado?.class?.size,
           spinDirection: tornado?.spinDirection ?? 1,
-          ax: tornado?.group.position.x ?? p.x,
-          az: tornado?.group.position.z ?? p.z
+          ax: centerX,
+          az: centerZ
         });
       }
       return;

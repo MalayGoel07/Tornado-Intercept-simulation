@@ -39,7 +39,7 @@ export function createWindowDrops(parent){
   const rnd=(a,b)=>a+Math.random()*(b-a);
 
   function spawn(r,x=rnd(0,W),y=rnd(0,H)){
-    if(drops.length>=300)return;
+    if(drops.length>=450)return;
     drops.push({x,y,r,moving:false,go:true,t:0,dist:0,ph:rnd(0,6.28)});
   }
 
@@ -47,7 +47,7 @@ export function createWindowDrops(parent){
     dt=Math.min(dt,0.05);
     fadeAcc+=dt;
     if(fadeAcc>0.3){fg.globalCompositeOperation='destination-out';fg.fillStyle=`rgba(0,0,0,${fadeAcc/10})`;fg.fillRect(0,0,W,H);fg.globalCompositeOperation='source-over';fadeAcc=0;}
-    acc+=dt*intensity*50;
+    acc+=dt*intensity*70;
     while(acc>=1){acc--;spawn(1.2+Math.pow(Math.random(),3)*7);}
 
     for(let i=drops.length-1;i>=0;i--){
@@ -69,8 +69,8 @@ export function createWindowDrops(parent){
 
       for(let j=drops.length-1;j>=0;j--){                          // merge with drops it hits
         const o=drops[j];if(o===d||o.moving)continue;
-        const dx=o.x-d.x,dy=o.y-d.y;
-        if(dx*dx+dy*dy<Math.pow((d.r+o.r)*0.8,2)){d.r=Math.sqrt(d.r*d.r+o.r*o.r*0.8);drops.splice(j,1);if(j<i)i--;}
+        const dx=o.x-d.x,dy=o.y-d.y,mergeR=(d.r+o.r)*0.8;
+        if(dx*dx+dy*dy<mergeR*mergeR){d.r=Math.sqrt(d.r*d.r+o.r*o.r*0.8);drops.splice(j,1);if(j<i)i--;}
       }
       if(d.r<2.4)d.moving=false;
       if(d.y>H+20)drops.splice(i,1);
