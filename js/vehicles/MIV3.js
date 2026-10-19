@@ -100,6 +100,8 @@ function buildMIV(group){
     const lightMat=new THREE.MeshStandardMaterial({color:0xfff2d0,emissive:0xffe0a0,emissiveIntensity:0.9,roughness:0.3});
     const redLightMat=new THREE.MeshStandardMaterial({color:0xff2a2a,emissive:0xff1010,emissiveIntensity:0.9,roughness:0.3});
     const amberLightMat=new THREE.MeshStandardMaterial({color:0xff9a1f,emissive:0xff6a00,emissiveIntensity:0.8,roughness:0.35});
+    amberLightMat.userData.emergencyBeacon=true;
+    amberLightMat.userData.beaconBaseIntensity=amberLightMat.emissiveIntensity;
     const M={
         paint:coat(0xf2f2f2,0.25,0.42,0.3,1.6),
         plate:coat(0xffffff,0.35,0.35,0.4,1.6),

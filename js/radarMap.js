@@ -745,8 +745,8 @@ export function createRadarMap(cfg) {
       c.beginPath(); c.moveTo(X(l.ax), Y(l.az)); c.lineTo(X(l.bx), Y(l.bz));
       if (l.dirt) {
         c.lineCap = 'round';
-        c.strokeStyle = '#382b1c'; c.lineWidth = Math.max(4, l.w * k + 2); c.stroke();
-        c.strokeStyle = '#a47c4b'; c.lineWidth = Math.max(2.5, l.w * k); c.stroke();
+        c.strokeStyle = '#2b261f'; c.lineWidth = Math.max(4, l.w * k + 2); c.stroke();
+        c.strokeStyle = '#756448'; c.lineWidth = Math.max(2.5, l.w * k); c.stroke();
         c.lineCap = 'butt';
       } else if (l.kind === 'bypass') {
         c.strokeStyle = '#4a4433'; c.lineWidth = Math.max(3, l.w * k + 2); c.stroke();
@@ -783,8 +783,8 @@ export function createRadarMap(cfg) {
     for (const l of mapLines) {
       if (!l.dirt) continue;
       c.beginPath(); c.moveTo(X(l.ax), Y(l.az)); c.lineTo(X(l.bx), Y(l.bz));
-      c.strokeStyle = '#382b1c'; c.lineWidth = Math.max(4, l.w * k + 2); c.stroke();
-      c.strokeStyle = '#a47c4b'; c.lineWidth = Math.max(2.5, l.w * k); c.stroke();
+      c.strokeStyle = '#2b261f'; c.lineWidth = Math.max(4, l.w * k + 2); c.stroke();
+      c.strokeStyle = '#756448'; c.lineWidth = Math.max(2.5, l.w * k); c.stroke();
     }
     c.restore();
     for(const t of waterTanks){

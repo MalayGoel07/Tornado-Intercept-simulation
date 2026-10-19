@@ -983,6 +983,14 @@ export function createFarmKit(deps) {
       if (WINDMILL_CLUSTER_ANCHORS.some(anchor => Math.hypot(x - anchor.x, z - anchor.z) < 380)) return true;
       if (isPointOnRoad(x, z, 5) || isPointOnRuralRoad(x, z, 6) || nearBypass(x, z, 10)) return true;
     }
+    // Check the plot interior too: a connector to the river bridge can cross
+    // near a plot edge without touching any of the center/corner samples above.
+    const roadSampleStep = 12;
+    for (let x = cx - hx; x <= cx + hx; x += roadSampleStep) {
+      for (let z = cz - hz; z <= cz + hz; z += roadSampleStep) {
+        if (isPointOnRoad(x, z, 6) || isPointOnRuralRoad(x, z, 6) || nearBypass(x, z, 10)) return true;
+      }
+    }
     if (VILLAGE_CENTERS.some(center => Math.hypot(cx - center.x, cz - center.z) < 150)) return true;
     if (Math.hypot(cx - LAB_POSITION.x, cz - LAB_POSITION.z) < 110) return true;
     if (Math.hypot(cx - INDUSTRIAL_CENTER.x, cz - INDUSTRIAL_CENTER.z) < 180) return true;

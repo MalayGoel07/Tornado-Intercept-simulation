@@ -310,6 +310,10 @@ function tiv2LampMaterials(custom) {
             redBeacon: new THREE.MeshStandardMaterial({ color: 0x550000, emissive: 0xff0000, emissiveIntensity: 4, metalness: 0.3, roughness: 0.2 }),
             amberBeacon: new THREE.MeshStandardMaterial({ color: 0x665500, emissive: 0xffcc00, emissiveIntensity: 3, metalness: 0.3, roughness: 0.2 })
         };
+        for (const material of [_tiv2Lamps.redBeacon, _tiv2Lamps.amberBeacon]) {
+            material.userData.emergencyBeacon = true;
+            material.userData.beaconBaseIntensity = material.emissiveIntensity;
+        }
     }
     return custom ? Object.assign({}, _tiv2Lamps, custom) : _tiv2Lamps;
 }
@@ -702,6 +706,12 @@ function buildTIV2Nose(ctx) {
     box(1.0, 0.46, 0.02, M.mesh, [0, 0.83, -4.355]);
     for (let i = 0; i < 9; i++) box(0.04, 0.46, 0.04, M.darkSteel, [-0.48 + i * 0.12, 0.83, -4.37]);
     for (const y of [0.7, 0.96]) box(1.06, 0.04, 0.05, M.darkSteel, [0, y, -4.375]);
+
+    // DOW-6 style nose armor: a center plate and paired cheek plates guarding the grille.
+    rbox(1.2, 0.6, 0.05, M.armor, [0, 0.83, -4.405], [0, 0, 0], 0.02);
+    for (const s of [-1, 1]) {
+        rbox(0.28, 0.6, 0.07, M.armor, [s * 0.73, 0.83, -4.36], [0, 0, 0], 0.02);
+    }
 
     // headlights and amber lamps on the prow
     for (const s of [-1, 1]) {

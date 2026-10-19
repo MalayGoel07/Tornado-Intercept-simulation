@@ -305,8 +305,8 @@ export function createStreetFurniture(deps) {
         }
       }
     }
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
-    geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(positions.length), 3).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.StaticDrawUsage));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(positions.length), 3).setUsage(THREE.StaticDrawUsage));
     geometry.setIndex(indices);
     // Give each span its own opacity so distant subpixel wires fade smoothly
     // instead of turning into a hard, speckled horizon line.
@@ -338,6 +338,7 @@ export function createStreetFurniture(deps) {
     link.material.opacity = visibility;
     link.mesh.visible = visibility > 0.015;
     if (!link.mesh.visible) return;
+    if (link.staticGeometry) return;
 
     const positions = link.geometry.attributes.position.array;
     const ringSize = WIRE_RADIAL_SEGMENTS + 1;
@@ -568,7 +569,7 @@ export function createStreetFurniture(deps) {
         instance(getPoleTemplate(xfmr, lampDir).tpl, group);
         scene.add(group);
         const rec = {
-          kind: 'pole', group, x, z, groundY, yaw, minRank: 2, state: 'alive', dead: false, hidden: false,
+          kind: 'pole', group, x, z, groundY, yaw, minRank: 1, state: 'alive', dead: false, hidden: false,
           phase: 0, prev, next: null, wire: null
         };
         // Keep a wire across one skipped pole location, but avoid spanning a
@@ -577,6 +578,8 @@ export function createStreetFurniture(deps) {
           prev.wireData = createFlexibleWire(prev, rec);
           prev.wire = prev.wireData.mesh;
           prev.next = rec;
+          updateFlexibleWire(prev, [], 0, null);
+          prev.wireData.staticGeometry = true;
         }
         placed.push(rec);
         all.push(rec);

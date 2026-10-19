@@ -876,8 +876,8 @@ const structures = [];
 const largeDebris = [];
 // Bound flying debris so a tornado moving through a populated area cannot
 // flood the scene with thousands of independently simulated meshes.
-const MAX_LARGE_DEBRIS = 280;
-const MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME = 24;
+const MAX_LARGE_DEBRIS = 150;
+const MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME = 10;
 let largeDebrisSpawnsThisFrame = 0;
 const HOUSE_CAP = 40;
 const NORTH_CITY_HOUSE_CAP = 25;
@@ -2496,7 +2496,7 @@ function updateLargeDebris(dt) {
       const blend = THREE.MathUtils.clamp(2.2 * dt, 0, 0.5);
       piece.mesh.userData.velocity.lerp(_debrisWind, blend);
       piece.mesh.userData.velocity.y += (14 + debrisTornado.class.size * 5) * dt * 0.35;
-      const toTornado = debrisTornado.group.position.clone().sub(piece.mesh.position);
+      const toTornado = _debrisTowardTornado.subVectors(debrisTornado.group.position, piece.mesh.position);
       toTornado.y = 0;
       const distance = toTornado.length();
       if (distance <= Math.max(2, debrisTornado.coreRadius * 0.65)) piece.life = 0;
@@ -2935,7 +2935,7 @@ function updateDayNightCycle(dt){
   ambientLight.intensity=THREE.MathUtils.lerp(0.08,0.25,dayFactor);
   nightFactor=THREE.MathUtils.clamp(1-dayFactor*1.35,0,1);
   lampGlowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0.6,7.5,nightFactor);
-  litWindowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0,1.9,nightFactor);
+  litWindowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0,1.5,nightFactor);
   sampleSkyColors(dayTimeHours);
   sunsetSkyUniforms.uZenith.value.copy(skyZenith);
   sunsetSkyUniforms.uMid.value.copy(skyMid);
@@ -3261,6 +3261,8 @@ const windshieldMat = new THREE.MeshStandardMaterial({color: 0x18384b,metalness:
 const lightMat = new THREE.MeshStandardMaterial({color: 0xffe7a3,emissive: 0xff8a18,emissiveIntensity: 2});
 const redLightMat = new THREE.MeshStandardMaterial({color: 0xff1818,emissive: 0xff0000,emissiveIntensity: 2.2});
 const amberLightMat = new THREE.MeshStandardMaterial({color: 0xffb52e,emissive: 0xff6a00,emissiveIntensity: 1.5});
+amberLightMat.userData.emergencyBeacon = true;
+amberLightMat.userData.beaconBaseIntensity = amberLightMat.emissiveIntensity;
 const wheelMat = new THREE.MeshStandardMaterial({color: 0x111315,roughness: 0.9,metalness: 0.15});
 const rimMat = new THREE.MeshStandardMaterial({color: 0x7e858c,roughness: 0.3,metalness: 0.85});
 const tireSidewallMat = new THREE.MeshStandardMaterial({color: 0x08090a,roughness: 1});
@@ -4067,6 +4069,8 @@ function createChaserStabilizers(group) {
   const postMat = new THREE.MeshStandardMaterial({ color: 0x101316, metalness: 0.6, roughness: 0.4 });
   const padMat = new THREE.MeshStandardMaterial({ color: 0x2b3034, metalness: 0.6, roughness: 0.45 });
   const beaconMat = new THREE.MeshStandardMaterial({ color: 0xffb52e, emissive: 0xff6a00, emissiveIntensity: 1.5 });
+  beaconMat.userData.emergencyBeacon = true;
+  beaconMat.userData.beaconBaseIntensity = beaconMat.emissiveIntensity;
   const fixed = chaserBatcher(stabilizerGroup);
   const legPositions = [[-1.55, -3.5, false], [1.55, -3.5, false], [-1.8, 1.05, true], [1.8, 1.05, true]];
   for (const [x, z, rear] of legPositions) {
@@ -6674,6 +6678,7 @@ function resolveBypassCollision(){
 }
 const _tOff=new THREE.Vector3(),_tRad=new THREE.Vector3(),_tTan=new THREE.Vector3(),_tFwd=new THREE.Vector3(),_prevPos=new THREE.Vector3(),_gravity=new THREE.Vector3(0,-18.8,0);
 const _debrisWind = new THREE.Vector3();
+const _debrisTowardTornado = new THREE.Vector3();
 const _nearest={tornado:null,distance:Infinity};
 function getNearestTornado(){
   let best=null,bd=Infinity;
@@ -7900,6 +7905,15 @@ function animate() {
     const pulse=Math.max(0,Math.sin(clock.elapsedTime*Math.PI*2*0.8+beacon.userData.twinklePhase));
     beacon.material.emissiveIntensity=0.15+3.5*pulse**10;
   }
+  const beaconPulse = Math.sin(clock.elapsedTime * Math.PI * 2 * 2.2) > 0 ? 1 : 0.08;
+  vehicleGroup.traverse((object) => {
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) {
+      if (material?.userData?.emergencyBeacon) {
+        material.emissiveIntensity = material.userData.beaconBaseIntensity * beaconPulse;
+      }
+    }
+  });
   if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState === 'deployed') {
     chaserPassiveTimer += dt;
     if (chaserPassiveTimer >= 1.0) {
