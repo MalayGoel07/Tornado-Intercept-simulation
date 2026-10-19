@@ -184,6 +184,7 @@ const CSS = String.raw`
   .hub { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); border-radius: 50%; z-index: 4; background: radial-gradient(circle at 35% 30%, #e8ecee, #6c757b 55%, #1c2125); box-shadow: 0 2px 4px rgba(0,0,0,.7); }
   .gauge-read { position: absolute; left: 50%; bottom: 17%; transform: translateX(-50%); z-index: 2; min-width: 56px; font-size: 24px; }
   .glass { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; z-index: 5; background: linear-gradient(160deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.03) 32%, transparent 33%), radial-gradient(circle at 50% 50%, transparent 68%, rgba(0,0,0,.35) 100%); }
+  .hud-bc > .ignition { flex: none; align-self: center; margin: 0; min-width: 96px; }
 
   /* probe + ignition */
   .hud-br { position: absolute; right: calc(14px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); display: grid; grid-template-columns: auto auto; gap: 10px 14px; align-items: end; justify-items: end; }
@@ -203,8 +204,9 @@ const CSS = String.raw`
   .ignition {
     grid-column: 1; grid-row: 2; align-self: end; margin-bottom: 8px; position: relative; padding: 11px 16px 11px 38px; cursor: pointer; border-radius: 4px;
     font: 700 15px/1 'Barlow Condensed', sans-serif; letter-spacing: .03em; color: var(--paper);
-    border: 1px solid #060808; background: linear-gradient(180deg, #3a444a, #1e2529); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 3px 8px rgba(0,0,0,.6);
+    border: 1px solid #060808; background: linear-gradient(180deg, #3a444a, #1e2529); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 3px 8px rgba(0,0,0,.6); transition: transform .08s, box-shadow .08s;
   }
+  .ignition:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 2px 4px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.55); }
   .ignition::before { content: ''; position: absolute; left: 13px; top: 50%; width: 11px; height: 11px; transform: translateY(-50%); border-radius: 50%; background: radial-gradient(circle at 40% 35%, #6b4a46, #2c1512); box-shadow: inset 0 1px 2px rgba(0,0,0,.8), 0 0 0 2px #0a0c0d; }
   .ignition.is-on::before { background: radial-gradient(circle at 40% 35%, #c9ffd9, var(--phos) 55%, #168a43); box-shadow: 0 0 10px var(--phos), 0 0 0 2px #0a0c0d; }
   .ignition:disabled { opacity: .55; cursor: not-allowed; }
@@ -262,6 +264,8 @@ const CSS = String.raw`
   @media (max-width: 640px) {
     .hud-bc { left: auto; right: calc(10px + var(--safe-r)); transform: none; bottom: calc(150px + var(--safe-b)); }
     .dash-side { display: none; }
+    .hud-bc > .ignition { min-width: 0; padding: 10px 8px 10px 28px; font-size: 12px; }
+    .hud-bc > .ignition::before { left: 10px; width: 8px; height: 8px; }
     .id-plate { min-width: 0; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -367,6 +371,8 @@ const HTML = String.raw`
       </div>
     </div>
 
+    <button id="lightsToggleButton" class="ignition is-on" aria-pressed="true" title="Toggle headlights and blinkers">LIGHTS</button>
+
     <div class="gauge" role="img" aria-label="Speedometer">
       <div class="gauge-ticks"></div>
       <div class="gauge-band"></div>
@@ -378,6 +384,8 @@ const HTML = String.raw`
       <div class="gauge-read lcd"><span id="speedValue">0</span></div>
       <div class="glass"></div>
     </div>
+
+    <button id="engineToggleButton" class="ignition" aria-pressed="false">ENGINE OFF</button>
 
     <div class="dash-side dash-side-r">
       <div class="meter">
@@ -394,7 +402,6 @@ const HTML = String.raw`
   <section class="hud-br">
     <div class="plate probe-plate"><span class="legend">Probe</span><span class="status-window" id="probeStatus">Probe ready</span></div>
     <button id="probeButton" class="guard-btn" aria-label="Deploy probe"><span>Drop<br>probe</span></button>
-    <button id="engineToggleButton" class="ignition" aria-pressed="false">ENGINE OFF</button>
   </section>
 
   <div id="devSidebarTab" class="dev-tab">›</div>

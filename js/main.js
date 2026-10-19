@@ -298,7 +298,7 @@ function resizeSSAOPass() {
   );
 }
 // Keep bloom focused on emissive lights and the brightest highlights, with minimal scene-wide lift.
-const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.10, 0.22, 1.25);
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.32, 0.42, 1.2);
 ssaoPass.enabled = false;
 composer.addPass(renderPass);
 composer.addPass(ssaoPass);
@@ -487,6 +487,8 @@ function applyAudioLevels() {
 let engineStarted = false;
 let vehicleWasMoving = false;
 const engineToggleButton = document.getElementById('engineToggleButton');
+const lightsToggleButton = document.getElementById('lightsToggleButton');
+let vehicleLightsOn = true;
 const gameStarted = sessionStorage.getItem("gameStarted");
 
 if (gameStarted === "true") {
@@ -3310,6 +3312,12 @@ const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')
 
 let coins = 2000;
 const CHASER_DEPLOY_TIME = 5;
+const DOW6_STABILIZER_LIFT = 0.13;
+function getDOW6StabilizerLift(progress) {
+  const extension = THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(progress, 0, 1), 0, 1);
+  const contactExtension = (2.0 - 1.43) / (2.0 - 1.3);
+  return DOW6_STABILIZER_LIFT * THREE.MathUtils.clamp((extension - contactExtension) / (1 - contactExtension), 0, 1);
+}
 let chaserDeploymentState = 'retracted';
 let chaserDeploymentProgress = 0;
 let chaserStabilizers = null;
@@ -3325,6 +3333,38 @@ const windshieldMat = new THREE.MeshStandardMaterial({color: 0x18384b,metalness:
 const lightMat = new THREE.MeshStandardMaterial({color: 0xffe7a3,emissive: 0xff8a18,emissiveIntensity: 2});
 const redLightMat = new THREE.MeshStandardMaterial({color: 0xff1818,emissive: 0xff0000,emissiveIntensity: 2.2});
 const amberLightMat = new THREE.MeshStandardMaterial({color: 0xffb52e,emissive: 0xff6a00,emissiveIntensity: 1.5});
+const rotatingBeaconRotors = [];
+function addRotatingBeacon(parent, x, y, z, phase = 0) {
+  const beacon = new THREE.Group();
+  beacon.position.set(x, y, z);
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x17191a, metalness: 0.65, roughness: 0.4 });
+  const lensMat = new THREE.MeshStandardMaterial({ color: 0xff9d00, emissive: 0xff6a00, emissiveIntensity: 3.2, transparent: true, opacity: 0.68, roughness: 0.25 });
+  lensMat.userData.vehicleLampLens = true;
+  lensMat.userData.vehicleLampBaseIntensity = lensMat.emissiveIntensity;
+  const rotorMat = new THREE.MeshBasicMaterial({ color: 0xffe3a1 });
+  rotorMat.userData.vehicleLampReflector = true;
+  beacon.add(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.035, 12), baseMat));
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.14, 0.19, 12), lensMat);
+  lens.position.y = 0.11;
+  beacon.add(lens);
+  const rotor = new THREE.Group();
+  rotor.position.y = 0.11;
+  const reflector = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.07, 0.2), rotorMat);
+  reflector.position.z = 0.045;
+  rotor.add(reflector);
+  const shine = new THREE.SpotLight(0xffa321, 9, 8, Math.PI / 7, 0.75, 1.4);
+  shine.userData.vehicleSpotlight = true;
+  shine.userData.vehicleSpotlightBaseIntensity = shine.intensity;
+  shine.position.set(0, 0.1, 0);
+  shine.target.position.set(0, -0.8, 3.5);
+  shine.castShadow = false;
+  rotor.add(shine, shine.target);
+  rotor.rotation.y = phase;
+  beacon.add(rotor);
+  parent.add(beacon);
+  rotatingBeaconRotors.push(rotor);
+  return beacon;
+}
 amberLightMat.userData.emergencyBeacon = true;
 amberLightMat.userData.beaconBaseIntensity = amberLightMat.emissiveIntensity;
 amberLightMat.userData.beaconColor = 'amber';
@@ -3335,6 +3375,7 @@ const vehicleStyleGroups = Array.from({ length: 6 }, () => new THREE.Group());
 vehicleStyleGroups.forEach((group) => vehicleGroup.add(group));
 const leftHeadlight = new THREE.SpotLight(0xffffff,300,200,Math.PI / 5,0.45,1.5);
 const rightHeadlight = new THREE.SpotLight(0xffffff,300,200,Math.PI / 5,0.45,1.5);
+const HEADLIGHT_INTENSITY = 300;
 const leftHeadlightTarget = new THREE.Object3D();
 const rightHeadlightTarget = new THREE.Object3D();
 vehicleGroup.add(leftHeadlight);
@@ -3851,11 +3892,8 @@ function buildProbeTruck(group, options = {}) {
 
   // ================= roof: light bar, rails, weather station =================
   rbox(1.5, 0.12, 0.22, 0.03, blackMat, 0, ROOF_Y + 0.13, -0.2);
-  for (let i = 0; i < 6; i++) {
-    const x = -0.6 + i * 0.24;
-    rbox(0.2, 0.07, 0.03, 0.01, amberLightMat, x, ROOF_Y + 0.13, -0.32);
-    rbox(0.2, 0.07, 0.03, 0.01, amberLightMat, x, ROOF_Y + 0.13, -0.08);
-  }
+  addRotatingBeacon(chassis, -0.45, ROOF_Y + 0.2, -0.2);
+  addRotatingBeacon(chassis, 0.45, ROOF_Y + 0.2, -0.2, Math.PI / 2);
   for (const s of [-1, 1]) {
     box(0.05, 0.05, 1.1, blackMat, s * 0.8, ROOF_Y + 0.13, 0.25);
     for (const z of [-0.2, 0.7]) box(0.08, 0.07, 0.08, blackMat, s * 0.8, ROOF_Y + 0.08, z);
@@ -3884,10 +3922,11 @@ function buildProbeTruck(group, options = {}) {
   const rackMidZ = (RACK_Z0 + RACK_Z1) / 2;
   box(1.84, 0.06, 2.1, darkMetalMat, 0, RACK_BASE, rackMidZ);
   for (const z of [1.3, 2.05, 2.8]) box(0.12, 0.4, 0.12, darkMetalMat, 0, 1.38, z);                // base legs
+  let rearBeaconIndex = 0;
   for (const s of [-1, 1]) {
     for (const z of [RACK_Z0, RACK_Z1]) box(0.08, RACK_TOP - RACK_BASE, 0.08, darkMetalMat, s * RX, (RACK_TOP + RACK_BASE) / 2, z);
     box(0.06, 0.06, RACK_Z1 - RACK_Z0 + 0.08, darkMetalMat, s * RX, RACK_TOP, rackMidZ);
-    cyl(0.08, 0.1, 0.16, amberLightMat, s * RX, RACK_TOP + 0.12, RACK_Z1, null, 12);              // rear beacons
+    addRotatingBeacon(chassis, s * RX, RACK_TOP + 0.12, RACK_Z1, rearBeaconIndex++ * Math.PI / 2);
   }
   for (const z of [RACK_Z0, RACK_Z1]) box(RX * 2 + 0.08, 0.06, 0.06, darkMetalMat, 0, RACK_TOP, z);
   for (let i = 0; i < 5; i++) box(RX * 2, 0.035, 0.035, darkMetalMat, 0, 1.8 + i * 0.17, RACK_Z0); // headache rack bars
@@ -4025,7 +4064,8 @@ function buildHeavyDutyChaser(group, options = {}) {
   add(chaserProfile(greenhouse, 2.7, 0.03), windshieldMat, 0, 0, 0);
   rbox(2.84, 0.14, 2.5, 0.07, paint, 0, 3.36, -0.25, null, body, 2);
   rbox(2.76, 0.1, 0.4, 0.05, paint, 0, 3.27, -1.6, { x: -0.12 });
-  for (const x of [-0.5, 0, 0.5]) add(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 8), amberLightMat, x, 3.28, -1.81, { x: Math.PI / 2 });
+  addRotatingBeacon(chassisGroup, -0.62, 3.5, -0.35);
+  addRotatingBeacon(chassisGroup, 0.62, 3.5, -0.35, Math.PI / 2);
   for (const s of [-1, 1]) {
     box(0.12, 0.98, 0.13, paint, s * 1.37, 2.85, -1.54, { x: 0.38 });
     box(0.12, 0.92, 0.16, paint, s * 1.37, 2.85, -0.35);
@@ -4134,9 +4174,6 @@ function createChaserStabilizers(group) {
   const postMat = new THREE.MeshStandardMaterial({ color: 0x101316, metalness: 0.6, roughness: 0.4 });
   const padMat = new THREE.MeshStandardMaterial({ color: 0x2b3034, metalness: 0.6, roughness: 0.45 });
   const beaconMat = new THREE.MeshStandardMaterial({ color: 0xffb52e, emissive: 0xff6a00, emissiveIntensity: 1.5 });
-  beaconMat.userData.emergencyBeacon = true;
-  beaconMat.userData.beaconBaseIntensity = beaconMat.emissiveIntensity;
-  beaconMat.userData.beaconColor = 'amber';
   const fixed = chaserBatcher(stabilizerGroup);
   const legPositions = [[-1.55, -3.5, false], [1.55, -3.5, false], [-1.8, 1.05, true], [1.8, 1.05, true]];
   for (const [x, z, rear] of legPositions) {
@@ -4328,6 +4365,8 @@ let tivDeploymentProgress = 0;
 let tivDeploymentButton = null;
 let tivDeploymentArmor = null;
 const tivDeploymentAnchor = new THREE.Vector3();
+const TIV_DEPLOY_LOWERING = 0.2;
+const TIV_DEPLOY_LOWER_DISTANCE = 0.15;
 let aivDeploymentState = 'retracted';
 let aivDeploymentProgress = 0;
 let aivDeploymentButton = null;
@@ -4415,6 +4454,18 @@ function toggleEngine() {
   updateChaserDeploymentButton();
 }
 engineToggleButton?.addEventListener('click', toggleEngine);
+function updateVehicleLightsButton() {
+  if (!lightsToggleButton) return;
+  lightsToggleButton.classList.toggle('is-on', vehicleLightsOn);
+  lightsToggleButton.setAttribute('aria-pressed', String(vehicleLightsOn));
+  lightsToggleButton.title = vehicleLightsOn ? 'Turn headlights and blinkers off' : 'Turn headlights and blinkers on';
+}
+lightsToggleButton?.addEventListener('click', () => {
+  vehicleLightsOn = !vehicleLightsOn;
+  leftHeadlight.intensity = rightHeadlight.intensity = vehicleLightsOn ? HEADLIGHT_INTENSITY : 0;
+  updateVehicleLightsButton();
+});
+updateVehicleLightsButton();
 // ===================== WINDSHIELD WIPER =====================
 const WIPER_SWEEP_TIME = 0.85;   // seconds for one up or down stroke
 const WIPER_MAX_ANGLE  = 95;     // degrees swept (0 = lying along the bottom edge)
@@ -4549,10 +4600,18 @@ function updateTIVDeployment(dt){
   if(tivDeploymentState==='deploying')tivDeploymentProgress=THREE.MathUtils.clamp(tivDeploymentProgress+dt/TIV_DEPLOY_TIME,0,1);
   else if(tivDeploymentState==='retracting')tivDeploymentProgress=THREE.MathUtils.clamp(tivDeploymentProgress-dt/TIV_DEPLOY_TIME,0,1);
   tivDeploymentArmor.visible=true;
-  if(tivDeploymentProgress!==tivArmorPosedProgress){
-    deployTIVArmor(tivDeploymentArmor,tivDeploymentProgress);
+  const lowerProgress = THREE.MathUtils.smoothstep(tivDeploymentProgress, 0, TIV_DEPLOY_LOWERING);
+  const armorProgress = THREE.MathUtils.clamp((tivDeploymentProgress - TIV_DEPLOY_LOWERING) / (1 - TIV_DEPLOY_LOWERING), 0, 1);
+  const deploymentSurfaceY = getDrivingSurfaceY(vehicle.position.x, vehicle.position.z, vehicle.position.y);
+  // Lower only the chassis. Wheels remain attached to the vehicle group at ride height.
+  tivBody.position.y = ROAD_SURFACE_Y - TIV_DEPLOY_LOWER_DISTANCE * lowerProgress;
+  // Keep the deployment hardware at the ground reference so its plates do not
+  // follow the chassis into the ground.
+  tivDeploymentArmor.position.y = deploymentSurfaceY;
+  if(armorProgress!==tivArmorPosedProgress){
+    deployTIVArmor(tivDeploymentArmor,armorProgress);
     vehicleCollisionBounds[VEHICLE_TIER_INDEX.TIV]=measureVehicleFootprint(vehicleGroup,vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV]);
-    tivArmorPosedProgress=tivDeploymentProgress;
+    tivArmorPosedProgress=armorProgress;
   }
   if(tivDeploymentState==='deploying'&&tivDeploymentProgress>=1){tivDeploymentState='deployed';tivDeploymentProgress=1;tivDeploymentAnchor.copy(vehicle.position);vehicle.velocity=0;vehicle.externalVelocity.set(0,0,0);}
   if(tivDeploymentState==='retracting'&&tivDeploymentProgress<=0){tivDeploymentState='retracted';tivDeploymentProgress=0;vehicle.velocity=0;vehicle.externalVelocity.set(0,0,0);}
@@ -6850,7 +6909,10 @@ function updateVehicle(dt) {
   vehicle.externalVelocity.x *= horizontalDamping;
   vehicle.externalVelocity.z *= horizontalDamping;
   vehicle.externalVelocity.y *= Math.pow(0.55, dt);
-  const drivingSurfaceY=getDrivingSurfaceY(vehicle.position.x,vehicle.position.z,vehicle.position.y);
+  const baseDrivingSurfaceY=getDrivingSurfaceY(vehicle.position.x,vehicle.position.z,vehicle.position.y);
+  const stabilizerLift=currentTierIndex===VEHICLE_TIER_INDEX.DOW6
+    ? getDOW6StabilizerLift(chaserDeploymentProgress) : 0;
+  const drivingSurfaceY=baseDrivingSurfaceY+stabilizerLift;
   const onElevatedSurface=drivingSurfaceY>ROAD_SURFACE_Y+0.5;
 
   const accelNow=THREE.MathUtils.clamp((vehicle.velocity-prevVelocity)/Math.max(dt,1e-4)/(tier.acceleration*1.4),-1,1);
@@ -6897,7 +6959,7 @@ function updateVehicle(dt) {
   }
   resolveBypassCollision();
   resolveRiverBarrierCollision();
-  const correctedSurfaceY=getDrivingSurfaceY(vehicle.position.x,vehicle.position.z,vehicle.position.y);
+  const correctedSurfaceY=getDrivingSurfaceY(vehicle.position.x,vehicle.position.z,vehicle.position.y)+stabilizerLift;
   if(vehicle.position.y<correctedSurfaceY){
     vehicle.position.y=correctedSurfaceY;
     if(vehicle.externalVelocity.y<0)vehicle.externalVelocity.y=0;
@@ -7011,6 +7073,7 @@ function updateVehicle(dt) {
   });
   if (deploymentLocked) {
     vehicle.position.copy(previousPosition);
+    if (dow6Locked) vehicle.position.y = drivingSurfaceY;
     if (tivLocked) applyDeployedDrift(dt, tivDeploymentAnchor, VEHICLE_TIER_INDEX.TIV, tivDeploymentState === 'deployed', drivingSurfaceY);
     if (aivLocked) applyDeployedDrift(dt, aivDeploymentAnchor, VEHICLE_TIER_INDEX.AIV, aivDeploymentState === 'deployed', drivingSurfaceY);
     vehicle.heading = previousHeading;
@@ -7977,7 +8040,7 @@ const MIN_CAMERA_DISTANCE = 6;
 const MAX_CAMERA_DISTANCE = 35;
 const ZOOM_SPEED = 0.05;
 let shadowRefreshTimer = 0;
-const SHADOW_REFRESH_INTERVAL = 1 / 30;
+const SHADOW_REFRESH_INTERVAL = 1 / 45;
 window.addEventListener('wheel', (event) => {
   cameraDistance += event.deltaY * ZOOM_SPEED;
   cameraDistance = THREE.MathUtils.clamp(cameraDistance,MIN_CAMERA_DISTANCE,MAX_CAMERA_DISTANCE);
@@ -8233,12 +8296,17 @@ function animate() {
     const pulse=Math.max(0,Math.sin(clock.elapsedTime*Math.PI*2*0.8+beacon.userData.twinklePhase));
     beacon.material.emissiveIntensity=0.15+3.5*pulse**10;
   }
+  for (const rotor of rotatingBeaconRotors) rotor.rotation.y += dt * 8;
   const beaconPhase = (clock.elapsedTime * 1.4) % 1;
-  const redBeaconPulse = beaconPhase < 0.22 ? 1 : 0.05;
-  const amberBeaconPulse = beaconPhase >= 0.3 && beaconPhase < 0.52 ? 1 : 0.05;
+  const redBeaconPulse = vehicleLightsOn && beaconPhase < 0.22 ? 1 : 0;
+  const amberBeaconPulse = vehicleLightsOn && beaconPhase >= 0.3 && beaconPhase < 0.52 ? 1 : 0;
   vehicleGroup.traverse((object) => {
+    if (object.userData.rotatingWarningLight) object.rotation.y += dt * 8;
+    if (object.userData.vehicleSpotlight) object.intensity = vehicleLightsOn ? object.userData.vehicleSpotlightBaseIntensity : 0;
     const materials = Array.isArray(object.material) ? object.material : [object.material];
     for (const material of materials) {
+      if (material?.userData?.vehicleLampLens) material.emissiveIntensity = vehicleLightsOn ? material.userData.vehicleLampBaseIntensity : 0;
+      if (material?.userData?.vehicleLampReflector) material.color.setHex(vehicleLightsOn ? 0xffe3a1 : 0x22170a);
       if (material?.userData?.emergencyBeacon) {
         const pulse = material.userData.beaconColor === 'red' ? redBeaconPulse : amberBeaconPulse;
         material.emissiveIntensity = material.userData.beaconBaseIntensity * pulse;
