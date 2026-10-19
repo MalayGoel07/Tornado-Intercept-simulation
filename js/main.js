@@ -4418,7 +4418,7 @@ engineToggleButton?.addEventListener('click', toggleEngine);
 // ===================== WINDSHIELD WIPER =====================
 const WIPER_SWEEP_TIME = 0.85;   // seconds for one up or down stroke
 const WIPER_MAX_ANGLE  = 95;     // degrees swept (0 = lying along the bottom edge)
-const WIPER_INTERVAL   = 2;    // pause at rest between wipes in green mode
+const WIPER_INTERVAL   = 1.5;   // pause at rest between wipes in green mode
 
 const wiperStyle = document.createElement('style');
 wiperStyle.textContent = `
@@ -7337,96 +7337,310 @@ const hudEls={
 const hudLast={coin:null,health:null,healthPct:null,speed:null,tornadoTotal:null,stormDist:null,radarPct:null,heading:null,classCounts:{}};
 const hudClassCountScratch=Object.fromEntries(TORNADO_CLASSES.map(tc=>[tc.name,0]));
 
-const crackSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-crackSvg.setAttribute('viewBox', '0 0 480 900');
-crackSvg.setAttribute('preserveAspectRatio', 'none');
-crackSvg.setAttribute('aria-hidden', 'true');
-crackSvg.style.cssText = 'display:none;';
-const crackPaths = [
-  // Tight impact star and small conchoidal rings.
-  { start:0.00, impact:true, d:'M240 450 L247 443 L255 446 L260 453 L257 462 L249 467 L241 463 L237 456 Z' },
-  { start:0.00, impact:true, d:'M240 450 L226 441 L219 444 L213 437 L204 438 L198 431' },
-  { start:0.00, impact:true, d:'M241 452 L229 460 L226 469 L216 473 L212 482' },
-  { start:0.00, impact:true, d:'M244 448 L241 436 L246 428 L243 419 L249 410' },
-  { start:0.00, impact:true, d:'M250 450 L262 444 L269 447 L276 439 L286 440' },
-  { start:0.00, impact:true, d:'M250 459 L260 467 L260 477 L270 483 L273 493' },
-  { start:0.00, impact:true, d:'M238 459 L231 470 L234 479 L228 488' },
-  { start:0.00, impact:true, d:'M248 444 L253 435 L250 428' },
-  { start:0.00, impact:true, d:'M232 448 L222 450 L216 446' },
-  { start:0.00, impact:true, d:'M254 462 L264 460 L271 465' },
-  { start:0.00, impact:true, d:'M245 466 L245 477 L250 483' },
-  // Long, slightly wandering radial fractures with fine forked branches.
-  { start:0.00, d:'M240 450 L224 421 L230 395 L210 373 L215 347 L195 323 L202 296 L181 270 L187 241 L169 213 L176 184 L160 156 L165 126 L148 98 L153 68 L137 38' },
-  { start:0.08, d:'M224 421 L202 426 L186 414 L166 420 L150 405 L130 409 L113 392 L94 396 L77 380 L57 382 L40 365' },
-  { start:0.15, d:'M230 395 L251 384 L258 360 L280 349 L289 325 L311 313 L319 289 L342 278 L351 253 L374 240 L380 216 L405 201 L413 176 L438 160 L448 132 L470 116' },
-  { start:0.22, d:'M210 373 L187 372 L172 356 L150 358 L136 341 L113 340 L98 321 L76 319 L62 300 L40 298 L26 280' },
-  { start:0.29, d:'M215 347 L236 333 L238 310 L259 296 L258 273 L279 258 L276 234 L296 218 L293 194 L313 178 L311 153 L330 137 L327 112 L347 94 L344 70' },
-  { start:0.36, d:'M195 323 L176 311 L171 289 L151 277 L149 254 L128 241 L127 218 L107 204 L104 181 L84 168 L81 145 L61 132 L57 109 L38 96 L34 73 L17 60' },
-  { start:0.43, d:'M202 296 L220 280 L216 258 L234 241 L229 218 L246 201 L240 178 L257 160 L252 137 L270 120 L266 96 L284 78 L279 55 L295 38 L291 14' },
-  { start:0.50, d:'M181 270 L160 262 L148 244 L127 240 L114 223 L93 220 L81 201 L60 197 L47 178 L27 174 L14 157' },
-  { start:0.56, d:'M187 241 L205 224 L200 202 L216 184 L210 162 L227 145 L221 122 L238 104 L232 82 L249 64 L244 43 L259 24' },
-  { start:0.61, d:'M176 184 L157 177 L149 159 L130 153 L122 135 L103 128 L96 108 L77 101 L70 82 L51 76 L43 57' },
-  { start:0.66, d:'M240 450 L256 480 L249 506 L268 527 L260 553 L279 575 L270 602 L291 624 L283 651 L304 675 L297 704 L316 726 L309 755 L329 780 L322 810 L342 833 L336 865 L353 890' },
-  { start:0.70, d:'M256 480 L278 482 L294 499 L315 497 L331 514 L352 512 L368 531 L390 529 L406 548 L428 548 L445 567 L468 568' },
-  { start:0.74, d:'M249 506 L229 520 L225 543 L204 556 L200 579 L179 592 L174 615 L153 628 L148 651 L128 665 L123 689 L103 702 L98 726 L78 739 L73 762 L53 776 L49 800 L29 814' },
-  { start:0.78, d:'M268 527 L290 521 L307 535 L329 530 L346 545 L369 541 L386 557 L408 554 L425 571 L448 570 L466 588' },
-  { start:0.82, d:'M260 553 L241 570 L244 592 L226 609 L230 632 L212 650 L216 673 L198 690 L202 713 L184 731 L189 754 L171 771 L176 794 L158 812 L162 837 L145 855 L148 880' },
-  { start:0.86, d:'M279 575 L299 585 L308 606 L329 615 L337 637 L359 646 L367 668 L389 677 L397 699 L419 709 L427 731 L449 741 L457 763 L478 774' },
-  { start:0.90, d:'M270 602 L289 615 L292 637 L311 651 L314 674 L333 688 L336 711 L355 725 L358 748 L377 762 L380 785 L399 800 L402 823 L421 838 L424 861 L443 877' },
-  { start:0.93, d:'M291 624 L314 616 L333 628 L354 621 L374 633 L395 626 L414 639 L436 633 L456 647 L478 641' },
-  // Secondary branches split off the main fractures like real laminated glass.
-  { start:0.18, d:'M210 373 L211 356 L202 345' },
-  { start:0.25, d:'M150 358 L143 375 L128 381' },
-  { start:0.32, d:'M258 360 L276 367 L283 380' },
-  { start:0.40, d:'M151 277 L135 285 L124 279' },
-  { start:0.47, d:'M279 258 L298 265 L307 278' },
-  { start:0.53, d:'M127 218 L111 229 L96 226' },
-  { start:0.59, d:'M238 104 L255 111 L265 125' },
-  { start:0.68, d:'M279 575 L299 566 L312 571' },
-  { start:0.73, d:'M204 556 L188 548 L178 535' },
-  { start:0.80, d:'M346 545 L358 526 L356 511' },
-  { start:0.84, d:'M226 609 L208 601 L195 605' },
-  { start:0.89, d:'M389 677 L409 668 L423 674' },
-  { start:0.95, d:'M354 621 L360 602 L373 591' }
-];
-const crackStrokes = crackPaths.map(({ start, d, impact }) => {
-  const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-  // Keep the fracture pattern concentrated around the impact point instead
-  // of letting the longest branches reach the windshield edges.
-  group.setAttribute('transform', 'translate(240 450) scale(0.65) translate(-240 -450)');
-  for (const style of [
-    { stroke:'#10252a', width:'2.0', opacity:'0.62' },
-    { stroke:'#b8e8df', width:'0.72', opacity:'0.82' }
-  ]) {
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', d);
-    path.setAttribute('pathLength', '1');
-    path.setAttribute('fill', 'none');
-    path.setAttribute('stroke', style.stroke);
-    path.setAttribute('stroke-width', style.width);
-    path.setAttribute('stroke-opacity', style.opacity);
-    path.setAttribute('stroke-linecap', 'round');
-    path.setAttribute('stroke-linejoin', 'round');
-    group.appendChild(path);
-  }
-  crackSvg.appendChild(group);
-  return { start, impact:impact === true, paths:Array.from(group.children) };
+// =====================================================================================
+//  WINDSHIELD IMPACT CRACK  (hammer / bullet-on-glass look, appears suddenly < 25%)
+// =====================================================================================
+const CRACK_TRIGGER_PCT = 25;
+const CRACK_VW = 1600, CRACK_VH = 900;      // virtual space the crack is generated in
+const CRACK_ANIM_TIME = 0.16;               // seconds for the fracture front to race outward
+const crackCanvas = document.createElement('canvas');
+crackCanvas.setAttribute('aria-hidden', 'true');
+crackCanvas.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:4;display:none;';
+document.body.appendChild(crackCanvas);
+const crackCtx = crackCanvas.getContext('2d');
+const crackFlash = document.createElement('div');
+crackFlash.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;background:#e9fbff;opacity:0;';
+document.body.appendChild(crackFlash);
+const crack = { active: false, animating: false, animT: 0, front: 0, ix: 0, iy: 0, segs: [], chips: [], maxDist: 1, init: false };
+
+function sizeCrackCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  crackCanvas.width = Math.floor(window.innerWidth * dpr);
+  crackCanvas.height = Math.floor(window.innerHeight * dpr);
+}
+sizeCrackCanvas();
+window.addEventListener('resize', () => {
+  sizeCrackCanvas();
+  if (crack.active) renderWindshieldCrack(crack.animating ? crack.front : Infinity);
 });
-document.body.appendChild(crackSvg);
-function updateWindshieldCrack() {
-  const healthPercent = THREE.MathUtils.clamp(vehicle.health / vehicle.maxHealth, 0, 1) * 100;
-  const active = healthPercent < 30;
-  const windshieldCrackProgress = THREE.MathUtils.clamp((30 - healthPercent) / 20, 0, 1);
-  crackSvg.style.opacity = active ? '1' : '0';
-  for (const crack of crackStrokes) {
-    const progress = crack.impact && active
-      ? 1
-      : THREE.MathUtils.clamp((windshieldCrackProgress - crack.start) / (1 - crack.start), 0, 1);
-    const dashOffset = String(1 - progress);
-    for (const path of crack.paths) {
-      path.setAttribute('stroke-dasharray', '1');
-      path.setAttribute('stroke-dashoffset', dashOffset);
+
+function generateWindshieldCrack() {
+  const R = Math.random;
+  const ix = CRACK_VW * (0.36 + R() * 0.28), iy = CRACK_VH * (0.26 + R() * 0.22);
+  const segs = [], chips = [], radials = [];
+  const addPoly = (pts, w0, w1) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1], t = i / Math.max(1, pts.length - 2);
+      segs.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y, w: w0 + (w1 - w0) * t, dist: Math.hypot(a.x - ix, a.y - iy) });
     }
+  };
+  const walk = (x, y, ang, len, step, jit, drift) => {
+    const pts = [{ x, y }]; let d = 0;
+    while (d < len) {
+      const s = step * (0.6 + R() * 0.8);
+      ang += (R() - 0.5) * jit + drift;
+      x += Math.cos(ang) * s; y += Math.sin(ang) * s; d += s;
+      pts.push({ x, y });
+      if (x < -60 || x > CRACK_VW + 60 || y < -60 || y > CRACK_VH + 60) break;
+    }
+    return pts;
+  };
+  // 1) radial fractures from the impact point
+  const N = 11 + Math.floor(R() * 5), base = R() * Math.PI * 2;
+  for (let i = 0; i < N; i++) {
+    const ang = base + (i / N) * Math.PI * 2 + (R() - 0.5) * 0.35;
+    const len = R() < 0.55 ? 1300 + R() * 600 : 200 + R() * 600;
+    const pts = walk(ix, iy, ang, len, 14 + R() * 10, 0.28, (R() - 0.5) * 0.015);
+    radials.push(pts);
+    addPoly(pts, 3.2, 0.8);
+    if (pts.length > 7) {
+      const nb = 1 + Math.floor(R() * 3);
+      for (let b = 0; b < nb; b++) {
+        const k = 3 + Math.floor(R() * (pts.length - 5)), p = pts[k];
+        const ba = ang + (R() < 0.5 ? -1 : 1) * (0.35 + R() * 0.6);
+        addPoly(walk(p.x, p.y, ba, 60 + R() * 220, 10 + R() * 8, 0.35, 0), 1.6, 0.5);
+      }
+    }
+  }
+  // 2) concentric "spider-web" rings joining neighbouring radials
+  const pointAt = (pts, r) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const d0 = Math.hypot(pts[i].x - ix, pts[i].y - iy), d1 = Math.hypot(pts[i + 1].x - ix, pts[i + 1].y - iy);
+      if (d0 <= r && d1 >= r) { const t = (r - d0) / Math.max(1e-3, d1 - d0); return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * t, y: pts[i].y + (pts[i + 1].y - pts[i].y) * t }; }
+    }
+    return null;
+  };
+  for (const r0 of [30, 58, 92, 138, 196, 268, 355, 460, 590]) {
+    const r = r0 * (0.92 + R() * 0.16), prob = r < 150 ? 0.95 : r < 300 ? 0.8 : 0.6;
+    for (let i = 0; i < N; i++) {
+      if (R() > prob) continue;
+      const p1 = pointAt(radials[i], r), p2 = pointAt(radials[(i + 1) % N], r);
+      if (!p1 || !p2) continue;
+      const a1 = Math.atan2(p1.y - iy, p1.x - ix);
+      let da = Math.atan2(p2.y - iy, p2.x - ix) - a1;
+      while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
+      if (Math.abs(da) > 1.2) continue;
+      const steps = Math.max(2, Math.ceil(Math.abs(da) * r / 14)), arc = [];
+      for (let s = 0; s <= steps; s++) {
+        const a = a1 + da * s / steps, rr = r * (1 + (s === 0 || s === steps ? 0 : (R() - 0.5) * 0.05));
+        arc.push({ x: ix + Math.cos(a) * rr, y: iy + Math.sin(a) * rr });
+      }
+      addPoly(arc, 1.9 * (1 - r / 800) + 0.5, 0.6 * (1 - r / 800) + 0.4);
+    }
+  }
+  // 3) crushed impact zone: dense short star cracks + glass chips + pit
+  for (let i = 0; i < 26; i++) {
+    const a = R() * Math.PI * 2, r0 = 3 + R() * 6, r1 = r0 + 8 + R() * 22, a2 = a + (R() - 0.5) * 0.25;
+    addPoly([{ x: ix + Math.cos(a) * r0, y: iy + Math.sin(a) * r0 }, { x: ix + Math.cos(a2) * r1, y: iy + Math.sin(a2) * r1 }], 1.6, 0.6);
+  }
+  for (let i = 0; i < 22; i++) {
+    const a = R() * Math.PI * 2, r = 6 + R() * 38;
+    chips.push({ x: ix + Math.cos(a) * r, y: iy + Math.sin(a) * r, rot: R() * 6.283, s: 2 + R() * 5, dist: r });
+  }
+  chips.push({ pit: true, x: ix, y: iy, s: 6, dist: 0 });
+  crack.ix = ix; crack.iy = iy; crack.segs = segs; crack.chips = chips;
+  crack.maxDist = segs.reduce((m, s) => Math.max(m, s.dist), 1);
+}
+
+function renderWindshieldCrack(front) {
+  const w = crackCanvas.width, h = crackCanvas.height, g = crackCtx;
+  g.clearRect(0, 0, w, h);
+  const sx = w / CRACK_VW, sy = h / CRACK_VH, sw = Math.sqrt(sx * sy);
+  const X = v => v * sx, Y = v => v * sy;
+  const hg = g.createRadialGradient(X(crack.ix), Y(crack.iy), 0, X(crack.ix), Y(crack.iy), 170 * sw);   // frosted impact halo
+  hg.addColorStop(0, 'rgba(235,248,250,0.24)'); hg.addColorStop(0.35, 'rgba(235,248,250,0.07)'); hg.addColorStop(1, 'rgba(235,248,250,0)');
+  g.fillStyle = hg; g.fillRect(0, 0, w, h);
+  g.lineCap = g.lineJoin = 'round';
+  const vis = crack.segs.filter(s => s.dist <= front);
+  const pass = (style, wMul, wAdd, ox, oy) => {
+    g.strokeStyle = style;
+    for (const s of vis) {
+      g.lineWidth = Math.max(0.5, (s.w * wMul + wAdd) * sw);
+      g.beginPath(); g.moveTo(X(s.ax) + ox, Y(s.ay) + oy); g.lineTo(X(s.bx) + ox, Y(s.by) + oy); g.stroke();
+    }
+  };
+  pass('rgba(230,245,248,0.05)', 1, 7, 0, 0);                  // delamination whitening
+  pass('rgba(4,12,16,0.6)', 1, 1.6, 0, 0);                     // dark crack depth
+  pass('rgba(214,238,236,0.85)', 0.55, 0, 0, 0);               // bright fracture core
+  pass('rgba(255,255,255,0.35)', 0.25, 0, 0.8 * sw, 0.8 * sw); // edge highlight
+  for (const c of crack.chips) {
+    if (c.dist > front) continue;
+    g.beginPath();
+    if (c.pit) { g.arc(X(c.x), Y(c.y), c.s * sw, 0, Math.PI * 2); g.fillStyle = 'rgba(8,16,20,0.85)'; g.fill(); g.strokeStyle = 'rgba(240,252,250,0.9)'; g.lineWidth = 1.6 * sw; g.stroke(); continue; }
+    for (let k = 0; k < 3; k++) {
+      const a = c.rot + k * 2.1 + (k * 0.37), px = X(c.x + Math.cos(a) * c.s), py = Y(c.y + Math.sin(a) * c.s);
+      if (k === 0) g.moveTo(px, py); else g.lineTo(px, py);
+    }
+    g.closePath(); g.fillStyle = 'rgba(235,250,248,0.5)'; g.fill(); g.strokeStyle = 'rgba(10,20,25,0.6)'; g.lineWidth = 0.6 * sw; g.stroke();
+  }
+}
+
+let glassAudioCtx = null;
+function playGlassCrackSound() {
+  if (!audioUnlocked) return;
+  try {
+    glassAudioCtx = glassAudioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = glassAudioCtx; if (ctx.state === 'suspended') ctx.resume();
+    const len = Math.floor(ctx.sampleRate * 0.4), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) { const t = i / len; d[i] = (Math.random() * 2 - 1) * Math.exp(-t * 9) * (i % 211 < 14 ? 1 : 0.4); }
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2200;
+    const gain = ctx.createGain(); gain.gain.value = 0.9 * audioLevel('vehicle');
+    src.connect(hp); hp.connect(gain); gain.connect(ctx.destination); src.start();
+  } catch (e) { /* audio is optional */ }
+}
+
+function triggerWindshieldCrack(silent) {
+  generateWindshieldCrack();
+  crack.active = true;
+  crackCanvas.style.display = 'block';
+  if (silent) { crack.animating = false; renderWindshieldCrack(Infinity); return; }
+  crack.animating = true; crack.animT = 0; crack.front = 0;
+  crackFlash.style.transition = 'none'; crackFlash.style.opacity = '0.55';
+  void crackFlash.offsetWidth;
+  crackFlash.style.transition = 'opacity 0.35s ease-out'; crackFlash.style.opacity = '0';
+  slamShake = Math.max(slamShake, 0.7);
+  playGlassCrackSound();
+}
+function clearWindshieldCrack() {
+  crack.active = false; crack.animating = false;
+  crackCtx.clearRect(0, 0, crackCanvas.width, crackCanvas.height);
+  crackCanvas.style.display = 'none';
+}
+function updateWindshieldCrack(dt) {
+  const pct = THREE.MathUtils.clamp(vehicle.health / vehicle.maxHealth, 0, 1) * 100;
+  const broken = pct < CRACK_TRIGGER_PCT;
+  if (broken && !crack.active) triggerWindshieldCrack(!crack.init);   // already-broken save loads without the flash
+  else if (!broken && crack.active) clearWindshieldCrack();
+  crack.init = true;
+  if (!crack.animating) return;
+  crack.animT += dt;
+  const t = THREE.MathUtils.clamp(crack.animT / CRACK_ANIM_TIME, 0, 1);
+  crack.front = t >= 1 ? Infinity : crack.maxDist * (1 - Math.pow(1 - t, 3));
+  renderWindshieldCrack(crack.front);
+  if (t >= 1) crack.animating = false;
+}
+
+// =====================================================================================
+//  HULL WEAR: debris scratches (visual only, grows as hull integrity drops)
+//  Decals are raycast onto the real vehicle meshes, so they sit on actual body panels.
+// =====================================================================================
+const WEAR_MAX_SCRATCHES = 34, WEAR_ATTEMPT_INTERVAL = 0.12;
+const wearGroup = new THREE.Group();
+wearGroup.name = 'hullWear';
+vehicleGroup.add(wearGroup);
+const wear = { scratches: [], anim: [], tier: -1, cooldown: 0 };
+function makeScratchTexture() {
+  const W = 256, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), R = Math.random;
+  const grad = (rgb, a) => { const gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, `rgba(${rgb},0)`); gr.addColorStop(0.15, `rgba(${rgb},${a})`); gr.addColorStop(0.85, `rgba(${rgb},${a})`); gr.addColorStop(1, `rgba(${rgb},0)`); return gr; };
+  const stroke = (pts, style, lw, dy) => {
+    g.strokeStyle = style; g.lineWidth = lw; g.lineCap = 'round'; g.beginPath();
+    let down = false;
+    for (const p of pts) { if (p.gap) { down = false; continue; } if (!down) { g.moveTo(p.x, p.y + dy); down = true; } else g.lineTo(p.x, p.y + dy); }
+    g.stroke();
+  };
+  g.fillStyle = grad('0,0,0', 0.16); g.fillRect(0, H * 0.28, W, H * 0.44);          // faint paint scuff
+  const n = 2 + Math.floor(R() * 3);
+  for (let i = 0; i < n; i++) {
+    const y0 = H * 0.5 + (i - (n - 1) / 2) * 3.4, amp = 2 + R() * 3, thick = 0.9 + R() * 1.3, slope = (R() - 0.5) * 0.04, pts = [];
+    for (let x = 6; x < W - 6; x += 6 + R() * 8) pts.push(R() < 0.1 ? { gap: true } : { x, y: y0 + (R() - 0.5) * amp + (x - W / 2) * slope });
+    stroke(pts, grad('8,8,8', 0.6), thick + 1.8, 0);       // groove shadow
+    stroke(pts, grad('226,229,231', 0.92), thick, -0.7);   // bare metal glint
+  }
+  return c;
+}
+const makeWearMat = (canvas) => {
+  const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  return new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 1, side: THREE.DoubleSide, depthTest: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 });
+};
+const SCRATCH_MATS = Array.from({ length: 3 }, () => makeWearMat(makeScratchTexture()));
+const wearPlaneGeo = new THREE.PlaneGeometry(1, 1);
+
+const wearBoxCache = new Map();
+function getWearBox(tier) {      // local-space AABB of the vehicle (measured with the group un-rotated)
+  let b = wearBoxCache.get(tier); if (b) return b;
+  const q = vehicleGroup.quaternion.clone(), p = vehicleGroup.position.clone();
+  vehicleGroup.quaternion.identity(); vehicleGroup.position.set(0, 0, 0); vehicleGroup.updateMatrixWorld(true);
+  b = new THREE.Box3().setFromObject(vehicleStyleGroups[tier]);
+  vehicleGroup.quaternion.copy(q); vehicleGroup.position.copy(p); vehicleGroup.updateMatrixWorld(true);
+  wearBoxCache.set(tier, b); return b;
+}
+const _wr = new THREE.Raycaster(), _wInv = new THREE.Matrix4(), _wN = new THREE.Vector3(), _wO = new THREE.Vector3(), _wD = new THREE.Vector3();
+const _wX = new THREE.Vector3(), _wY = new THREE.Vector3(), _wBasis = new THREE.Matrix4(), _wQ = new THREE.Quaternion(), _wQz = new THREE.Quaternion(), _wZ = new THREE.Vector3(0, 0, 1);
+function isHullHit(hit, root) {
+  const mat = Array.isArray(hit.object.material) ? hit.object.material[hit.face?.materialIndex ?? 0] : hit.object.material;
+  if (!mat || mat.transparent) return false;                                                   // glass
+  if (mat.emissive && mat.emissiveIntensity > 0.3 && mat.emissive.getHex() !== 0) return false; // lamps
+  for (let o = hit.object; o && o !== root; o = o.parent) if (!o.visible || o.userData.isVehicleWheel) return false;
+  return true;
+}
+function tryPlaceWear(kind) {
+  const tier = currentTierIndex, root = vehicleStyleGroups[tier];
+  if (!root) return false;
+  const box = getWearBox(tier), size = box.getSize(new THREE.Vector3());
+  vehicleGroup.updateMatrixWorld(true); _wInv.copy(vehicleGroup.matrixWorld).invert();
+  _wr.camera = camera; _wr.far = 40;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const roll = Math.random(), ry = box.min.y + size.y * (0.12 + Math.random() * 0.7);
+    _wD.set(0, 0, 0);
+    if (roll < 0.38) { _wO.set(box.min.x + Math.random() * size.x, ry, box.min.z - 2); _wD.z = 1; }       // front (most debris hits)
+    else if (roll < 0.58) { _wO.set(box.min.x + Math.random() * size.x, box.max.y + 2, box.min.z + Math.random() * size.z); _wD.y = -1; } // roof / hood
+    else if (roll < 0.93) { const s = Math.random() < 0.5 ? -1 : 1; _wO.set(s < 0 ? box.min.x - 2 : box.max.x + 2, ry, box.min.z + Math.random() * size.z); _wD.x = -s; }  // sides
+    else { _wO.set(box.min.x + Math.random() * size.x, ry, box.max.z + 2); _wD.z = -1; }                  // rear
+    _wD.x += (Math.random() - 0.5) * 0.06; _wD.y += (Math.random() - 0.5) * 0.06; _wD.normalize();
+    const originW = vehicleGroup.localToWorld(_wO.clone()), dirW = _wD.clone().transformDirection(vehicleGroup.matrixWorld);
+    _wr.set(originW, dirW);
+    const hit = _wr.intersectObject(root, true).find(candidate => candidate.face && isHullHit(candidate, root));
+    if (!hit) continue;
+    _wN.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+    if (_wN.dot(dirW) > 0) _wN.negate();
+    _wN.transformDirection(_wInv);                                    // → vehicleGroup-local
+    if (_wN.y < -0.5) continue;                                       // skip the underside
+    const point = hit.point.clone().applyMatrix4(_wInv);
+    // basis: z = surface normal, y = as close to "up" as possible so the baked highlight faces the sky
+    const ref = Math.abs(_wN.y) > 0.9 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
+    _wY.copy(ref).addScaledVector(_wN, -ref.dot(_wN)).normalize(); _wX.crossVectors(_wY, _wN).normalize();
+    _wBasis.makeBasis(_wX, _wY, _wN); _wQ.setFromRotationMatrix(_wBasis);
+    const ang = (Math.random() - 0.5) * 1.8 + (Math.random() < 0.25 ? Math.PI / 2 : 0);
+    _wQ.multiply(_wQz.setFromAxisAngle(_wZ, ang));
+    const w = 0.7 + Math.random() * 1.3, h = w * 0.25;
+    const mesh = new THREE.Mesh(wearPlaneGeo, SCRATCH_MATS[Math.floor(Math.random() * SCRATCH_MATS.length)]);
+    mesh.position.copy(point).addScaledVector(_wN, 0.05);
+    mesh.quaternion.copy(_wQ);
+    mesh.scale.set(w * 0.3, h * 0.3, 1);
+    mesh.castShadow = mesh.receiveShadow = false;
+    mesh.renderOrder = 4;
+    mesh.userData = { w, h, t: 0 };
+    wearGroup.add(mesh); wear.anim.push(mesh);
+    wear.scratches.push(mesh);
+    return true;
+  }
+  return false;
+}
+function removeWear(list) {
+  const m = list.pop(); if (!m) return;
+  wearGroup.remove(m);
+  const i = wear.anim.indexOf(m); if (i >= 0) wear.anim.splice(i, 1);
+}
+function clearWear() { while (wear.scratches.length) removeWear(wear.scratches); }
+
+function updateHullWear(dt) {
+  if (wear.tier !== currentTierIndex) { clearWear(); wear.tier = currentTierIndex; }   // decals belong to one body shape
+  const dmg = THREE.MathUtils.clamp(1 - vehicle.health / vehicle.maxHealth, 0, 1);
+  const wantScratches = Math.floor(WEAR_MAX_SCRATCHES * Math.pow(dmg, 0.9));
+  while (wear.scratches.length > wantScratches) removeWear(wear.scratches);
+  wear.cooldown -= dt;
+  if (wear.cooldown <= 0 && wear.scratches.length < wantScratches) {
+    wear.cooldown = WEAR_ATTEMPT_INTERVAL;
+    tryPlaceWear('scratch');
+  }
+  for (let i = wear.anim.length - 1; i >= 0; i--) {       // scratch draw-on
+    const m = wear.anim[i], u = m.userData;
+    u.t = Math.min(1, u.t + dt / 0.35);
+    const e = 1 - Math.pow(1 - u.t, 3);
+    m.scale.set(u.w * (0.15 + 0.85 * e), u.h, 1);
+    if (u.t >= 1) wear.anim.splice(i, 1);
   }
 }
 
@@ -8065,6 +8279,7 @@ function animate() {
   updateDevInterceptorRainbow(dt);
   repairSystem.update(dt);
   updateVehicle(dt);
+  updateWindshieldCrack(dt);
   fuelSystem.update(dt);
   updateRoadTireSuspension(dt);
   updateVehicleSmoke(dt);
