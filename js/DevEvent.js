@@ -69,7 +69,7 @@ function divMaterials(M) {
 }
 
 // ---------------------------------------------------------------- DIV armor
-function buildDivArmor(bodyGroup) {
+function buildDivArmor(bodyGroup, addRotatingBeacon) {
   const PI = Math.PI;
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const M = tiv2Materials(), L = tiv2LampMaterials(), hull = tiv2HullModel(), D = divMaterials(M);
@@ -81,38 +81,6 @@ function buildDivArmor(bodyGroup) {
   const B = tivBatcher(root);
   const T = tiv2Tools(B, M);
   const { box, rbox, cyl, put, rod, bar, bolt, slab, plane } = T;
-  const addRotatingBeacon = (x, y, z, phase = 0) => {
-    const beacon = new THREE.Group();
-    beacon.position.set(x, y, z);
-    beacon.add(new THREE.Mesh(
-      new THREE.CylinderGeometry(0.15, 0.15, 0.035, 12),
-      new THREE.MeshStandardMaterial({ color: 0x17191a, metalness: 0.65, roughness: 0.4 })
-    ));
-    const lensMat = new THREE.MeshStandardMaterial({ color: 0xff9d00, emissive: 0xff6a00, emissiveIntensity: 3.2, transparent: true, opacity: 0.68, roughness: 0.25 });
-    lensMat.userData.vehicleLampLens = true;
-    lensMat.userData.vehicleLampBaseIntensity = lensMat.emissiveIntensity;
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.14, 0.19, 12), lensMat);
-    lens.position.y = 0.11;
-    beacon.add(lens);
-    const rotor = new THREE.Group();
-    rotor.position.y = 0.11;
-    const reflectorMat = new THREE.MeshBasicMaterial({ color: 0xffe3a1 });
-    reflectorMat.userData.vehicleLampReflector = true;
-    const reflector = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.07, 0.2), reflectorMat);
-    reflector.position.z = 0.045;
-    rotor.add(reflector);
-    const shine = new THREE.SpotLight(0xffa321, 9, 8, Math.PI / 7, 0.75, 1.4);
-    shine.userData.vehicleSpotlight = true;
-    shine.userData.vehicleSpotlightBaseIntensity = shine.intensity;
-    shine.position.set(0, 0.1, 0);
-    shine.target.position.set(0, -0.8, 3.5);
-    shine.castShadow = false;
-    rotor.add(shine, shine.target);
-    rotor.rotation.y = phase;
-    rotor.userData.rotatingWarningLight = true;
-    beacon.add(rotor);
-    root.add(beacon);
-  };
   const patch = (edge, z0, z1, u0, u1, thick, mat, hint, s = 1) =>
     tiv2Patch(T, hull, edge, z0, z1, u0, u1, thick, mat, hint, s);
   const rivets = (edge, z0, z1, us, n, thick, dir, s) => {
@@ -201,8 +169,8 @@ function buildDivArmor(bodyGroup) {
   patch(5, 1.45, 3.0, 0.10, 0.90, 0.10, D.plate, up);
   patch(5, 1.45, 3.0, 0.44, 0.56, 0.12, D.accent, up);
   const amberY = hull.at(2.1, 'yt') + 0.16;
-  addRotatingBeacon(-0.7, amberY, 2.1);
-  addRotatingBeacon(0.7, amberY, 2.1, Math.PI / 2);
+  addRotatingBeacon(root, -0.7, amberY, 2.1);
+  addRotatingBeacon(root, 0.7, amberY, 2.1, Math.PI / 2);
   glassGuard([-2.9, -2.6, -2.3, -2.0], 0.14);   // windshield bar armor
   glassGuard([3.3, 3.5, 3.7, 3.9], 0.12);       // rear window bar armor
 
@@ -360,12 +328,12 @@ export function addDevTag(group) {
   group.add(tag);
 }
 let _localDevBuilt = false;
-export function buildDevInterceptor(group) {
+export function buildDevInterceptor(group, addRotatingBeacon) {
   const isLocal = !_localDevBuilt;
   _localDevBuilt = true;
   const hiddenAmberBeacon = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, colorWrite: false, depthWrite: false });
   const bodyGroup = buildTIV(group, { lamps: { amberBeacon: hiddenAmberBeacon } });
-  buildDivArmor(bodyGroup);
+  buildDivArmor(bodyGroup, addRotatingBeacon);
   group.scale.set(1.5, 1.5, 1.5);
   cloneAndRegisterMaterials(group, isLocal);
   return group;

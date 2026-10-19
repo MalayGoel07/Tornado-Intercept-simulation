@@ -25,6 +25,7 @@ import { createBypassKit } from './bypass.js';
 import {
   computeServiceLayout, createHouseManager,
   worldColliders, resolveColliders,
+  createPlayerParkingLot, PLAYER_PARKING_LOT,
   buildGasStationMesh, buildRepairShopMesh,
   GAS_INTERACTION_RADIUS, REPAIR_INTERACTION_RADIUS, REPAIR_INTERACTION_LOCAL
 } from './buildings.js';
@@ -1483,6 +1484,12 @@ function isPointOnDirtTrack(x, z, margin = 0) {
 }
 const OFFROAD_LEGS = [];
 const LAB_POSITION = new THREE.Vector3(-1740, 0, 2850);
+// Lab group is scaled 1.2 and rotated +90deg about Y, so lab-local +z points along world +x.
+const LAB_SCALE = 1.2;
+const LAB_LOT_CENTER = new THREE.Vector2(
+  LAB_POSITION.x + PLAYER_PARKING_LOT.localZ * LAB_SCALE, LAB_POSITION.z);
+const LAB_LOT_MOUTH_X = LAB_POSITION.x +
+  (PLAYER_PARKING_LOT.localZ + PLAYER_PARKING_LOT.halfDepth + PLAYER_PARKING_LOT.apronLength) * LAB_SCALE;
 const VILLAGE_CENTER = new THREE.Vector3(1740, 0, 2850);
 const VILLAGE_CENTERS = [
   VILLAGE_CENTER,
@@ -1531,18 +1538,22 @@ function buildOffroadNetwork(){
     const ex=b.x-a.x,ez=b.y-a.y,L=Math.hypot(ex,ez),ux=ex/L,uz=ez/L,off=11;
     roadKit.addSign(a.x+ux*dist-uz*off,a.y+uz*dist+ux*off,Math.atan2(-ux,-uz),title,sub);
   };
-  const addRoute=(points,label)=>{
+  const addRoute=(points,label,lift=0.02,opts={})=>{
     VILLAGE_CONNECTOR_ROUTES.push(points);
     for(let i=0;i<points.length-1;i++)registerLeg(points[i],points[i+1]);
-    roadKit.addPath(points,{width:8,kind:'rural',radius:60,lift:0.02});
+    roadKit.addPath(points,{width:8,kind:'rural',radius:60,lift,...opts});
     if(label)signAt(points[0],points[1],90,label,km(points[0],points[points.length-1]));
   };
 
   for(const side of BYPASS_SIDES) for(const u of BYPASS.rampUs){
-    const foot=bWorld(side,u,-BYPASS.rampDepth);
-    if(foot.z<REGIONS.northCity.centerZ-cityEdge)continue;
-    addStraightRoad(V2(Math.sign(foot.x)*cityEdge,foot.z),V2(foot.x+Math.sign(foot.x)*4,foot.z),8,0.04,{posts:false,rails:false});
-  }
+  const foot=bWorld(side,u,-BYPASS.rampDepth);
+  if(foot.z<REGIONS.northCity.centerZ-cityEdge)continue;
+  const region=CITY_ROAD_REGIONS.reduce((a,b)=>Math.abs(b.centerZ-foot.z)<Math.abs(a.centerZ-foot.z)?b:a);
+  const sx=Math.sign(foot.x);
+  // start 15 m inside the end of the matching city street, so it overlaps the street
+  const startX=region.centerX+sx*(cityRoadHalfLength(foot.z-region.centerZ)-15);
+  addStraightRoad(V2(startX,foot.z),V2(foot.x+sx*4,foot.z),ROAD_LAYOUT.halfWidth*2,0.04,{kind:'rural',shoulder:1.6,posts:false,rails:false,lamps:false});
+}
   const hwA=V2(0,RING_ROAD_RADIUS+lip), hwB=V2(0,REGIONS.northCity.centerZ-cityEdge);
   // Expressway overlaps ring + city edge: +0.08 lift kills z-fight vs ring (0.07).
   // 8cm step is invisible from car cam but depth buffer sees clear separation.
@@ -1551,13 +1562,13 @@ function buildOffroadNetwork(){
   signAt(hwA,hwB,140,'NORTH CITY',km(hwA,hwB));
   signAt(hwB,hwA,140,'MAIN CITY',km(hwA,hwB));
 
-  // Keep the lab approach outside the farm belts: run along the south edge,
-  // then use the west boundary and the open land north of the fields.
-  const labRoadJunction=V2(-2020,3000);
-  addRoute([V2(-RING_ROAD_RADIUS,0),V2(-850,0),V2(-850,-1030),V2(-2020,-1030),labRoadJunction],'STORM LAB');
-  // The north city reaches the same lab junction via open ground above the farms.
-  addRoute([V2(REGIONS.northCity.centerX,REGIONS.northCity.centerZ+RING_ROAD_RADIUS),V2(0,3000),labRoadJunction],'STORM LAB - NORTH CITY');
-  addRoute([labRoadJunction,V2(LAB_POSITION.x,3000),V2(LAB_POSITION.x,LAB_POSITION.z)]);
+  // One continuous Main City to North City route with the lab branch as a separate spur.
+  const northCityStart=V2(REGIONS.northCity.centerX,REGIONS.northCity.centerZ+RING_ROAD_RADIUS);
+  addRoute([V2(-RING_ROAD_RADIUS,0),V2(-850,0),V2(-850,-1030),V2(-2020,-1030),V2(-2020,3000),V2(0,3000),northCityStart],'STORM LAB');
+  signAt(northCityStart,V2(0,3000),90,'STORM LAB - NORTH CITY',km(northCityStart,V2(-2020,3000)));
+
+  // T-junction spur enters the parking lot's flared road-side mouth.
+  addRoute([V2(-1450,3000),V2(-1450,LAB_POSITION.z),V2(LAB_LOT_MOUTH_X,LAB_POSITION.z)],null,0.06,{radius:40,posts:false,rails:false});
   addRoute([V2(cityEdge,350),V2(1100,350),V2(1100,2450)],'EAST VILLAGE');
   const northVillageBridgeRoute=[V2(1100,2450),NORTH_RIVER_BRIDGE.start,NORTH_RIVER_BRIDGE.end,V2(1400,2850)];
   VILLAGE_CONNECTOR_ROUTES.push(northVillageBridgeRoute);
@@ -1565,7 +1576,8 @@ function buildOffroadNetwork(){
   createNorthRiverBridge();
   leg(northVillageBridgeRoute[2],northVillageBridgeRoute[3]);
   addRoute([V2(1400,2850),V2(VILLAGE_CENTER.x,VILLAGE_CENTER.z)]);
-  addRoute([V2(-RING_ROAD_RADIUS,0),V2(-1250,0),V2(-1250,500),V2(VILLAGE_CENTERS[1].x,VILLAGE_CENTERS[1].z)],'WEST VILLAGE');
+  // Fork off the lab road instead of re-laying its shared section along z=0.
+  addRoute([V2(-800,0),V2(-1250,0),V2(-1250,500),V2(VILLAGE_CENTERS[1].x,VILLAGE_CENTERS[1].z)],'WEST VILLAGE',0.04);
   addRoute([V2(RING_ROAD_RADIUS,0),V2(1050,0),V2(1050,RIVER_BRIDGE.z)],'RIVER BRIDGE');
   leg(V2(1050,RIVER_BRIDGE.z),V2(RIVER_BRIDGE.startX,RIVER_BRIDGE.z));
   createRiverBridge();
@@ -2045,7 +2057,7 @@ function addLaboratory(position) {
   const group = new THREE.Group();
   group.position.copy(position);
   group.rotation.y = Math.PI / 2; // compound front (local +z) faces world +x, where the access road arrives
-  const labScale = 1.2;
+  const labScale = LAB_SCALE;
   const rnd = createSeededRandom(9151);
   const T = (x, y, z, rx = 0, ry = 0, rz = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1));
   const B = createBatcher(group);
@@ -2272,14 +2284,20 @@ function addLaboratory(position) {
   B.flush();
   group.traverse(o => { o.castShadow = true; o.receiveShadow = true; });
   group.scale.setScalar(labScale);
+  const parkingLot = createPlayerParkingLot({
+    parent: group,
+    asphaltMaterial: labAsphaltMat,
+    stripeMaterial: labStripeMat,
+    accentMaterial: labYellowMat
+  });
   group.userData.collisionHalfWidth = 16 * labScale;
   group.userData.collisionHalfDepth = 26 * labScale;
   group.userData.collisionCenterOffsetX = -26 * labScale;
   scene.add(group);
   structures.push({ object: group, type: 'laboratory', destroyed: false });
-  return group;
+  return parkingLot.spawnPoint;
 }
-addLaboratory(LAB_POSITION);
+const PLAYER_PARKING_SPAWN = addLaboratory(LAB_POSITION);
 function addPerimeterRoad(radius, width = 10) {
   const corners = [
     new THREE.Vector2(-radius, -radius), new THREE.Vector2(radius, -radius),
@@ -3334,31 +3352,134 @@ const lightMat = new THREE.MeshStandardMaterial({color: 0xffe7a3,emissive: 0xff8
 const redLightMat = new THREE.MeshStandardMaterial({color: 0xff1818,emissive: 0xff0000,emissiveIntensity: 2.2});
 const amberLightMat = new THREE.MeshStandardMaterial({color: 0xffb52e,emissive: 0xff6a00,emissiveIntensity: 1.5});
 const rotatingBeaconRotors = [];
+// ===================== ROTATING BEACON (realistic) =====================
+// Built from shared geometry/materials so every beacon on every vehicle costs almost nothing extra.
+let _beaconKit = null;
+function getBeaconKit() {
+  if (_beaconKit) return _beaconKit;
+  const std = (color, metalness, roughness, extra = {}) =>
+    new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
+
+  // amber lens: flags are read by the animate() traversal (lights on/off)
+  const lens = new THREE.MeshStandardMaterial({
+    color: 0xff9d00, emissive: 0xff6a00, emissiveIntensity: 2.6,
+    transparent: true, opacity: 0.6, roughness: 0.16, metalness: 0.05,
+    side: THREE.DoubleSide, depthWrite: false
+  });
+  lens.userData.vehicleLampLens = true;
+  lens.userData.vehicleLampBaseIntensity = 2.6;
+
+  // chrome-ish reflector + hot bulb (both go dark when lights are off)
+  const reflector = new THREE.MeshBasicMaterial({ color: 0xffe3a1, side: THREE.DoubleSide });
+  reflector.userData.vehicleLampReflector = true;
+  const bulb = new THREE.MeshBasicMaterial({ color: 0xfff1c0 });
+  bulb.userData.vehicleLampReflector = true;
+
+  // light shaft: additive cone whose alpha fades from the lamp to the tip
+  const c = document.createElement('canvas'); c.width = 8; c.height = 128;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 128);   // top = apex (v=1)
+  gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.25, '#9a9a9a'); gr.addColorStop(1, '#000000');
+  g.fillStyle = gr; g.fillRect(0, 0, 8, 128);
+  const beamTex = new THREE.CanvasTexture(c);
+  const beam = new THREE.MeshBasicMaterial({
+    color: 0xffa21f, alphaMap: beamTex, transparent: true, opacity: 0.38,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false
+  });
+
+  // ribbed Fresnel-style dome (lathe profile)
+  const prof = [new THREE.Vector2(0.135, 0), new THREE.Vector2(0.145, 0.015)];
+  for (let i = 0; i < 6; i++) {
+    const y = 0.03 + i * 0.022;
+    prof.push(new THREE.Vector2(0.146, y), new THREE.Vector2(0.131, y + 0.011));
+  }
+  for (let i = 1; i <= 6; i++) {
+    const a = (i / 6) * Math.PI / 2;
+    prof.push(new THREE.Vector2(Math.max(0.001, 0.135 * Math.cos(a)), 0.17 + 0.07 * Math.sin(a)));
+  }
+
+  // cone with apex at origin, widening toward +z
+  const beamGeo = new THREE.ConeGeometry(1, 1, 20, 1, true);
+  beamGeo.translate(0, -0.5, 0);
+  beamGeo.rotateX(-Math.PI / 2);
+
+  _beaconKit = {
+    lens, reflector, bulb, beam,
+    base: std(0x17191a, 0.65, 0.4),
+    steel: std(0x9aa1a6, 0.9, 0.3),
+    rubber: std(0x08090a, 0, 0.95),
+    lensGeo: new THREE.LatheGeometry(prof, 20),
+    plateGeo: new RoundedBoxGeometry(0.34, 0.035, 0.34, 2, 0.012),
+    gasketGeo: new THREE.CylinderGeometry(0.155, 0.16, 0.02, 16),
+    collarGeo: new THREE.CylinderGeometry(0.15, 0.155, 0.04, 16),
+    boltGeo: new THREE.CylinderGeometry(0.014, 0.014, 0.012, 6),
+    postGeo: new THREE.CylinderGeometry(0.02, 0.02, 0.07, 6),
+    motorGeo: new THREE.CylinderGeometry(0.04, 0.05, 0.05, 10),
+    bulbGeo: new THREE.SphereGeometry(0.028, 10, 8),
+    reflGeo: new THREE.CylinderGeometry(0.075, 0.075, 0.1, 14, 1, true, Math.PI / 2, Math.PI),
+    beamGeo
+  };
+  return _beaconKit;
+}
+
 function addRotatingBeacon(parent, x, y, z, phase = 0) {
+  const K = getBeaconKit();
   const beacon = new THREE.Group();
   beacon.position.set(x, y, z);
-  const baseMat = new THREE.MeshStandardMaterial({ color: 0x17191a, metalness: 0.65, roughness: 0.4 });
-  const lensMat = new THREE.MeshStandardMaterial({ color: 0xff9d00, emissive: 0xff6a00, emissiveIntensity: 3.2, transparent: true, opacity: 0.68, roughness: 0.25 });
-  lensMat.userData.vehicleLampLens = true;
-  lensMat.userData.vehicleLampBaseIntensity = lensMat.emissiveIntensity;
-  const rotorMat = new THREE.MeshBasicMaterial({ color: 0xffe3a1 });
-  rotorMat.userData.vehicleLampReflector = true;
-  beacon.add(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.035, 12), baseMat));
-  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.14, 0.19, 12), lensMat);
-  lens.position.y = 0.11;
-  beacon.add(lens);
+  const part = (geo, mat, px = 0, py = 0, pz = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(px, py, pz);
+    m.castShadow = false; m.receiveShadow = false;
+    beacon.add(m);
+    return m;
+  };
+
+  // mounting hardware: bolted plate, rubber gasket, steel collar
+  part(K.plateGeo, K.base, 0, 0.0175, 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) part(K.boltGeo, K.steel, sx * 0.13, 0.04, sz * 0.13);
+  part(K.gasketGeo, K.rubber, 0, 0.045, 0);
+  part(K.collarGeo, K.steel, 0, 0.075, 0);
+
+  // fixed motor + spindle inside the dome
+  part(K.motorGeo, K.base, 0, 0.115, 0);
+  part(K.postGeo, K.steel, 0, 0.16, 0);
+
+  // ribbed lens dome
+  part(K.lensGeo, K.lens, 0, 0.095, 0);
+
+  // rotating assembly: two back-to-back reflectors around a central bulb
   const rotor = new THREE.Group();
-  rotor.position.y = 0.11;
-  const reflector = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.07, 0.2), rotorMat);
-  reflector.position.z = 0.045;
-  rotor.add(reflector);
-  const shine = new THREE.SpotLight(0xffa321, 9, 8, Math.PI / 7, 0.75, 1.4);
+  rotor.position.y = 0.21;
+  const bulb = new THREE.Mesh(K.bulbGeo, K.bulb);
+  rotor.add(bulb);
+  const reflA = new THREE.Mesh(K.reflGeo, K.reflector);
+  reflA.position.z = -0.012;
+  const reflB = reflA.clone();
+  reflB.rotation.y = Math.PI;
+  reflB.position.z = 0.012;
+  rotor.add(reflA, reflB);
+
+  // visible light shafts (front and back), hidden when lights are off
+  for (const dir of [1, -1]) {
+    const shaft = new THREE.Mesh(K.beamGeo, K.beam);
+    shaft.scale.set(0.1, 0.1, 1);            // slim, short headlight beam
+    shaft.rotation.y = dir > 0 ? 0 : Math.PI;
+    shaft.position.z = dir * 0.06;
+    shaft.frustumCulled = false;
+    shaft.renderOrder = 6;
+    shaft.userData.vehicleBeam = true;
+    rotor.add(shaft);
+  }
+
+  // real light sweeping across the ground / nearby surfaces
+  const shine = new THREE.SpotLight(0xffa321, 9, 12, Math.PI / 6, 0.8, 1.4);
   shine.userData.vehicleSpotlight = true;
   shine.userData.vehicleSpotlightBaseIntensity = shine.intensity;
-  shine.position.set(0, 0.1, 0);
-  shine.target.position.set(0, -0.8, 3.5);
   shine.castShadow = false;
+  shine.position.set(0, 0, 0.05);
+  shine.target.position.set(0, -0.9, 5);
   rotor.add(shine, shine.target);
+
   rotor.rotation.y = phase;
   beacon.add(rotor);
   parent.add(beacon);
@@ -4382,7 +4503,7 @@ deployAIVArms(aivDeploymentArms,0);
 const tivOpts = { ground: ROAD_SURFACE_Y, lamps: { head: lightMat, tail: redLightMat, amber: amberLightMat } };
 const tivBody = buildTIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV], tivOpts);
 buildHeavyDutyChaser(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]);
-buildDevInterceptor(vehicleStyleGroups[DEV_TIER_INDEX]);
+buildDevInterceptor(vehicleStyleGroups[DEV_TIER_INDEX], addRotatingBeacon);
 
 vehicleStyleGroups.forEach(group => group.traverse(object => {
   if (object.userData.isVehicleWheel) vehicleWheels.push(object);
@@ -4725,7 +4846,7 @@ function updateChaserDeploymentButton(){
 function stopDrivingAudio() {
   if (drivingSound) { drivingSound.pause(); drivingSound.currentTime = 0; }
 }
-vehicleGroup.position.set(0, 0, 20);
+vehicleGroup.position.copy(PLAYER_PARKING_SPAWN);
 vehicleGroup.rotation.y = Math.PI;
 vehicleGroup.rotation.order='YXZ';
 const vehicleSpawnPoint = vehicleGroup.position.clone();
@@ -4925,7 +5046,7 @@ function createSmokeTexture() {
 }
 const vehicleSmokeTexture = createSmokeTexture();
 function createVehicleSmokeParticle(position, velocity, size, life) {
-  const material = new THREE.SpriteMaterial({ map: vehicleSmokeTexture, transparent: true, opacity: 0.38, depthWrite: false });
+  const material = new THREE.SpriteMaterial({ map: vehicleSmokeTexture, transparent: true, opacity: 0.2, depthWrite: false });
   const smoke = new THREE.Sprite(material);
   smoke.position.copy(position);
   smoke.scale.set(size, size, size);
@@ -5844,6 +5965,7 @@ function isVegetationPositionClear(position) {
   if (isPointOnRoad(position.x, position.z, 5)) return false;
   if (isNearVillage(position, 90) || position.distanceTo(INDUSTRIAL_CENTER) < 170) return false;
   if (position.distanceTo(LAB_POSITION) < 70) return false;
+  if (Math.hypot(position.x - LAB_LOT_CENTER.x, position.z - LAB_LOT_CENTER.y) < 60) return false;
   if (structures.some((structure) => (structure.type === 'building' && !structure.destroyed && structure.object.position.distanceTo(position) < Math.max(10, (structure.object.userData.collisionHalfWidth || 5) + (structure.object.userData.collisionHalfDepth || 5))))) return false;
   return !tornadoes.some((tornado) => position.distanceTo(tornado.group.position) <= tornado.dangerRadius);
 }
@@ -8301,6 +8423,7 @@ function animate() {
   const redBeaconPulse = vehicleLightsOn && beaconPhase < 0.22 ? 1 : 0;
   const amberBeaconPulse = vehicleLightsOn && beaconPhase >= 0.3 && beaconPhase < 0.52 ? 1 : 0;
   vehicleGroup.traverse((object) => {
+    if (object.userData.vehicleBeam) object.visible = vehicleLightsOn;
     if (object.userData.rotatingWarningLight) object.rotation.y += dt * 8;
     if (object.userData.vehicleSpotlight) object.intensity = vehicleLightsOn ? object.userData.vehicleSpotlightBaseIntensity : 0;
     const materials = Array.isArray(object.material) ? object.material : [object.material];

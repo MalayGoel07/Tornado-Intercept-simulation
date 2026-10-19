@@ -1039,7 +1039,7 @@ export function createFarmKit(deps) {
       addDirtTrack([new THREE.Vector2(x, -690), new THREE.Vector2(x, 1740)], 9);
       for (let gapIndex = 0; gapIndex < 12; gapIndex++) {
         const z = -487 + gapIndex * 184, side = Math.sign(x);
-        addDirtTrack([new THREE.Vector2(x + side * 135, z), new THREE.Vector2(x + side * 360, z)], 6.5);
+        addDirtTrack([new THREE.Vector2(x, z), new THREE.Vector2(x + side * 360, z)], 6.5);
       }
       generateFarmRow(new THREE.Vector2(x, -650), new THREE.Vector2(x, 1700), { across: 100, along: 138, gap: 46, tankEvery: 4 });
     }

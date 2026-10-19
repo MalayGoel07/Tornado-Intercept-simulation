@@ -37,8 +37,120 @@ export const GAS_INTERACTION_RADIUS = 20;      // measured from the canopy centr
 export const REPAIR_INTERACTION_RADIUS = 14;   // measured from REPAIR_INTERACTION_LOCAL
 export const REPAIR_INTERACTION_LOCAL = Object.freeze({ x: 0, z: 8 });
 
-//  Which road each lot's FRONT faces: W/E = the road on the west/east edge of the block,
-//  S/N = the road on the south/north edge.  bi/bj = block column/row (0..5) between road lines.
+export const PLAYER_PARKING_LOT = Object.freeze({
+  localZ: 124,
+  halfWidth: 28,
+  halfDepth: 18,
+  apronLength: 6,
+  driveWidth: 12,
+  driveFlare: 4,
+  labAsphaltEndZ: 44.5
+});
+
+// Compact parking yard with a road side apron and a gate side driveway.
+export function createPlayerParkingLot({ parent, asphaltMaterial, stripeMaterial, accentMaterial }) {
+  const m = mats();
+  const P = PLAYER_PARKING_LOT;
+  const lot = new THREE.Group();
+  lot.name = 'playerParkingLot';
+  lot.position.set(0, 0, P.localZ);
+  const S = kit(lot, true), G = kit(lot, false);
+
+  const LW = P.halfWidth, LD = P.halfDepth;
+  const BAY_W = 3.4, BAY_D = 6.5, BAYS = 14, AISLE = 8;
+  const GAP_FIRST = 5, GAP_LAST = 8;
+  const inGap = i => i >= GAP_FIRST && i <= GAP_LAST;
+  const ENT = (GAP_LAST - GAP_FIRST + 1) * BAY_W;
+  const x0 = -(BAYS * BAY_W) / 2;
+  const GX0 = x0 + GAP_FIRST * BAY_W, GX1 = x0 + (GAP_LAST + 1) * BAY_W;
+  const rowZ = [AISLE + BAY_D / 2, -(AISLE + BAY_D / 2)];
+
+  const flare = (z0, dir, w0, w1, len, mat, h) => {
+    const shape = new THREE.Shape();
+    shape.moveTo(-w0 / 2, 0); shape.lineTo(w0 / 2, 0);
+    shape.lineTo(w1 / 2, dir * len); shape.lineTo(-w1 / 2, dir * len); shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
+    geo.rotateX(PI / 2); geo.translate(0, h, z0);
+    G.add(geo, mat, 0, 0, 0);
+  };
+
+  // Surfaces meet edge-to-edge at the two entrances.
+  G.box(LW * 2, 0.08, LD * 2, asphaltMaterial, 0, 0.04, 0);
+  flare(LD, 1, ENT, 8, P.apronLength, m.concrete, 0.13);
+  flare(-LD, -1, ENT, P.driveWidth, P.driveFlare, asphaltMaterial, 0.06);
+  const driveStart = -(LD + P.driveFlare);
+  const driveEnd = P.labAsphaltEndZ - P.localZ;
+  const driveLen = driveStart - driveEnd, driveCz = (driveStart + driveEnd) / 2;
+  G.box(P.driveWidth, 0.06, driveLen, asphaltMaterial, 0, 0.03, driveCz);
+
+  // Perimeter curbs with gaps at the road and gate openings.
+  for (const sz of [1, -1]) for (const sx of [-1, 1]) {
+    const a = ENT / 2, b = LW;
+    S.box(b - a, 0.16, 0.3, m.curb, sx * (a + b) / 2, 0.08, sz * (LD - 0.15));
+  }
+  for (const sx of [-1, 1]) S.box(0.3, 0.16, LD * 2, m.curb, sx * (LW - 0.15), 0.08, 0);
+
+  rowZ.forEach(zc => {
+    const sg = Math.sign(zc), back = zc + sg * BAY_D / 2;
+    for (let i = 0; i <= BAYS; i++) {
+      if (i > GAP_FIRST && i <= GAP_LAST) continue;
+      G.box(0.12, 0.025, BAY_D, stripeMaterial, x0 + i * BAY_W, 0.09, zc);
+    }
+    const segment = (xa, xb) => G.box(xb - xa, 0.025, 0.12, stripeMaterial, (xa + xb) / 2, 0.09, back);
+    segment(x0, GX0); segment(GX1, x0 + BAYS * BAY_W);
+    for (let i = 0; i < BAYS; i++) {
+      if (inGap(i)) continue;
+      S.box(1.8, 0.14, 0.22, m.curb, x0 + (i + 0.5) * BAY_W, 0.07, back - sg * 0.9);
+    }
+    shrubRow(S, m, -LW + 2, GX0 - 1, sg * (LD - 1.6));
+    shrubRow(S, m, GX1 + 1, LW - 2, sg * (LD - 1.6));
+  });
+
+  // Accessible bay beside the gate-side opening.
+  {
+    const ai = 4, ax = x0 + (ai + 0.5) * BAY_W, az = rowZ[1];
+    G.box(2.5, 0.01, 5.2, m.blueP, ax, 0.086, az);
+    S.cyl(0.04, 0.04, 2.2, m.steel, ax, 1.1, az - BAY_D / 2 + 0.3, 6);
+    S.box(0.5, 0.5, 0.04, m.blueP, ax, 2.2, az - BAY_D / 2 + 0.3);
+    S.box(0.3, 0.3, 0.05, m.white, ax, 2.2, az - BAY_D / 2 + 0.32);
+  }
+
+  // Aisle markings, arrows and drains.
+  for (let x = -LW + 3; x < LW - 2; x += 6) G.box(3, 0.025, 0.14, accentMaterial, x, 0.09, 0);
+  for (const x of [-18, -6, 6, 18]) {
+    G.plane(1.2, 2.6, m.arrow, x, 0.1, 4, -PI / 2, 0, PI / 2);
+    G.plane(1.2, 2.6, m.arrow, -x, 0.1, -4, -PI / 2, 0, -PI / 2);
+  }
+  for (const [dx, dz] of [[-12, 7.4], [12, -7.4]]) G.box(0.9, 0.012, 0.5, m.dark, dx, 0.088, dz);
+
+  // Driveway edge markings, dashed centerline and stop bar.
+  for (const s of [-1, 1]) G.box(0.15, 0.025, driveLen, stripeMaterial, s * (P.driveWidth / 2 - 0.5), 0.075, driveCz);
+  for (let z = driveStart - 3; z > driveEnd + 3; z -= 6) G.box(0.14, 0.025, 3, accentMaterial, 0, 0.075, z);
+  G.box(P.driveWidth / 2 - 0.5, 0.025, 0.4, stripeMaterial, P.driveWidth / 4, 0.075, driveEnd + 6);
+
+  // Parking sign and bollards at both openings.
+  {
+    const sx = -(ENT / 2 + 2.5), sz = LD + 1.5;
+    const signMat = new THREE.MeshStandardMaterial({
+      map: textTex(['PARKING'], { w: 256, h: 96, bg: '#153a6b', size: 46 }), roughness: 0.6
+    });
+    S.cyl(0.05, 0.05, 2.6, m.steel, sx, 1.3, sz, 6);
+    S.plane(1.6, 0.6, signMat, sx, 2.3, sz + 0.04, 0, 0, 0);
+    S.plane(1.6, 0.6, signMat, sx, 2.3, sz - 0.04, 0, PI, 0);
+    for (const z of [LD, -LD]) for (const s of [-1, 1]) {
+      S.cyl(0.11, 0.11, 1.0, m.yellow, s * (ENT / 2 + 0.5), 0.5, z, 10);
+      S.cyl(0.115, 0.115, 0.1, m.black, s * (ENT / 2 + 0.5), 1.0, z, 10);
+    }
+  }
+  for (const [lx, lz] of [[-26, 11], [26, 11], [-26, -11], [26, -11]]) lightMast(S, m, lx, lz, 9);
+
+  S.flush();
+  G.flush().forEach(o => { o.castShadow = false; o.receiveShadow = true; });
+  parent.add(lot);
+  parent.updateWorldMatrix(true, false);
+  return { lot, spawnPoint: lot.localToWorld(new THREE.Vector3(0, 0, 0)) };
+}
+
 const FACES = {
   W: { dx: -1, dz: 0, rot: -PI / 2 },
   E: { dx: 1, dz: 0, rot: PI / 2 },
