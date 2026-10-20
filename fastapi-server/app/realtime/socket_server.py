@@ -138,7 +138,7 @@ async def dev_event_trigger(sid, payload):
     if not started:
         return
     await sio.emit("dev_event", tornado_room.dev_event_snapshot())
-    await sio.emit("dev_event_result", {"ok": True, "message": "EF6 event armed."}, to=sid)
+    await sio.emit("dev_event_result", {"ok": True, "message": "High EF5 event armed."}, to=sid)
 
 @sio.event
 async def dev_tornado_spawn(sid, payload):

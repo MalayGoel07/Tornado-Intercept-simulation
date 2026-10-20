@@ -537,7 +537,7 @@ export function createRadarMap(cfg) {
       const dirLen = t.direction ? Math.hypot(t.direction.x, t.direction.y) : 0;
       contacts.push({
         tornado: t, x: tx + jx, z: tz + jz, trueX: tx, trueZ: tz, signal, identified,
-        name: identified ? t.class.name : 'EF?', color: identified ? info.color : '#dfe8ee',
+        name: identified ? (t.class.displayName || t.class.name) : 'EF?', color: identified ? info.color : '#dfe8ee',
         dangerR: identified ? t.dangerRadius : Math.max(t.dangerRadius, 60) * (0.8 + 0.4 * Math.sin(seed)),
         dirX: dirLen > 1e-3 ? t.direction.x / dirLen : 0, dirZ: dirLen > 1e-3 ? t.direction.y / dirLen : 0,
         age: time - firstSeen.get(t), dist: Math.hypot(tx - px, tz - pz), tw: tornadoWind(t)

@@ -365,7 +365,7 @@ const CSS = String.raw`
 
 /* deployment controls are created from main.js; same status-lamp language as the toggle switches.
    Fallbacks on the vars: these buttons may live outside #stormHud where --paper is not defined. */
-#chaserDeployButton, #tivDeploymentButton, #aivDeploymentButton {
+#chaserDeployButton, #tivDeploymentButton, #aivDeploymentButton, #devDeploymentButton {
   position: relative !important; width: 100% !important; min-height: 42px !important; padding: 11px 22px 11px 38px !important;
   cursor: pointer; text-align: left !important; border: 1px solid #060808 !important; border-radius: 4px !important; overflow: hidden;
   font: 700 15px/1 'Barlow Condensed', 'Arial Narrow', sans-serif !important; letter-spacing: .04em;
@@ -373,34 +373,37 @@ const CSS = String.raw`
   background: var(--tex-paint, none) 0 0 / 256px 256px, linear-gradient(180deg, #424d54, #1e2529) !important;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.2), inset 0 -2px 3px rgba(0,0,0,.45), 0 3px 8px rgba(0,0,0,.6) !important;
 }
-#chaserDeployButton::after, #tivDeploymentButton::after, #aivDeploymentButton::after {
+#chaserDeployButton::after, #tivDeploymentButton::after, #aivDeploymentButton::after, #devDeploymentButton::after {
   content: ''; position: absolute; right: 0; top: 0; bottom: 0; width: 6px;
   background: repeating-linear-gradient(-45deg, #15130c 0 5px, #e0b62d 5px 10px); box-shadow: -1px 0 0 #060808;
 }
-#chaserDeployButton:active, #tivDeploymentButton:active, #aivDeploymentButton:active { transform: translateY(1px); }
-#chaserDeployButton .deployment-lamp, #tivDeploymentButton .deployment-lamp, #aivDeploymentButton .deployment-lamp {
+#chaserDeployButton:active, #tivDeploymentButton:active, #aivDeploymentButton:active, #devDeploymentButton:active { transform: translateY(1px); }
+#chaserDeployButton .deployment-lamp, #tivDeploymentButton .deployment-lamp, #aivDeploymentButton .deployment-lamp, #devDeploymentButton .deployment-lamp {
   position: absolute; left: 13px; top: 50%; width: 11px; height: 11px; transform: translateY(-50%);
   border-radius: 50%; transition: background .15s, box-shadow .15s;
 }
 #chaserDeployButton:not([data-state="deployed"]):not([data-state="transitioning"]) .deployment-lamp,
 #tivDeploymentButton:not([data-state="deployed"]):not([data-state="transitioning"]) .deployment-lamp,
-#aivDeploymentButton:not([data-state="deployed"]):not([data-state="transitioning"]) .deployment-lamp {
+#aivDeploymentButton:not([data-state="deployed"]):not([data-state="transitioning"]) .deployment-lamp,
+#devDeploymentButton:not([data-state="deployed"]):not([data-state="transitioning"]) .deployment-lamp {
   background: radial-gradient(circle at 40% 35%, #ffb5ad, #b52b22 55%, #4b1110);
   box-shadow: 0 0 8px rgba(255,74,58,.7), 0 0 0 2px #0a0c0d;
 }
 #chaserDeployButton[data-state="deployed"] .deployment-lamp,
 #tivDeploymentButton[data-state="deployed"] .deployment-lamp,
-#aivDeploymentButton[data-state="deployed"] .deployment-lamp {
+#aivDeploymentButton[data-state="deployed"] .deployment-lamp,
+#devDeploymentButton[data-state="deployed"] .deployment-lamp {
   background: radial-gradient(circle at 40% 35%, #c9ffd9, #4dff88 55%, #168a43);
   box-shadow: 0 0 10px #4dff88, 0 0 0 2px #0a0c0d;
 }
 #chaserDeployButton[data-state="transitioning"] .deployment-lamp,
 #tivDeploymentButton[data-state="transitioning"] .deployment-lamp,
-#aivDeploymentButton[data-state="transitioning"] .deployment-lamp {
+#aivDeploymentButton[data-state="transitioning"] .deployment-lamp,
+#devDeploymentButton[data-state="transitioning"] .deployment-lamp {
   background: radial-gradient(circle at 40% 35%, #fff2bb, #d69b20 55%, #60400d);
   box-shadow: 0 0 8px #e4ad35, 0 0 0 2px #0a0c0d;
 }
-#chaserDeployButton:disabled, #tivDeploymentButton:disabled, #aivDeploymentButton:disabled { filter: grayscale(.65) brightness(.7); cursor: not-allowed !important; }
+#chaserDeployButton:disabled, #tivDeploymentButton:disabled, #aivDeploymentButton:disabled, #devDeploymentButton:disabled { filter: grayscale(.65) brightness(.7); cursor: not-allowed !important; }
 `;
 
 const ICON = (paths) => `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
@@ -476,7 +479,7 @@ const HTML = String.raw`
     <div class="gauge" role="img" aria-label="Speedometer">
       <div class="gauge-face" aria-hidden="true"></div>
       <span class="gauge-min">0</span>
-      <span class="gauge-max" id="speedMax">50</span>
+      <span class="gauge-max" id="speedMax">100</span>
       <span class="gauge-unit">m/s</span>
       <div class="needle" id="speedoNeedle"></div>
       <div class="hub"></div>
@@ -509,7 +512,7 @@ const HTML = String.raw`
   <div id="devSidebarTab" class="dev-tab">›</div>
   <aside id="devSidebar" class="plate">
     <div class="devColumnTitle">Storm control</div>
-    <button id="devEf6Button" class="devTornadoButton">Trigger EF6 event</button>
+    <button id="devEf6Button" class="devTornadoButton">Trigger High EF5 event</button>
     <div id="devTornadoButtons"></div>
   </aside>
 </div>

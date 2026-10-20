@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildTIV, createTIVDeploymentArmor, deployTIVArmor } from './vehicles/TIV2.js';
-import { addDevTag, applyDevInterceptorRainbow } from './DevEvent.js';
+import { addDevTag, applyDevInterceptorRainbow, deployDevArmor } from './DevEvent.js';
 import { buildMIV, deployAIVArms } from './vehicles/MIV3.js';
 
 function makeNameplate(text) {
@@ -59,6 +59,9 @@ function buildRemoteBody(tier, builders) {
   // synchronized progress can be applied during rendering.
   if (tier === 3) {
     group.userData.tivArmor = createTIVDeploymentArmor(group);
+  }
+  if (tier === 5) {
+    group.userData.devArmor = group.userData.devDeploymentArmor;
   }
   if (tier === 4 && group.userData.applyDeploymentProgress === undefined) {
     const stabilizers = group.children.find((child) => child.userData?.applyDeploymentProgress);
@@ -133,6 +136,11 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
         const progress = THREE.MathUtils.clamp(Number(entry.deploymentProgress) || 0, 0, 1);
         ghost.body.userData.tivArmor.visible = true;
         deployTIVArmor(ghost.body.userData.tivArmor, progress);
+      }
+      if (tier === 5 && ghost.body.userData.devArmor) {
+        const progress = THREE.MathUtils.clamp(Number(entry.deploymentProgress) || 0, 0, 1);
+        ghost.body.userData.devArmor.visible = true;
+        deployDevArmor(ghost.body.userData.devArmor, progress);
       }
       if (tier === 4 && ghost.body.userData.applyDeploymentProgress) {
         ghost.body.userData.applyDeploymentProgress(Number(entry.deploymentProgress) || 0);

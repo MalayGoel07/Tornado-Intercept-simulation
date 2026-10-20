@@ -70,7 +70,7 @@ TORNADO_APPEARANCE_TYPES = ("cone", "wedge", "multiple-vortex", "hp")
 EVOLUTION_SIZES = (1.0, 1.5, 2.5, 4.0, 6.0)
 EVOLUTION_WINDS = (43.0, 54.0, 67.0, 83.0, 100.0)
 
-DEV_EF6_CLASS = {"name": "EF6", "chance": 0, "size": 9.5}
+DEV_EF6_CLASS = {"name": "EF6", "display_name": "High EF5", "chance": 0, "size": 7.2}
 DEV_EVENT_COUNTDOWN = 25.0
 
 DEV_EVENT_LIFECYCLE = {
@@ -348,6 +348,7 @@ class TornadoState:
         return {
             "id": self.id,
             "className": self.class_name,
+            "displayName": "High EF5" if self.is_dev_event else self.class_name,
             "size": self.size,
             "x": self.x,
             "z": self.z,

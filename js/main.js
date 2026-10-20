@@ -12,7 +12,7 @@ import { createRadarMap } from './radarMap.js';
 import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
 import { createFuelSystem } from './Fuel.js';
-import {getDevColorTime,createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,addDevTag,hasDevVehicleAccess,getLocalUid,grantDevVehicleToUid,revokeDevVehicleFromUid,updateDevInterceptorRainbow,setDevVehicleAccess,DEV_UID_ALLOWLIST} from './DevEvent.js';
+import {getDevColorTime,createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,addDevTag,hasDevVehicleAccess,getLocalUid,grantDevVehicleToUid,revokeDevVehicleFromUid,updateDevInterceptorRainbow,setDevVehicleAccess,DEV_UID_ALLOWLIST,deployDevArmor} from './DevEvent.js';
 import {API_BASE_URL, loadPlayer, queueSave, grantDevFriendToPlayer, deletePlayer } from './api.js';
 import { createNetworkSystem } from './network.js';
 import { createRemotePlayerRenderer } from './remotePlayers.js';
@@ -3284,7 +3284,7 @@ let unlockedTiers = [0];
 let currentTierIndex = 0;
 const vehicleStates = Object.fromEntries(VEHICLE_TIERS.map((tier, index) => [String(index), {
   fuel: tier.fuelCapacity || 0,
-  health: 100,
+  health: tier.maxHealth || 100,
   probeInventory: []
 }]));
 let probeInventoryUiReady = false;
@@ -3346,19 +3346,22 @@ const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')
       vehicleStates[String(i)].fuel = Number.isFinite(Number(savedState.fuel))
         ? Math.max(0, Math.min(VEHICLE_TIERS[i].fuelCapacity || 0, Number(savedState.fuel)))
         : vehicleStates[String(i)].fuel;
+      const tierMaxHealth = VEHICLE_TIERS[i].maxHealth || 100;
       vehicleStates[String(i)].health = Number.isFinite(Number(savedState.health))
-        ? Math.max(0, Math.min(100, Number(savedState.health)))
+        ? Math.max(0, Math.min(tierMaxHealth, Number(savedState.health)))
         : 100;
       vehicleStates[String(i)].probeInventory = normalizeProbeInventory(savedState.probeInventory);
     }
     if (!savedVehicleStates[String(savedTierIndex)]) {
       const legacyHealth = Number(save.vehicleHealth);
+      const tierMaxHealth = VEHICLE_TIERS[savedTierIndex].maxHealth || 100;
       vehicleStates[String(savedTierIndex)].health = Number.isFinite(legacyHealth)
-        ? Math.max(0, Math.min(100, legacyHealth))
+        ? Math.max(0, Math.min(tierMaxHealth, legacyHealth))
         : 100;
       vehicleStates[String(savedTierIndex)].probeInventory = normalizeProbeInventory(save.probeInventory || {});
     }
-    vehicle.health = vehicleStates[String(savedTierIndex)]?.health ?? 100;
+    vehicle.maxHealth = VEHICLE_TIERS[savedTierIndex].maxHealth || 100;
+    vehicle.health = vehicleStates[String(savedTierIndex)]?.health ?? vehicle.maxHealth;
 
     devVehicleAccess = !!save.devVehicleAccess;
     setDevVehicleAccess(devVehicleAccess);
@@ -4391,15 +4394,27 @@ function createChaserStabilizers(group) {
   return stabilizerGroup;
 }
 const TIV_DEPLOY_TIME = 5;
+const DEV_DEPLOY_TIME = 5;
 const TIV_ARMOR_COVER_THRESHOLD = 0.55;
 const AIV_DEPLOY_TIME = 3.5;
 
 let impactShake = 0;
+let vehicleTornadoFlight = null;
+let vehicleTornadoReleaseLock = null;
+let vehicleTornadoFlightTilt = null;
 
 let tivDeploymentState = 'retracted';
 let tivDeploymentProgress = 0;
 let tivDeploymentButton = null;
 let tivDeploymentArmor = null;
+let devDeploymentState = 'retracted';
+let devDeploymentProgress = 0;
+let devDeploymentButton = null;
+let devDeploymentArmor = null;
+let devDeploymentBody = null;
+let devArmorPosedProgress = -1;
+const DEV_DEPLOY_LOWERING = 0.2;
+const DEV_DEPLOY_LOWER_DISTANCE = 0.15;
 const tivDeploymentAnchor = new THREE.Vector3();
 const TIV_DEPLOY_LOWERING = 0.2;
 const TIV_DEPLOY_LOWER_DISTANCE = 0.15;
@@ -4418,7 +4433,9 @@ deployAIVArms(aivDeploymentArms,0);
 const tivOpts = { ground: ROAD_SURFACE_Y, lamps: { head: lightMat, tail: redLightMat, amber: amberLightMat } };
 const tivBody = buildTIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV], tivOpts);
 buildHeavyDutyChaser(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]);
-buildDevInterceptor(vehicleStyleGroups[DEV_TIER_INDEX], addRotatingBeacon);
+buildDevInterceptor(vehicleStyleGroups[DEV_TIER_INDEX], addRotatingBeacon, { ground: ROAD_SURFACE_Y });
+devDeploymentArmor = vehicleStyleGroups[DEV_TIER_INDEX].userData.devDeploymentArmor;
+devDeploymentBody = vehicleStyleGroups[DEV_TIER_INDEX].userData.devDeploymentBody;
 
 vehicleStyleGroups.forEach(group => group.traverse(object => {
   if (object.userData.isVehicleWheel) vehicleWheels.push(object);
@@ -4442,6 +4459,7 @@ function createDeployButton(id, text, background, onClick) {
 const chaserDeploymentButton = createDeployButton('chaserDeployButton', '📡 DEPLOY', 'linear-gradient(135deg, #2a4d7a, #17314f)', () => toggleChaserDeployment());
 tivDeploymentButton = createDeployButton('tivDeploymentButton', '🛡️ DEPLOY TIV', 'linear-gradient(135deg, #252a2e, #111417)', () => toggleTIVDeployment());
 aivDeploymentButton = createDeployButton('aivDeploymentButton', '⚓ DEPLOY AIV', 'linear-gradient(135deg, #555b60, #292d30)', () => toggleAIVDeployment());
+devDeploymentButton = createDeployButton('devDeploymentButton', '🛡️ DEPLOY DIV', 'linear-gradient(135deg, #7a2457, #321327)', () => toggleDevDeployment());
 function setDeploymentButtonState(button, label, state, disabled) {
   if (!button) return;
   const labelEl = button.querySelector('.deployment-label');
@@ -4451,6 +4469,7 @@ function setDeploymentButtonState(button, label, state, disabled) {
   button.setAttribute('aria-pressed', String(state === 'deployed'));
 }
 function isDeploymentBusyOrDeployed() {
+  if (currentTierIndex === DEV_TIER_INDEX) return devDeploymentState !== 'retracted';
   if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6) return chaserDeploymentState !== 'retracted';
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) return tivDeploymentState !== 'retracted';
   if (currentTierIndex === VEHICLE_TIER_INDEX.AIV) return aivDeploymentState !== 'retracted';
@@ -4488,6 +4507,7 @@ function toggleEngine() {
   updateTIVDeploymentButton();
   updateAIVDeploymentButton();
   updateChaserDeploymentButton();
+  updateDevDeploymentButton();
 }
 engineToggleButton?.addEventListener('click', toggleEngine);
 function updateVehicleLightsButton() {
@@ -4637,12 +4657,10 @@ function updateTIVDeployment(dt){
   tivDeploymentArmor.visible=true;
   const lowerProgress = THREE.MathUtils.smoothstep(tivDeploymentProgress, 0, TIV_DEPLOY_LOWERING);
   const armorProgress = THREE.MathUtils.clamp((tivDeploymentProgress - TIV_DEPLOY_LOWERING) / (1 - TIV_DEPLOY_LOWERING), 0, 1);
-  const deploymentSurfaceY = getDrivingSurfaceY(vehicle.position.x, vehicle.position.z, vehicle.position.y);
   // Lower only the chassis. Wheels remain attached to the vehicle group at ride height.
   tivBody.position.y = ROAD_SURFACE_Y - TIV_DEPLOY_LOWER_DISTANCE * lowerProgress;
-  // Keep the deployment hardware at the ground reference so its plates do not
-  // follow the chassis into the ground.
-  tivDeploymentArmor.position.y = deploymentSurfaceY;
+  // This is a vehicle-local offset; the parent vehicle group carries it over ramps and bridges.
+  tivDeploymentArmor.position.y = ROAD_SURFACE_Y;
   if(armorProgress!==tivArmorPosedProgress){
     deployTIVArmor(tivDeploymentArmor,armorProgress);
     vehicleCollisionBounds[VEHICLE_TIER_INDEX.TIV]=measureVehicleFootprint(vehicleGroup,vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV]);
@@ -4755,6 +4773,65 @@ function updateChaserDeploymentButton(){
   else if(chaserDeploymentState==='deployed')setDeploymentButtonState(chaserDeploymentButton,'STABILIZERS: ON','deployed',false);
   else if(chaserDeploymentState==='retracting')setDeploymentButtonState(chaserDeploymentButton,`STABILIZERS DISARMING ${Math.ceil(chaserDeploymentProgress*CHASER_DEPLOY_TIME)}s`,'transitioning',true);
 }
+function toggleDevDeployment() {
+  if (currentTierIndex !== DEV_TIER_INDEX) return;
+  if (devDeploymentState === 'deploying' || devDeploymentState === 'retracting') return;
+  if (devDeploymentState === 'retracted' && !engineStarted) return;
+  vehicle.velocity = 0;
+  vehicle.externalVelocity.set(0, 0, 0);
+  stopDrivingAudio();
+  devDeploymentState = devDeploymentState === 'retracted' ? 'deploying' : 'retracting';
+}
+function updateDevDeployment(dt) {
+  if (!devDeploymentArmor || !devDeploymentBody) return;
+  if (currentTierIndex !== DEV_TIER_INDEX) {
+    devDeploymentState = 'retracted';
+    devDeploymentProgress = 0;
+    devDeploymentArmor.visible = false;
+    devDeploymentBody.position.y = ROAD_SURFACE_Y;
+    if (devArmorPosedProgress !== 0) {
+      deployDevArmor(devDeploymentArmor, 0);
+      vehicleCollisionBounds[DEV_TIER_INDEX] = measureVehicleFootprint(vehicleGroup, vehicleStyleGroups[DEV_TIER_INDEX]);
+      devArmorPosedProgress = 0;
+    }
+    updateDevDeploymentButton();
+    return;
+  }
+  if (devDeploymentState === 'deploying') devDeploymentProgress = THREE.MathUtils.clamp(devDeploymentProgress + dt / DEV_DEPLOY_TIME, 0, 1);
+  else if (devDeploymentState === 'retracting') devDeploymentProgress = THREE.MathUtils.clamp(devDeploymentProgress - dt / DEV_DEPLOY_TIME, 0, 1);
+  devDeploymentArmor.visible = true;
+  const lowerProgress = THREE.MathUtils.smoothstep(devDeploymentProgress, 0, DEV_DEPLOY_LOWERING);
+  const armorProgress = THREE.MathUtils.clamp((devDeploymentProgress - DEV_DEPLOY_LOWERING) / (1 - DEV_DEPLOY_LOWERING), 0, 1);
+  devDeploymentBody.position.y = ROAD_SURFACE_Y - DEV_DEPLOY_LOWER_DISTANCE * lowerProgress;
+  // Keep the armor anchored to the vehicle group's local ground plane on ramps and bridges.
+  devDeploymentArmor.position.y = ROAD_SURFACE_Y;
+  if (armorProgress !== devArmorPosedProgress) {
+    deployDevArmor(devDeploymentArmor, armorProgress);
+    vehicleCollisionBounds[DEV_TIER_INDEX] = measureVehicleFootprint(vehicleGroup, vehicleStyleGroups[DEV_TIER_INDEX]);
+    devArmorPosedProgress = armorProgress;
+  }
+  if (devDeploymentState === 'deploying' && devDeploymentProgress >= 1) {
+    devDeploymentState = 'deployed';
+    devDeploymentProgress = 1;
+    vehicle.velocity = 0;
+    vehicle.externalVelocity.set(0, 0, 0);
+  } else if (devDeploymentState === 'retracting' && devDeploymentProgress <= 0) {
+    devDeploymentState = 'retracted';
+    devDeploymentProgress = 0;
+    vehicle.velocity = 0;
+    vehicle.externalVelocity.set(0, 0, 0);
+  }
+  updateDevDeploymentButton();
+}
+function updateDevDeploymentButton() {
+  if (!devDeploymentButton) return;
+  if (currentTierIndex !== DEV_TIER_INDEX) { devDeploymentButton.style.display = 'none'; return; }
+  devDeploymentButton.style.display = 'block';
+  if (devDeploymentState === 'retracted') setDeploymentButtonState(devDeploymentButton, engineStarted ? 'DIV OFF' : 'START ENGINE', 'retracted', !engineStarted);
+  else if (devDeploymentState === 'deploying') setDeploymentButtonState(devDeploymentButton, `DIV ARMING ${Math.ceil(DEV_DEPLOY_TIME - devDeploymentProgress * DEV_DEPLOY_TIME)}s`, 'transitioning', true);
+  else if (devDeploymentState === 'deployed') setDeploymentButtonState(devDeploymentButton, 'DIV ON', 'deployed', false);
+  else if (devDeploymentState === 'retracting') setDeploymentButtonState(devDeploymentButton, `DIV DISARMING ${Math.ceil(devDeploymentProgress * DEV_DEPLOY_TIME)}s`, 'transitioning', true);
+}
 function stopDrivingAudio() {
   if (drivingSound) { drivingSound.pause(); drivingSound.currentTime = 0; }
 }
@@ -4762,7 +4839,7 @@ vehicleGroup.position.copy(PLAYER_PARKING_SPAWN);
 vehicleGroup.rotation.y = Math.PI;
 vehicleGroup.rotation.order='YXZ';
 const vehicleSpawnPoint = vehicleGroup.position.clone();
-const vehicle = { position: vehicleGroup.position, heading: 0, velocity: 0, externalVelocity: new THREE.Vector3(), maxHealth: 100, health: 100 };
+const vehicle = { position: vehicleGroup.position, heading: 0, velocity: 0, externalVelocity: new THREE.Vector3(), maxHealth: VEHICLE_TIERS[0].maxHealth || 100, health: 100 };
 const networkSystem = createNetworkSystem({
     userId,
     authToken: sessionStorage.getItem('authToken'),
@@ -4770,7 +4847,9 @@ const networkSystem = createNetworkSystem({
     getVehicleTier: () => currentTierIndex,
     getVehicleHealth: () => vehicle.health,
     getDeploymentState: () =>
-        currentTierIndex === VEHICLE_TIER_INDEX.DOW6
+        currentTierIndex === DEV_TIER_INDEX
+            ? devDeploymentState
+            : currentTierIndex === VEHICLE_TIER_INDEX.DOW6
             ? chaserDeploymentState
             : currentTierIndex === VEHICLE_TIER_INDEX.TIV
                 ? tivDeploymentState
@@ -4778,7 +4857,9 @@ const networkSystem = createNetworkSystem({
                     ? aivDeploymentState
                 : 'retracted',
     getDeploymentProgress: () =>
-        currentTierIndex === VEHICLE_TIER_INDEX.DOW6
+        currentTierIndex === DEV_TIER_INDEX
+            ? devDeploymentProgress
+            : currentTierIndex === VEHICLE_TIER_INDEX.DOW6
             ? chaserDeploymentProgress
             : currentTierIndex === VEHICLE_TIER_INDEX.TIV
                 ? tivDeploymentProgress
@@ -5022,17 +5103,29 @@ function applyVehicleTier(index) {
     }
   }
   currentTierIndex = index;
+  vehicleTornadoFlight = null;
+  vehicleTornadoReleaseLock = null;
+  vehicleTornadoFlightTilt = null;
   const tier = VEHICLE_TIERS[index];
+  vehicle.maxHealth = tier.maxHealth || 100;
   const incomingState = vehicleStates[String(index)];
   if (incomingState) {
-    vehicle.health = incomingState.health;
+    vehicle.health = Math.min(vehicle.maxHealth, incomingState.health);
     fuelSystem.setTierFuel(index, incomingState.fuel);
   }
     if(index===DEV_TIER_INDEX){
     vehicleStyleGroups.forEach((group,i)=>{group.visible=i===DEV_TIER_INDEX;});
+    devDeploymentState='retracted';
+    devDeploymentProgress=0;
+    devDeploymentBody.position.y=ROAD_SURFACE_Y;
+    devDeploymentArmor.visible=true;
+    deployDevArmor(devDeploymentArmor,0);
+    devArmorPosedProgress=0;
+    vehicleCollisionBounds[DEV_TIER_INDEX]=measureVehicleFootprint(vehicleGroup,vehicleStyleGroups[DEV_TIER_INDEX]);
     updateTIVDeploymentButton();
     updateAIVDeploymentButton();
     updateChaserDeploymentButton();
+    updateDevDeploymentButton();
     chaserDeploymentState='retracted';
     chaserDeploymentProgress=0;
     chaserPassiveTimer=0;
@@ -5095,6 +5188,16 @@ function applyVehicleTier(index) {
     if (aivDeploymentArms) deployAIVArms(aivDeploymentArms, 0);
   }
   updateAIVDeploymentButton();
+  if (index !== DEV_TIER_INDEX) {
+    devDeploymentState='retracted';
+    devDeploymentProgress=0;
+    devDeploymentArmor.visible=false;
+    devDeploymentBody.position.y=ROAD_SURFACE_Y;
+    deployDevArmor(devDeploymentArmor,0);
+    devArmorPosedProgress=0;
+    vehicleCollisionBounds[DEV_TIER_INDEX]=measureVehicleFootprint(vehicleGroup,vehicleStyleGroups[DEV_TIER_INDEX]);
+  }
+  updateDevDeploymentButton();
   if (probeInventoryUiReady) {
     renderProbeInventory();
     const shop = document.getElementById('probeShop');
@@ -5110,7 +5213,7 @@ applyVehicleTier(0);
 const TORNADO_DANGER_RADIUS = 63.5;
 const TORNADO_PROBE_RADIUS = 44.5;
 const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.9, 0.85, 1, 0.2];
-const damageRadiusByTier = [1, 0.875, 0.75, 0.5, 1, 0.5];
+const damageRadiusByTier = [1, 0.875, 0.75, 0.5, 1, 0.4];
 const nearbyRadiusByTier = [1.5, 1.25, 1.0, 1.0, 1.5, 1.0];
 const TORNADO_CHECK_INTERVAL = 120;
 const TORNADO_EXTRA_SPAWN_CHANCE_1 = 0.50;
@@ -5150,8 +5253,8 @@ const VORTEX_LIFT_BY_CLASS_AND_TIER = {
   EF2: [25, 0, 0, 0, 0],
   EF3: [28, 28, 0, 0, 24],
   EF4: [45, 40, 28, 24, 38],
-  EF5: [85, 70, 60, 45, 75],
-  EF6: [125, 105, 90, 70, 110]
+  EF5: [85, 70, 60, 45, 75, 110],
+  EF6: [125, 105, 90, 70, 110, 180]
 };
 const VEHICLE_GRAVITY = 18.8;
 const PROBE_ZONE_DRAG_SCALE = 5.5;
@@ -5160,8 +5263,8 @@ const RED_ZONE_PULL_SPEED_BY_CLASS = {
   EF2: [15, 10, 4, 2, 8],
   EF3: [45, 28, 12, 8, 22],
   EF4: [85, 60, 35, 22, 52],
-  EF5: [150, 120, 90, 65, 110],
-  EF6: [200, 125, 50, 25, 100]
+  EF5: [150, 120, 90, 65, 110, 130],
+  EF6: [200, 125, 50, 25, 100, 190]
 };
 const RED_ZONE_DECELERATION_BY_TIER = [6, 5.5, 5, 4, 6];
 const RED_ZONE_PULL_RESPONSE = 3;
@@ -5170,8 +5273,8 @@ const RED_ZONE_TANGENTIAL_SPEED_BY_CLASS = {
   EF2: [6, 3, 1, 0.5, 2],
   EF3: [28, 16, 6, 3, 12],
   EF4: [60, 40, 20, 12, 32],
-  EF5: [110, 85, 60, 40, 75],
-  EF6: [100, 75, 50, 20, 100]
+  EF5: [110, 85, 60, 40, 75, 100],
+  EF6: [100, 75, 50, 20, 100, 170]
 };
 const RED_ZONE_TANGENTIAL_RESPONSE = 3;
 const tornadoes = [];
@@ -5229,6 +5332,14 @@ const TORNADO_CLASSES = [
   { name:'EF5', chance:5, size:6.0, windMS:100, reward:5000, repel:100, repelByTier:[220,200,170,150,200], coreDecelerationByTier:[18,14,10,8,14], coreRepel:600 },
 ];
 function getTornadoVehicleDamage(tornado, inDangerZone) {
+  if (currentTierIndex === DEV_TIER_INDEX) {
+    if (tornado.isDevEvent) {
+      const damage = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
+      return (damage?.[DEV_TIER_INDEX] ?? 0) * (devDeploymentState === 'deployed' ? 0.5 : 1);
+    }
+    const tiv = TORNADO_VEHICLE_DAMAGE[tornado.class.name]?.tiv;
+    return (tiv?.deployed?.[inDangerZone ? 'core' : 'nearby'] ?? 0) * (devDeploymentState === 'deployed' ? 0.25 : 0.5);
+  }
   const efTable = TORNADO_VEHICLE_DAMAGE[tornado.class.name];
   if (!efTable) {
     const legacyTable = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
@@ -5758,7 +5869,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   const seed = Math.random() * 500;
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
   const outerFunnelMaterial = buildFunnelMaterial({ colorTop: 0x707477, colorBottom: 0x64686b, turbulence: 0.42, twist: 3.2, seed, opacity: 1 });
-  const funnelGeometry = new THREE.CylinderGeometry(35, 10, 85, 44, 36, true);
+  const funnelGeometry = new THREE.CylinderGeometry(35, overrides?.isDevEvent ? 26.25 : 10, 85, 44, 36, true);
   const funnel = new THREE.Mesh(funnelGeometry, outerFunnelMaterial);
   funnel.position.y = 42.5;
   funnel.castShadow = false;
@@ -6634,7 +6745,7 @@ function redeemCode(rawCode) {
 
     if (sent) {
       setFeedback(
-        'EF6 event request sent to server.',
+        'High EF5 event request sent to server.',
         '#4dff88'
       );
     } else {
@@ -6702,7 +6813,8 @@ function renderGarage() {
     card.innerHTML = `
       <h3>${tier.name}</h3>
       <p>Speed: ${tier.speed}</p>
-      <p>Tornado resistance: ${tier.resistance}</p>
+      <p>Health: ${tier.maxHealth || 100} HP</p>
+      <p>Armor rating: ${tier.resistance}${tier === DEV_VEHICLE_TIER ? ' · 2× TIV plating' : ''}</p>
       <p>Radar range: ${tier.radarRange}m</p>
       <p>Probe capacity: ${tier.probeCapacity}</p>
       <p>${unlocked ? (equipped ? 'Equipped' : 'Tap to equip') : 'Cost: ' + tier.cost + ' coins'}</p>
@@ -6869,20 +6981,32 @@ function tornadoHitting(x,z){
   for(let i=0;i<tornadoes.length;i++){const c=tornadoes[i],dx=x-c.group.position.x,dz=z-c.group.position.z;if(dx*dx+dz*dz<=c.dangerRadius*c.dangerRadius)return c;}
   return null;
 }
+function isCurrentVehicleDeployed() {
+  if (currentTierIndex === VEHICLE_TIER_INDEX.AIV) return aivDeploymentState === 'deployed';
+  if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) return tivDeploymentState === 'deployed';
+  if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6) return chaserDeploymentState === 'deployed';
+  if (currentTierIndex === DEV_TIER_INDEX) return devDeploymentState === 'deployed';
+  return false;
+}
 function getEffectiveRepel(tornado) {
   const tier = VEHICLE_TIERS[currentTierIndex];
+  const deploymentForceScale = isCurrentVehicleDeployed() ? 0.65 : 1;
+  if (currentTierIndex === DEV_TIER_INDEX) {
+    const base = ({ EF1: 0, EF2: 18, EF3: 60, EF4: 125, EF5: 220, EF6: 360 })[tornado.class.name] || 0;
+    return base * deploymentForceScale;
+  }
   const tivUndeployed = currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'deployed';
   if (tivUndeployed) return TIV_UNDEPLOYED_REPEL[tornado.class.name] || 0;
   const base = tornado.class.repelByTier?.[currentTierIndex] ?? tornado.class.repel;
   const resistanceAdjusted = Math.max(0, base - tier.resistance);
   // Armored vehicles still resist weaker winds, but violent storms overcome that resistance.
   if (currentTierIndex === VEHICLE_TIER_INDEX.AIV && ['EF3', 'EF4', 'EF5', 'EF6'].includes(tornado.class.name)) {
-    return Math.max(resistanceAdjusted, { EF3: 20, EF4: 45, EF5: 80, EF6: 130 }[tornado.class.name]);
+    return Math.max(resistanceAdjusted, { EF3: 20, EF4: 45, EF5: 80, EF6: 130 }[tornado.class.name]) * deploymentForceScale;
   }
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV && ['EF4', 'EF5', 'EF6'].includes(tornado.class.name)) {
-    return Math.max(resistanceAdjusted, { EF4: 30, EF5: 60, EF6: 100 }[tornado.class.name]);
+    return Math.max(resistanceAdjusted, { EF4: 30, EF5: 60, EF6: 100 }[tornado.class.name]) * deploymentForceScale;
   }
-  return resistanceAdjusted;
+  return resistanceAdjusted * deploymentForceScale;
 }
 function updateVehicle(dt) {
   if (repairSystem.isDestroyed()) return;
@@ -6890,11 +7014,13 @@ function updateVehicle(dt) {
   const previousPosition=_prevPos.copy(vehicle.position);
   const previousHeading = vehicle.heading;
   const tier = VEHICLE_TIERS[currentTierIndex];
+  const deployedForTornado = isCurrentVehicleDeployed();
   const prevVelocity=vehicle.velocity;
   const tivLocked = currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'retracted';
+  const devLocked = currentTierIndex === DEV_TIER_INDEX && devDeploymentState !== 'retracted';
   const aivLocked = currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState !== 'retracted';
   const dow6Locked = currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState !== 'retracted';
-  const deploymentLocked = tivLocked || aivLocked || dow6Locked;
+  const deploymentLocked = tivLocked || devLocked || aivLocked || dow6Locked;
   const forwardInput = virtualInput.forward;
   const accelerating = keys['KeyW'] || keys['ArrowUp'] || forwardInput > 0.1;
   const braking = keys['KeyS'] || keys['ArrowDown'] || forwardInput < -0.1;
@@ -6982,17 +7108,27 @@ function updateVehicle(dt) {
   vehicleGroup.rotation.x=bodyPitch;
   vehicleGroup.rotation.z=bodyRoll;
 
+  let landedFromAir = false;
+  const wasAirborne = previousPosition.y > drivingSurfaceY + 1;
+  const landingSpeed = Math.max(0, -vehicle.externalVelocity.y);
   if(onElevatedSurface){
-    vehicle.position.y=THREE.MathUtils.lerp(
-      vehicle.position.y,
-      drivingSurfaceY,
-      1-Math.exp(-14*dt)
-    );
-    if(Math.abs(vehicle.position.y-drivingSurfaceY)<0.03)vehicle.position.y=drivingSurfaceY;
-    if(vehicle.externalVelocity.y<0)vehicle.externalVelocity.y=0;
+    if (vehicle.position.y <= drivingSurfaceY + 0.03) {
+      vehicle.position.y = drivingSurfaceY;
+      landedFromAir = wasAirborne && landingSpeed > 12;
+      if(vehicle.externalVelocity.y<0)vehicle.externalVelocity.y=0;
+    }
   }else if(vehicle.position.y<=drivingSurfaceY){
+    landedFromAir = wasAirborne && landingSpeed > 12;
     vehicle.position.y=drivingSurfaceY;
     if(vehicle.externalVelocity.y<0)vehicle.externalVelocity.y=0;
+  }
+  if (landedFromAir) {
+    const fallDamageScale = currentTierIndex === DEV_TIER_INDEX ? 0.5 : 1;
+    const impactDamage = Math.min(vehicle.maxHealth * 0.5, (landingSpeed - 8) * 1.8) * fallDamageScale;
+    repairSystem.applyDamage(impactDamage, { source: 'fall' });
+    if (vehicleTornadoFlight) vehicleTornadoReleaseLock = vehicleTornadoFlight;
+    vehicleTornadoFlight = null;
+    vehicleTornadoFlightTilt = null;
   }
   if (!isOnBypassDeck()) {
     furniture.resolveCollision(vehicle, 0.12, bumpVehicle);
@@ -7009,17 +7145,28 @@ function updateVehicle(dt) {
     vehicle.position.y=correctedSurfaceY;
     if(vehicle.externalVelocity.y<0)vehicle.externalVelocity.y=0;
   }
+  let tornadoLiftCeiling = -Infinity;
+  let tornadoLiftCeilingSource = null;
+  const tornadoForceStartX = vehicle.externalVelocity.x;
+  const tornadoForceStartY = vehicle.externalVelocity.y;
+  const tornadoForceStartZ = vehicle.externalVelocity.z;
+  let tornadoAirflowActive = false;
   tornadoes.forEach((tornado) => {
+    // The tornado that released the vehicle must not pull it back into its core
+    // while it is already airborne and following the trailing flight path.
+    if (vehicleTornadoFlight === tornado) return;
     const offset=_tOff.copy(vehicle.position).sub(tornado.group.position); offset.y=0;
     const distance=offset.length(); if(distance<0.001)return;
     const windRange = tornado.outerRadius * 2.5;
     if (distance <= windRange) {
+      tornadoAirflowActive = true;
       getTornadoWind(tornado, vehicle.position, _debrisWind);
       const k = (1 - distance / windRange) / Math.sqrt(tier.weight);
-      vehicle.externalVelocity.x += _debrisWind.x * k * 0.35 * dt;
-      vehicle.externalVelocity.z += _debrisWind.z * k * 0.35 * dt;
+      const windForceScale = deployedForTornado ? 0.65 : 1;
+      vehicle.externalVelocity.x += _debrisWind.x * k * 0.35 * windForceScale * dt;
+      vehicle.externalVelocity.z += _debrisWind.z * k * 0.35 * windForceScale * dt;
       const side = _debrisWind.x * Math.cos(vehicle.heading) - _debrisWind.z * Math.sin(vehicle.heading);
-      vehicle.heading += side * k * 0.002 * dt * Math.abs(vehicle.velocity);
+      vehicle.heading += side * k * 0.002 * windForceScale * dt * Math.abs(vehicle.velocity);
     }
     const radialDir=_tRad.copy(offset).multiplyScalar(1/distance);
     const tangentDir=_tTan.set(-radialDir.z,0,radialDir.x).multiplyScalar(tornado.spinDirection);
@@ -7043,6 +7190,10 @@ function updateVehicle(dt) {
         tornado.damageTimer = 0;
     }
     const falloff = vortexFalloff(distance, tornado.coreRadius, tornado.outerRadius);
+    if (falloff > 0) tornadoAirflowActive = true;
+    const devDragScale = currentTierIndex === DEV_TIER_INDEX ? 0.15 : 1;
+    const deploymentDragScale = deployedForTornado ? 0.65 : 1;
+    const tornadoDragScale = devDragScale * deploymentDragScale;
     if (falloff > 0 && effectiveStrength > 0) {
       
       const strengthFrac = effectiveStrength / 100;
@@ -7053,16 +7204,35 @@ function updateVehicle(dt) {
       vehicle.externalVelocity.addScaledVector(tangentDir, tangentialAccel * dt * 10);
       vehicle.externalVelocity.addScaledVector(radialDir, -radialAccel * dt * 10);
       const liftRadius = (tornado.probeRadius + tierDangerRadius) / 2;
-      const liftProximity = THREE.MathUtils.clamp(1 - distance / Math.max(liftRadius, 0.001), 0, 1);
+      const developerLiftAllowed = currentTierIndex !== DEV_TIER_INDEX
+        || tornado.class.name === 'EF5'
+        || tornado.class.name === 'EF6';
+      const liftBlocked = vehicleTornadoFlight || vehicleTornadoReleaseLock === tornado || !developerLiftAllowed;
+      const rawLiftProximity = THREE.MathUtils.clamp(1 - distance / Math.max(liftRadius, 0.001), 0, 1);
+      const deployedLiftThreshold = deployedForTornado ? 0.25 : 0;
+      const liftProximity = liftBlocked
+        ? 0
+        : deployedForTornado
+          ? THREE.MathUtils.clamp((rawLiftProximity - deployedLiftThreshold) / (1 - deployedLiftThreshold), 0, 1) * 0.7
+          : rawLiftProximity;
       const configuredLift = VORTEX_LIFT_BY_CLASS_AND_TIER[tornado.class.name]?.[currentTierIndex];
-      const liftStrength = configuredLift ?? strengthFrac * VORTEX_LIFT_SCALE;
+      const liftStrength = (configuredLift ?? strengthFrac * VORTEX_LIFT_SCALE) * (deployedForTornado ? 0.75 : 1);
       vehicle.externalVelocity.y += liftProximity * liftStrength * dt;
-      const drag = THREE.MathUtils.clamp(strengthFrac * falloff * VORTEX_DRAG_SCALE * dt, 0, 0.95);
+      if (liftStrength > 0 && liftProximity > 0) {
+        const funnelTopLocal = tornado.funnel.position.y
+          + (tornado.funnel.geometry.parameters.height * 0.5 * tornado.funnel.scale.y);
+        const tornadoTop = tornado.group.position.y + funnelTopLocal * tornado.group.scale.y;
+        if (tornadoTop > tornadoLiftCeiling) {
+          tornadoLiftCeiling = tornadoTop;
+          tornadoLiftCeilingSource = tornado;
+        }
+      }
+      const drag = THREE.MathUtils.clamp(strengthFrac * falloff * VORTEX_DRAG_SCALE * tornadoDragScale * dt, 0, 0.95);
       vehicle.velocity *= 1 - drag;
       const forwardDirection=_tFwd.set(Math.sin(vehicle.heading),0,Math.cos(vehicle.heading));      
-    if (vehicle.velocity > 0 && forwardDirection.dot(radialDir) < 0) vehicle.velocity *= Math.max(0, 1 - 3 * falloff * dt);
+    if (vehicle.velocity > 0 && forwardDirection.dot(radialDir) < 0) vehicle.velocity *= Math.max(0, 1 - 3 * tornadoDragScale * falloff * dt);
       if (distance <= tornado.probeRadius) {
-        const probeDrag = THREE.MathUtils.clamp(strengthFrac * PROBE_ZONE_DRAG_SCALE * falloff * dt, 0, 0.95);
+        const probeDrag = THREE.MathUtils.clamp(strengthFrac * PROBE_ZONE_DRAG_SCALE * tornadoDragScale * falloff * dt, 0, 0.95);
         vehicle.velocity *= 1 - probeDrag;
       }
     }
@@ -7093,17 +7263,105 @@ function updateVehicle(dt) {
       vehicle.externalVelocity.addScaledVector(radialDir, coreEjection * VORTEX_EJECTION_SCALE * ejectionFalloff * dt);
     }
   });
+  const airborneForTornado = vehicle.position.y > drivingSurfaceY + 1;
+  if (!vehicleTornadoFlightTilt) {
+    vehicleTornadoFlightTilt = { roll: 0, rollVelocity: 0, pitch: 0, pitchVelocity: 0 };
+  }
+  if (airborneForTornado && (tornadoAirflowActive || vehicleTornadoFlight)) {
+    // Estimate the vortex's actual acceleration from the change in velocity.
+    // The body leans against that acceleration, as a suspended mass would.
+    const invDt = 1 / Math.max(dt, 1e-4);
+    const accelX = THREE.MathUtils.clamp((vehicle.externalVelocity.x - tornadoForceStartX) * invDt, -35, 35);
+    const accelY = THREE.MathUtils.clamp((vehicle.externalVelocity.y - tornadoForceStartY) * invDt, -25, 25);
+    const accelZ = THREE.MathUtils.clamp((vehicle.externalVelocity.z - tornadoForceStartZ) * invDt, -35, 35);
+    const forwardX = Math.sin(vehicle.heading);
+    const forwardZ = Math.cos(vehicle.heading);
+    const longitudinalAccel = accelX * forwardX + accelZ * forwardZ;
+    const lateralAccel = accelX * forwardZ - accelZ * forwardX;
+    const apparentGravity = THREE.MathUtils.clamp(9.81 - accelY, 3, 18);
+    const targetPitch = THREE.MathUtils.clamp(Math.atan2(-longitudinalAccel, apparentGravity), -0.7, 0.7);
+    const targetRoll = THREE.MathUtils.clamp(Math.atan2(-lateralAccel, apparentGravity), -0.8, 0.8);
+    const inertiaScale = Math.sqrt(Math.max(1, tier.weight) / 1000);
+    const angularStiffness = THREE.MathUtils.clamp(14 / inertiaScale, 3, 14);
+    [vehicleTornadoFlightTilt.pitch, vehicleTornadoFlightTilt.pitchVelocity] = spring(
+      vehicleTornadoFlightTilt.pitch, vehicleTornadoFlightTilt.pitchVelocity,
+      targetPitch, angularStiffness, 5.5, dt
+    );
+    [vehicleTornadoFlightTilt.roll, vehicleTornadoFlightTilt.rollVelocity] = spring(
+      vehicleTornadoFlightTilt.roll, vehicleTornadoFlightTilt.rollVelocity,
+      targetRoll, angularStiffness, 5.5, dt
+    );
+  } else {
+    [vehicleTornadoFlightTilt.pitch, vehicleTornadoFlightTilt.pitchVelocity] = spring(
+      vehicleTornadoFlightTilt.pitch, vehicleTornadoFlightTilt.pitchVelocity, 0, 5, 4, dt
+    );
+    [vehicleTornadoFlightTilt.roll, vehicleTornadoFlightTilt.rollVelocity] = spring(
+      vehicleTornadoFlightTilt.roll, vehicleTornadoFlightTilt.rollVelocity, 0, 5, 4, dt
+    );
+  }
+  vehicleGroup.rotation.x = bodyPitch + vehicleTornadoFlightTilt.pitch;
+  vehicleGroup.rotation.z = bodyRoll + vehicleTornadoFlightTilt.roll;
+  if (airborneForTornado && (vehicleTornadoFlight || tornadoAirflowActive)
+      && Math.hypot(vehicle.externalVelocity.x, vehicle.externalVelocity.z) > 1) {
+    vehicle.heading = Math.atan2(vehicle.externalVelocity.x, vehicle.externalVelocity.z);
+    vehicleGroup.rotation.y = Math.PI + vehicle.heading;
+  }
+  if (Number.isFinite(tornadoLiftCeiling) && vehicle.position.y >= tornadoLiftCeiling - 0.5) {
+    vehicle.position.y = tornadoLiftCeiling;
+    vehicle.externalVelocity.y = 0;
+    if (tornadoLiftCeilingSource && !vehicleTornadoFlight) {
+      // At the funnel top, redirect the airborne vehicle around the vortex and
+      // toward the side behind the tornado's motion. The tangent keeps it from
+      // dropping straight back into the broad EF5/EF6 core.
+      const dx = vehicle.position.x - tornadoLiftCeilingSource.group.position.x;
+      const dz = vehicle.position.z - tornadoLiftCeilingSource.group.position.z;
+      const radialLength = Math.max(0.001, Math.hypot(dx, dz));
+      const radialX = dx / radialLength;
+      const radialZ = dz / radialLength;
+      const tangentSign = tornadoLiftCeilingSource.spinDirection || 1;
+      let tangentX = -radialZ * tangentSign;
+      let tangentZ = radialX * tangentSign;
+      const direction = tornadoLiftCeilingSource.direction;
+      const backX = -direction.x;
+      const backZ = -direction.y;
+      if (tangentX * backX + tangentZ * backZ < 0) {
+        tangentX *= -1;
+        tangentZ *= -1;
+      }
+      const launchX = tangentX * 0.78 + backX * 0.62 + radialX * 0.22;
+      const launchZ = tangentZ * 0.78 + backZ * 0.62 + radialZ * 0.22;
+      const launchLength = Math.max(0.001, Math.hypot(launchX, launchZ));
+      const rearwardLaunchSpeed = Math.max(22, tornadoLiftCeilingSource.speed + 18);
+      vehicle.velocity = 0;
+      vehicle.externalVelocity.x = launchX / launchLength * rearwardLaunchSpeed;
+      vehicle.externalVelocity.z = launchZ / launchLength * rearwardLaunchSpeed;
+      vehicleTornadoFlight = tornadoLiftCeilingSource;
+    }
+  }
+  if (vehicleTornadoReleaseLock) {
+    const releasedTornado = vehicleTornadoReleaseLock;
+    if (!tornadoes.includes(releasedTornado) || releasedTornado.state === 'removed') {
+      vehicleTornadoReleaseLock = null;
+    } else {
+      const dx = vehicle.position.x - releasedTornado.group.position.x;
+      const dz = vehicle.position.z - releasedTornado.group.position.z;
+      const releaseRadius = (releasedTornado.probeRadius
+        + releasedTornado.dangerRadius * damageRadiusByTier[currentTierIndex]) / 2;
+      if (Math.hypot(dx, dz) > releaseRadius * 1.1) vehicleTornadoReleaseLock = null;
+    }
+  }
   const deploymentTransitioning =
     tivLocked && tivDeploymentState !== 'deployed' ||
+    devLocked && devDeploymentState !== 'deployed' ||
     aivLocked && aivDeploymentState !== 'deployed' ||
     dow6Locked && chaserDeploymentState !== 'deployed';
-  if (deploymentTransitioning) {
+  if (deploymentTransitioning && !vehicleTornadoFlight) {
     vehicle.position.copy(previousPosition);
     if (dow6Locked) vehicle.position.y = drivingSurfaceY;
     vehicle.heading = previousHeading;
     vehicle.velocity = 0;
     vehicle.externalVelocity.set(0, 0, 0);
-  } else if (deploymentLocked) {
+  } else if (deploymentLocked && !vehicleTornadoFlight) {
     // Deployed stabilizers resist horizontal displacement while allowing tornado
     // forces and gravity to move the vehicle naturally, including vertically.
     vehicle.heading = previousHeading;
@@ -7120,6 +7378,9 @@ function respawnVehicle() {
   vehicle.velocity = 0;
   vehicle.externalVelocity.set(0, 0, 0);
   vehicle.heading = 0;
+  vehicleTornadoFlight = null;
+  vehicleTornadoReleaseLock = null;
+  vehicleTornadoFlightTilt = null;
   vehicle.health = vehicle.maxHealth;
 }
 const _debrisMatrix = new THREE.Matrix4();
@@ -7770,7 +8031,7 @@ function updateHUD(){
   let nearestTornado=null,nearestDistance=Infinity;
   for(let i=0;i<tornadoes.length;i++){
     const tornado=tornadoes[i];
-    hudClassCountScratch[tornado.class.name]++;
+    hudClassCountScratch[tornado.class.displayName === 'High EF5' ? 'EF5' : tornado.class.name]++;
     const distance=vehicle.position.distanceTo(tornado.group.position);
     if(distance<nearestDistance){nearestDistance=distance;nearestTornado=tornado;}
   }
@@ -8244,7 +8505,7 @@ function mountDevControls() {
   });
   devEf6Button.addEventListener('click', () => {
     if (!networkSystem.triggerDevEvent('DEVSTORM-EF6-9X4Q')) {
-      console.warn('DEV EF6 event: multiplayer server not connected.');
+      console.warn('High EF5 event: multiplayer server not connected.');
     }
   });
   TORNADO_CLASSES
@@ -8421,6 +8682,7 @@ function animate() {
   updateTIVDeployment(dt);
   updateAIVDeployment(dt);
   updateChaserDeployment(dt);
+  updateDevDeployment(dt);
   networkSystem.update(dt);
   devEventSystem.update(dt);
   stormRadar.setOverloaded(devEventSystem.getState() === 'active');

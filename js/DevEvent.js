@@ -14,24 +14,93 @@ export async function revokeDevVehicleFromUid(uid) { if (!uid) return; const res
 export function hasDevVehicleAccess(uid = getLocalUid()) { return DEV_UID_ALLOWLIST.includes(uid) || (uid === currentUid && currentDevVehicleAccess); }
 
 export const DEV_VEHICLE_TIER = {
-  name: 'DIV',
+  name: 'Developer Interceptor',
   devOnly: true,
-  invulnerable: true,
   cost: 0,
-  speed: 100,
+  speed: 75,
   acceleration: 50,
-  coast: 20,        // explicit, because weight below no longer feeds the coast fallback
-  weight: 250,      // wind shove scales with 1/sqrt(weight): about 20% of the old push
-  resistance: 500,
-  turn: 3,
-  radarRange: 5000,
-  probeCapacity: 10,
+  coast: 10,        // explicit, because weight below no longer feeds the coast fallback
+  maxHealth: 200,
+  weight: 15,       // twice the TIV's mass, with matching plated armor
+  resistance: 400,  // twice the TIV's tornado resistance
+  turn: 2.5,
+  radarRange: 2500,
+  probeCapacity: 5,
   color: 0xff2ea6,
-  fuelCapacity: 999999,
-  fuelConsumption: 0,
-  fuelPricePerUnit: 0,
+  fuelCapacity: 10000,
+  fuelConsumption: 1,
+  fuelPricePerUnit: 1,
   refuelSpeedMultiplier: 1,
 };
+
+// =====================================================================================
+//  DIV (Developer Interceptor Vehicle): armour + staged deployment rig
+//
+//  HOW TO USE
+//  In DevEvent.js, delete everything from the line
+//      // ---------------------------------------------------------------- DIV materials
+//  down to (but NOT including)
+//      export function buildEF6Class(
+//  and paste this whole file in its place. Imports at the top of DevEvent.js stay as they are.
+//
+//  Then in main.js (see the notes after the code block in chat):
+//      import { ..., deployDevArmor } from './DevEvent.js';
+//      replace every   deployTIVArmor(devDeploymentArmor,   with   deployDevArmor(devDeploymentArmor,
+// =====================================================================================
+
+// Tunables (local-space metres, body group coordinates)
+const DIV_PAD_REACH = 0.0;        // y where the outrigger pads touch the ground when fully deployed
+const DIV_SHUTTER_LIFT = 0.22;    // how far the windshield / rear-glass shutters stand off the glass
+const DIV_SPADE_LEN = 0.5;        // rear anchor spade blade length
+
+const _divQId = new THREE.Quaternion();
+const _divColA = new THREE.Color();
+const _divColB = new THREE.Color();
+const _divRigs = [];
+
+// ---------------------------------------------------------------- canvas helpers
+function divCanvasTex(w, h, draw, repeat = false) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+function divDecalMaterial(l1, l2 = '', bg = '#0b0d10', fg = '#ffffff', accent = '#ff2ea6') {
+  const tex = divCanvasTex(512, 128, (g, w, h) => {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 160; i++) {
+      g.fillStyle = `rgba(255,255,255,${Math.random() * 0.05})`;
+      g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 12, 1);
+    }
+    g.strokeStyle = accent; g.lineWidth = 5; g.strokeRect(5, 5, w - 10, h - 10);
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `900 ${l2 ? 58 : 76}px Arial, sans-serif`;
+    g.fillText(l1, w / 2, l2 ? h * 0.38 : h / 2);
+    if (l2) { g.fillStyle = accent; g.font = '700 28px Arial, sans-serif'; g.fillText(l2, w / 2, h * 0.78); }
+  });
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, metalness: 0.2 });
+}
+function divHazardMaterial() {
+  const tex = divCanvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#e0b62d'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#14161a';
+    for (let i = -h; i < w + h; i += 48) {
+      g.beginPath();
+      g.moveTo(i, h); g.lineTo(i + 24, h); g.lineTo(i + 24 + h, 0); g.lineTo(i + h, 0);
+      g.closePath(); g.fill();
+    }
+    for (let i = 0; i < 220; i++) {
+      g.fillStyle = `rgba(0,0,0,${Math.random() * 0.12})`;
+      g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 6, 1 + Math.random() * 2);
+    }
+  }, true);
+  tex.repeat.set(3, 1);
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.15 });
+}
 
 // ---------------------------------------------------------------- DIV materials
 let _divMats = null;
@@ -56,14 +125,21 @@ function divMaterials(M) {
     if (tint) m.userData.devTint = true;
     return m;
   };
-  const glow = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xffffff, emissiveIntensity: 2.4, roughness: 0.3 });
+  const glow = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xffffff, emissiveIntensity: 1.2, roughness: 0.3 });
   glow.userData.devTint = true; glow.userData.devGlow = true;
+  const lamp = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff2020, emissiveIntensity: 1.6, roughness: 0.3 });
+  lamp.userData.divLamp = true;
   _divMats = {
-    plate: steel(0x2a2f33, 0.65, 0.42, false),   // gunmetal armor
+    plate: steel(0x2a2f33, 0.65, 0.42, false),
     plateDark: steel(0x181b1e, 0.7, 0.4, false),
-    accent: steel(0xffffff, 0.45, 0.35, true),   // rainbow-tinted trim plates
+    accent: steel(0xffffff, 0.45, 0.35, true),
     glow,
-    badge: divBadgeMaterial()
+    lamp,
+    badge: divBadgeMaterial(),
+    hazard: divHazardMaterial(),
+    yellow: new THREE.MeshStandardMaterial({ color: 0xe0b62d, metalness: 0.2, roughness: 0.5 }),
+    decalDiv: divDecalMaterial('DIV-01', 'DEVELOPER INTERCEPTOR'),
+    decalWarn: divDecalMaterial('DANGER', 'ARMOURED VEHICLE', '#a8231f', '#ffffff', '#ffd54a')
   };
   return _divMats;
 }
@@ -106,13 +182,27 @@ function buildDivArmor(bodyGroup, addRotatingBeacon) {
     }
   };
 
+  const rig = {
+    skirts: [], outriggers: [], shutters: [], rollers: [], plow: null, spades: [],
+    mast: null, radar: null, glowMats: [], lampMats: [], spin: 0, blink: 0, t: 0, mastT: 0
+  };
+  const mount = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
+  const part = (parent) => { const pb = tivBatcher(parent); return { B: pb, T: tiv2Tools(pb, M) }; };
+  const mesh = (parent, geo, mat, pos, rot) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(pos[0], pos[1], pos[2]);
+    if (rot) m.rotation.set(rot[0], rot[1], rot[2]);
+    parent.add(m);
+    return m;
+  };
+
   // ---- side plating (per side) ----
   for (const s of [-1, 1]) {
     const out = V(s, 0, 0);
     patch(3, -3.0, -1.72, 0.03, 0.97, 0.10, D.plate, out, s);
     for (const [z0, z1] of [[-1.7, -0.7], [-0.4, 0.62]]) {
-      patch(3, z0, z1, 0.02, 0.27, 0.10, D.accent, out, s);   // sill band
-      patch(3, z0, z1, 0.87, 0.98, 0.10, D.accent, out, s);   // header band
+      patch(3, z0, z1, 0.02, 0.27, 0.10, D.accent, out, s);
+      patch(3, z0, z1, 0.87, 0.98, 0.10, D.accent, out, s);
       windowCage(z0, z1, s);
     }
     patch(3, -0.7, -0.4, 0.03, 0.97, 0.10, D.plate, out, s);
@@ -120,9 +210,9 @@ function buildDivArmor(bodyGroup, addRotatingBeacon) {
     patch(3, 0.8, 2.45, 0.05, 0.95, 0.10, D.plate, out, s);
     patch(3, 2.55, 3.95, 0.05, 0.95, 0.10, D.plate, out, s);
 
-    patch(1, -4.2, -3.7, 0.08, 0.92, 0.10, D.plate, out, s);   // prow cheeks (split at the hull kink)
+    patch(1, -4.2, -3.7, 0.08, 0.92, 0.10, D.plate, out, s);
     patch(1, -3.6, -3.35, 0.08, 0.92, 0.10, D.plate, out, s);
-    patch(1, -1.6, 0.65, 0.04, 0.96, 0.14, D.plate, out, s);   // heavy belly sides between the wheel arches
+    patch(1, -1.6, 0.65, 0.04, 0.96, 0.14, D.plate, out, s);
     patch(1, 3.45, 4.2, 0.08, 0.92, 0.10, D.plate, out, s);
     patch(3, -4.2, -3.7, 0.08, 0.92, 0.08, D.accent, out, s);
     patch(3, -3.6, -3.1, 0.08, 0.92, 0.08, D.accent, out, s);
@@ -130,6 +220,13 @@ function buildDivArmor(bodyGroup, addRotatingBeacon) {
     rivets(1, -1.5, 0.55, [0.12, 0.88], 8, 0.14, out, s);
     rivets(3, -2.9, -1.8, [0.12, 0.88], 5, 0.10, V(s, 0.35, 0), s);
     rivets(3, 0.9, 2.4, [0.12, 0.88], 7, 0.10, V(s, 0.35, 0), s);
+    rivets(3, 2.6, 3.9, [0.12, 0.88], 5, 0.10, V(s, 0.35, 0), s);
+    rivets(3, -4.1, -3.2, [0.14, 0.86], 4, 0.08, V(s, 0.35, 0), s);
+
+    // weld beads along the plate seams
+    for (const z of [-1.72, -0.7, -0.4, 0.62, 0.8, 2.5]) {
+      bar(R(3, z, 0.04, s).add(V(s * 0.108, 0, 0)), R(3, z, 0.96, s).add(V(s * 0.108, 0, 0)), 0.013, M.darkSteel);
+    }
 
     // running board
     rbox(0.3, 0.08, 2.5, D.plate, [s * 1.68, 0.5, -0.45], [0, 0, 0], 0.03);
@@ -157,6 +254,10 @@ function buildDivArmor(bodyGroup, addRotatingBeacon) {
 
     // rear tow ring
     put(new THREE.TorusGeometry(0.1, 0.025, 6, 14), M.steel, [s * 1.0, 0.64, 4.71]);
+
+    // rear mud flaps behind the last axle
+    rbox(0.04, 0.42, 0.55, M.rubber, [s * 1.46, 0.46, 3.38], [0, 0, 0], 0.01);
+    bar(V(s * 1.46, 0.7, 3.12), V(s * 1.46, 0.7, 3.64), 0.02, M.steel);
   }
 
   // ---- roof / hood plating ----
@@ -171,8 +272,29 @@ function buildDivArmor(bodyGroup, addRotatingBeacon) {
   const amberY = hull.at(2.1, 'yt') + 0.16;
   addRotatingBeacon(root, -0.7, amberY, 2.1);
   addRotatingBeacon(root, 0.7, amberY, 2.1, Math.PI / 2);
-  glassGuard([-2.9, -2.6, -2.3, -2.0], 0.14);   // windshield bar armor
-  glassGuard([3.3, 3.5, 3.7, 3.9], 0.12);       // rear window bar armor
+  glassGuard([-2.9, -2.6, -2.3, -2.0], 0.14);
+  glassGuard([3.3, 3.5, 3.7, 3.9], 0.12);
+
+  // roof handrail loop (yellow, like the gantries in the industrial yard)
+  {
+    const zs = [1.5, 1.95, 2.4];
+    for (const u of [0.14, 0.86]) {
+      const tops = [];
+      for (const z of zs) {
+        const base = R(5, z, u).add(V(0, 0.1, 0));
+        const top = base.clone().add(V(0, 0.52, 0));
+        rod(base, top, 0.022, D.yellow, 6);
+        tops.push(top);
+      }
+      for (let i = 0; i < tops.length - 1; i++) {
+        bar(tops[i], tops[i + 1], 0.02, D.yellow);
+        bar(tops[i].clone().add(V(0, -0.26, 0)), tops[i + 1].clone().add(V(0, -0.26, 0)), 0.016, D.yellow);
+      }
+    }
+    for (const z of [zs[0], zs[zs.length - 1]]) {
+      bar(R(5, z, 0.14).add(V(0, 0.62, 0)), R(5, z, 0.86).add(V(0, 0.62, 0)), 0.02, D.yellow);
+    }
+  }
 
   // hood lamp bar
   const hy = hull.at(-3.25, 'yt') + 0.1;
@@ -197,6 +319,10 @@ function buildDivArmor(bodyGroup, addRotatingBeacon) {
   for (const s of [-1, 1]) for (const z of [-2.45, 1.5, 2.55]) {
     put(flare, M.darkSteel, [s * 1.545, 0.56, z]);
     cyl(0.33, 0.33, 0.05, 18, D.plate, [s * 1.36, 0.56, z], [0, 0, PI / 2]);
+    for (let k = 0; k < 8; k++) {
+      const ang = k * PI / 4;
+      bolt([s * 1.39, 0.56 + Math.sin(ang) * 0.26, z + Math.cos(ang) * 0.26], V(s, 0, 0), M.steel);
+    }
   }
 
   // ---- turret armor ----
@@ -222,15 +348,240 @@ function buildDivArmor(bodyGroup, addRotatingBeacon) {
     box(0.14, 0.06, 0.03, i % 2 ? M.hazWhite : M.hazRed, [x, 0.45, 4.69]);
   }
   plane(0.9, 0.22, D.badge, [0, 0.64, 4.695]);
-  box(0.24, 0.24, 0.4, M.darkSteel, [0, 0.62, 4.85]);   // hitch receiver
+  box(0.24, 0.24, 0.4, M.darkSteel, [0, 0.62, 4.85]);
+
+  // =====================================================================
+  //  DEPLOYABLE ARMOUR RIG  (everything below is animated by deployDivRig)
+  // =====================================================================
+
+  // ---- hinged side skirts (fold up into the hull when stowed) ----
+  for (const s of [-1, 1]) {
+    const pivot = mount(root, s * 1.74, 0.98, -0.45);
+    const p = part(pivot);
+    const SL = 2.1, SH = 0.72;
+    p.T.rbox(0.07, SH, SL, D.plate, [0, -SH / 2 - 0.02, 0], [0, 0, 0], 0.02);
+    for (const z of [-0.8, -0.27, 0.27, 0.8]) p.T.box(0.11, SH - 0.2, 0.05, D.plateDark, [s * 0.05, -SH / 2 - 0.06, z]);
+    for (const z of [-1.0, -0.5, 0, 0.5, 1.0]) for (const y of [-0.12, -0.5]) {
+      p.T.bolt([s * 0.036, y, z], V(s, 0, 0), M.steel);
+    }
+    p.T.cyl(0.05, 0.05, SL + 0.1, 10, M.darkSteel, [0, 0, 0], [PI / 2, 0, 0]);
+    for (const z of [-0.95, 0, 0.95]) p.T.rbox(0.12, 0.1, 0.16, D.plateDark, [s * 0.02, 0.02, z], [0, 0, 0], 0.02);
+    p.B.flush();
+    mesh(pivot, new THREE.BoxGeometry(0.078, 0.13, SL), D.hazard, [0, -SH + 0.02, 0]);
+    mesh(pivot, new THREE.PlaneGeometry(1.0, 0.25), D.decalDiv, [s * 0.037, -0.33, -0.35], [0, s * PI / 2, 0]);
+    mesh(pivot, new THREE.PlaneGeometry(0.55, 0.14), D.decalWarn, [s * 0.037, -0.3, 0.68], [0, s * PI / 2, 0]);
+    rig.skirts.push({ pivot, s });
+  }
+
+  // ---- hydraulic outriggers (front + rear on each side) ----
+  for (const s of [-1, 1]) for (const z of [-3.55, 3.7]) {
+    const hx = s * 1.52;
+    T.rbox(0.42, 0.3, 0.46, D.plateDark, [hx, 1.0, z], [0, 0, 0], 0.04);
+    T.rbox(0.34, 0.14, 0.3, D.plate, [hx - s * 0.3, 1.0, z], [0, 0, 0], 0.03);
+    T.cyl(0.13, 0.13, 0.54, 12, M.darkSteel, [hx, 0.63, z]);
+    T.cyl(0.155, 0.155, 0.05, 12, M.chrome, [hx, 0.39, z]);
+    T.cyl(0.04, 0.04, 0.06, 8, D.lamp, [hx, 1.18, z]);
+    for (const k of [-1, 1]) T.bolt([hx + k * 0.15, 1.16, z + 0.1], up, M.steel);
+    const leg = mount(root, hx, DIV_PAD_REACH, z);
+    const lp = part(leg);
+    lp.T.cyl(0.075, 0.075, 0.55, 10, M.chrome, [0, 0.325, 0]);
+    lp.T.cyl(0.28, 0.31, 0.05, 20, D.plateDark, [0, 0.025, 0]);
+    lp.T.cyl(0.12, 0.12, 0.05, 12, M.steel, [0, 0.075, 0]);
+    lp.T.put(new THREE.SphereGeometry(0.1, 10, 8), M.steel, [0, 0.12, 0]);
+    lp.B.flush();
+    mesh(leg, new THREE.CylinderGeometry(0.315, 0.315, 0.03, 24), D.hazard, [0, 0.03, 0]);
+    rig.outriggers.push({ leg, s });
+  }
+
+  // ---- rolled armoured window shutters (slat drum + guide rails) ----
+  for (const s of [-1, 1]) for (const [z0, z1] of [[-1.7, -0.7], [-0.4, 0.62]]) {
+    const zm = (z0 + z1) / 2, w = (z1 - z0) - 0.08;
+    const off = V(s * 0.2, 0, 0);
+    const top = R(3, zm, 0.87, s).add(off), bot = R(3, zm, 0.27, s).add(off);
+    const d = bot.clone().sub(top), Ls = d.length();
+    T.cyl(0.055, 0.055, w + 0.12, 10, D.plateDark, [top.x, top.y + 0.04, top.z], [PI / 2, 0, 0]);
+    T.rod(top.clone().add(V(0, 0, w / 2)), bot.clone().add(V(0, 0, w / 2)), 0.02, M.darkSteel, 6);
+    T.rod(top.clone().add(V(0, 0, -w / 2)), bot.clone().add(V(0, 0, -w / 2)), 0.02, M.darkSteel, 6);
+    const gr = mount(root, top.x, top.y, top.z);
+    gr.quaternion.setFromUnitVectors(V(0, -1, 0), d.clone().normalize());
+    const roll = new THREE.Group();
+    gr.add(roll);
+    const rp = part(roll);
+    const n = 10, sh = Ls / n;
+    for (let i = 0; i < n; i++) rp.T.rbox(0.05, sh * 0.9, w, D.plate, [0, -(i + 0.5) * sh, 0], [0, 0, 0], 0.012);
+    rp.B.flush();
+    const foot = new THREE.Group();
+    gr.add(foot);
+    const fp = part(foot);
+    fp.T.rbox(0.09, 0.07, w + 0.08, D.plateDark, [0, 0, 0], [0, 0, 0], 0.02);
+    fp.B.flush();
+    mesh(foot, new THREE.BoxGeometry(0.1, 0.04, w * 0.8), D.hazard, [0, 0, 0]);
+    rig.rollers.push({ roll, foot, Ls, delay: rig.rollers.length * 0.04 });
+  }
+
+  // ---- windshield + rear-glass shutters with vision slits (hinged flaps) ----
+  const makeShutter = (zTop, zBot, foldZ) => {
+    const pTop = R(5, zTop, 0.5).add(V(0, DIV_SHUTTER_LIFT, 0));
+    const pBot = R(5, zBot, 0.5).add(V(0, DIV_SHUTTER_LIFT, 0));
+    const half = Math.abs(R(5, zTop, 0.94).x - R(5, zTop, 0.06).x) / 2 + 0.02;
+    const dv = pBot.clone().sub(pTop);
+    const len = dv.length();
+    const dn = dv.clone().normalize();
+    const pivot = mount(root, pTop.x, pTop.y, pTop.z);
+    const plate = new THREE.Group();
+    plate.quaternion.setFromUnitVectors(V(0, 0, 1), dn);
+    pivot.add(plate);
+    const sp = part(plate);
+    const W = half * 2, gap = 0.14, split = len * 0.46, rest = len - split - gap;
+    sp.T.rbox(W, 0.06, split, D.plate, [0, 0, split / 2], [0, 0, 0], 0.02);
+    sp.T.rbox(W, 0.06, rest, D.plate, [0, 0, split + gap + rest / 2], [0, 0, 0], 0.02);
+    sp.T.box(W + 0.04, 0.09, 0.04, D.plateDark, [0, 0.005, split - 0.02]);
+    sp.T.box(W + 0.04, 0.09, 0.04, D.plateDark, [0, 0.005, split + gap + 0.02]);
+    for (const x of [-W * 0.33, 0, W * 0.33]) {
+      sp.T.box(0.05, 0.05, split, D.plateDark, [x, 0.05, split / 2]);
+      sp.T.box(0.05, 0.05, rest, D.plateDark, [x, 0.05, split + gap + rest / 2]);
+    }
+    sp.T.box(W + 0.04, 0.09, 0.06, D.plateDark, [0, 0.01, len - 0.03]);
+    for (let i = 0; i < 6; i++) for (const zz of [0.08, split - 0.08, split + gap + 0.08, len - 0.12]) {
+      sp.T.bolt([-W / 2 + 0.1 + (W - 0.2) * i / 5, 0.03, zz], up, M.steel);
+    }
+    sp.T.rbox(0.28, 0.05, 0.05, M.chrome, [0, 0.07, 0.22], [0, 0, 0], 0.015);
+    sp.B.flush();
+    mesh(plate, new THREE.BoxGeometry(W * 0.92, 0.012, 0.12), D.hazard, [0, 0.036, len - 0.14]);
+    const qFold = new THREE.Quaternion().setFromUnitVectors(dn, V(0, 0, foldZ));
+    rig.shutters.push({ pivot, qFold });
+    // hinge barrel stays on the roof
+    T.cyl(0.04, 0.04, W + 0.08, 10, M.darkSteel, [pTop.x, pTop.y, pTop.z], [0, 0, PI / 2]);
+  };
+  makeShutter(-1.95, -3.05, 1);
+  makeShutter(3.2, 4.0, -1);
+
+  // ---- lower ram skirt (drops from behind the plough blade) ----
+  {
+    const plowSk = mount(root, 0, 0, -4.78);
+    const pp = part(plowSk);
+    pp.T.rbox(2.3, 0.3, 0.05, D.plateDark, [0, 0.19, 0], [0, 0, 0], 0.015);
+    for (let i = 0; i < 6; i++) pp.T.box(0.06, 0.26, 0.04, D.plate, [-1.0 + i * 0.4, 0.19, -0.03]);
+    pp.B.flush();
+    mesh(plowSk, new THREE.BoxGeometry(2.2, 0.1, 0.012), D.hazard, [0, 0.12, -0.03]);
+    rig.plow = plowSk;
+  }
+
+  // ---- rear anchor spades ----
+  for (const s of [-1, 1]) {
+    const sx = s * 0.85;
+    T.rbox(0.3, 0.22, 0.3, D.plateDark, [sx, 0.5, 4.82], [0, 0, 0], 0.03);
+    const pv = mount(root, sx, 0.42, 4.95);
+    const sp = part(pv);
+    sp.T.cyl(0.05, 0.05, 0.62, 10, M.chrome, [0, 0, 0], [0, 0, PI / 2]);
+    sp.T.rbox(0.56, DIV_SPADE_LEN, 0.06, D.plate, [0, -DIV_SPADE_LEN / 2, 0], [0, 0, 0], 0.02);
+    for (const x of [-0.18, 0, 0.18]) sp.T.box(0.06, DIV_SPADE_LEN * 0.9, 0.1, D.plateDark, [x, -DIV_SPADE_LEN / 2, 0.05]);
+    for (const x of [-0.2, -0.07, 0.07, 0.2]) sp.T.put(new THREE.ConeGeometry(0.05, 0.12, 4), M.darkSteel, [x, -DIV_SPADE_LEN - 0.03, 0], [PI, 0, 0]);
+    sp.B.flush();
+    rig.spades.push({ pivot: pv });
+  }
+
+  // ---- telescopic sensor mast with spinning radar head ----
+  {
+    const mastRoot = mount(root, -0.5, 2.74, tz - 0.1);
+    const m0 = part(mastRoot);
+    m0.T.cyl(0.08, 0.09, 0.1, 12, D.plateDark, [0, 0.05, 0]);
+    m0.T.cyl(0.055, 0.055, 0.6, 12, M.darkSteel, [0, 0.4, 0]);
+    m0.B.flush();
+    const t2 = mount(mastRoot, 0, 0.1, 0);
+    const m2 = part(t2);
+    m2.T.cyl(0.045, 0.045, 0.6, 12, M.steel, [0, 0.3, 0]);
+    m2.B.flush();
+    const t3 = mount(t2, 0, 0, 0);
+    const m3 = part(t3);
+    m3.T.cyl(0.033, 0.033, 0.6, 12, M.chrome, [0, 0.3, 0]);
+    m3.B.flush();
+    const head = mount(t3, 0, 0.6, 0);
+    const hp = part(head);
+    hp.T.cyl(0.06, 0.06, 0.08, 10, D.plateDark, [0, 0.04, 0]);
+    hp.B.flush();
+    const radar = mount(head, 0, 0.1, 0);
+    const rp = part(radar);
+    rp.T.rbox(0.9, 0.1, 0.08, D.plateDark, [0, 0, 0], [0, 0, 0], 0.02);
+    for (const x of [-0.5, 0.5]) rp.T.put(new THREE.SphereGeometry(0.06, 8, 6), M.steel, [x, 0, 0]);
+    rp.T.cyl(0.03, 0.03, 0.1, 8, D.lamp, [0, 0.09, 0]);
+    rp.B.flush();
+    rig.mast = { t2, t3, head };
+    rig.radar = radar;
+    head.visible = false;
+  }
+
+  // ---- deployment status lamps on the cab roof ----
+  {
+    const ly = hull.at(-0.6, 'yt') + 0.14;
+    for (const x of [-0.35, 0.35]) {
+      T.rbox(0.18, 0.06, 0.14, D.plateDark, [x, ly - 0.05, -0.6], [0, 0, 0], 0.02);
+      T.put(new THREE.SphereGeometry(0.06, 10, 8), D.lamp, [x, ly, -0.6]);
+    }
+  }
 
   B.flush();
+  return rig;
+}
+
+// ---------------------------------------------------------------- deployment animation
+export function deployDivRig(rig, progress) {
+  if (!rig) return;
+  const p = THREE.MathUtils.clamp(progress, 0, 1);
+  const sm = (a, b) => THREE.MathUtils.smoothstep(p, a, b);
+  const lerp = THREE.MathUtils.lerp;
+  rig.t = p;
+
+  // stage 1: shutters + skirts, stage 2: plough skirt + spades, stage 3: outriggers, stage 4: mast
+  const shutT = sm(0.0, 0.4);
+  const skirtT = sm(0.1, 0.5);
+  const plowT = sm(0.3, 0.55);
+  const spadeT = sm(0.35, 0.7);
+  const legT = sm(0.5, 0.9);
+  const mastT = sm(0.6, 0.95);
+
+  for (const k of rig.skirts) k.pivot.rotation.z = lerp(-k.s * 1.52, k.s * 0.05, skirtT);
+
+  for (const sh of rig.shutters) sh.pivot.quaternion.slerpQuaternions(sh.qFold, _divQId, shutT);
+
+  for (const r of rig.rollers) {
+    const t = THREE.MathUtils.smoothstep(p, r.delay, 0.4 + r.delay);
+    const sc = lerp(0.02, 1, t);
+    r.roll.scale.y = sc;
+    r.roll.visible = t > 0.01;
+    r.foot.position.y = -r.Ls * sc;
+  }
+
+  if (rig.plow) rig.plow.position.y = (1 - plowT) * 0.27;
+
+  for (const sp of rig.spades) sp.pivot.rotation.x = lerp(1.52, -0.3, spadeT);
+
+  for (const o of rig.outriggers) o.leg.position.y = DIV_PAD_REACH + (1 - legT) * 0.33;
+
+  if (rig.mast) {
+    const e = mastT;
+    rig.mast.t2.position.y = 0.1 + 0.52 * e;
+    rig.mast.t3.position.y = 0.52 * e;
+    rig.mast.head.visible = e > 0.02;
+    rig.mast.head.scale.setScalar(Math.max(0.01, e));
+  }
+  rig.mastT = mastT;
+
+  for (const m of rig.glowMats) m.emissiveIntensity = lerp(1.2, 3.4, p);
+
+  _divColA.setHex(0xff2020);
+  _divColB.setHex(0x30ff60);
+  _divColA.lerp(_divColB, p);
+  for (const m of rig.lampMats) m.emissive.copy(_divColA);
+}
+export function deployDevArmor(armor, progress) {
+  if (armor && armor.userData) deployDivRig(armor.userData.divRig, progress);
 }
 
 // Clone every material per instance, so DIVs never tint TIVs. Only tagged materials get the rainbow.
 function cloneAndRegisterMaterials(root, register) {
   const M = tiv2Materials();
-  const tintSet = new Set([M.paint, M.plate]);          // TIV hull paint + trim plates
+  const tintSet = new Set([M.paint, M.plate]);
   const cache = new Map();
   root.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
@@ -241,6 +592,7 @@ function cloneAndRegisterMaterials(root, register) {
         c = mat.clone();
         c.userData.devTint = tintSet.has(mat) || !!mat.userData.devTint;
         c.userData.devGlow = !!mat.userData.devGlow;
+        c.userData.divLamp = !!mat.userData.divLamp;
         cache.set(mat, c);
         if (register && c.userData.devTint) _devColorMaterials.push({ material: c, hasEmissiveGlow: c.userData.devGlow });
       }
@@ -259,6 +611,16 @@ const _devColorScratch = new THREE.Color();
 let _devColorTime = 0;
 
 export function updateDevInterceptorRainbow(dt) {
+  for (const rig of _divRigs) {
+    rig.blink += dt;
+    if (rig.mastT > 0.02 && rig.radar) {
+      rig.spin += dt * 5.5 * rig.mastT;
+      rig.radar.rotation.y = rig.spin;
+    }
+    const busy = rig.t > 0.01 && rig.t < 0.99;
+    const flash = busy ? (Math.sin(rig.blink * 14) > 0 ? 3.2 : 0.2) : 1.6;
+    for (const m of rig.lampMats) m.emissiveIntensity = flash;
+  }
   if (!_devColorMaterials.length) return;
   _devColorTime += dt;
   const stepCount = DEV_COLOR_CYCLE.length;
@@ -328,27 +690,46 @@ export function addDevTag(group) {
   group.add(tag);
 }
 let _localDevBuilt = false;
-export function buildDevInterceptor(group, addRotatingBeacon) {
+export function buildDevInterceptor(group, addRotatingBeacon, opts = {}) {
   const isLocal = !_localDevBuilt;
   _localDevBuilt = true;
+  const buildOpts = addRotatingBeacon && typeof addRotatingBeacon === 'object' ? addRotatingBeacon : opts;
+  const beaconAdder = typeof addRotatingBeacon === 'function' ? addRotatingBeacon : null;
+  const ground = typeof buildOpts.ground === 'number' ? buildOpts.ground : 0.08;
   const hiddenAmberBeacon = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, colorWrite: false, depthWrite: false });
-  const bodyGroup = buildTIV(group, { lamps: { amberBeacon: hiddenAmberBeacon } });
-  buildDivArmor(bodyGroup, addRotatingBeacon);
-  group.scale.set(1.5, 1.5, 1.5);
+  const bodyGroup = buildTIV(group, { ground, lamps: { amberBeacon: hiddenAmberBeacon } });
+  const rig = buildDivArmor(bodyGroup, beaconAdder || (() => {}));
+  const devArmor = new THREE.Group();
+  devArmor.name = 'devArmorSystem';
+  devArmor.userData.divRig = rig;
+  group.add(devArmor);
+  group.scale.set(1.15, 1.15, 1.15);
+  group.userData.devDeploymentBody = bodyGroup;
+  group.userData.devDeploymentArmor = devArmor;
+  group.userData.divRig = rig;
   cloneAndRegisterMaterials(group, isLocal);
+  group.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    for (const m of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+      if (m.userData.devGlow && !rig.glowMats.includes(m)) rig.glowMats.push(m);
+      if (m.userData.divLamp && !rig.lampMats.includes(m)) rig.lampMats.push(m);
+    }
+  });
+  if (isLocal) _divRigs.push(rig);
+  deployDivRig(rig, 0);
   return group;
-}
+}tornadoPhysics.js
 
 export function buildEF6Class(devTierIndex = 5) {
-  const damageByTier = [100, 100, 40, 20, 40, 0];
-  const nearbyDamageByTier = [ 50,  30, 15, 7, 15, 0];
-  const coreDecelerationByTier = [45, 32, 20, 10, 12, 0];
-  const repelByTier = [420, 340, 240, 170, 200, 0];
-  damageByTier[devTierIndex] = 0;
-  nearbyDamageByTier[devTierIndex] = 0;
-  coreDecelerationByTier[devTierIndex] = 0;
-  repelByTier[devTierIndex] = 0;
-  return { name: 'EF6', isDevEvent: true, chance: 0, size: 9.5, reward: 25000, repel: 260, repelByTier, damageByTier, nearbyDamageByTier, coreDecelerationByTier, coreRepel: 1400 };
+  const damageByTier = [100, 100, 40, 20, 40, 12];
+  const nearbyDamageByTier = [ 50,  30, 15, 7, 15, 5];
+  const coreDecelerationByTier = [45, 32, 20, 10, 12, 4];
+  const repelByTier = [420, 340, 240, 170, 200, 680];
+  damageByTier[devTierIndex] = 12;
+  nearbyDamageByTier[devTierIndex] = 5;
+  coreDecelerationByTier[devTierIndex] = 4;
+  repelByTier[devTierIndex] = 680;
+  return { name: 'EF6', displayName: 'High EF5', isDevEvent: true, chance: 0, size: 7.2, reward: 25000, repel: 260, repelByTier, damageByTier, nearbyDamageByTier, coreDecelerationByTier, coreRepel: 1400 };
 }
 const DEFAULT_TRIGGER_CODE = 'DEVSTORM-EF6-9X4Q';
 
@@ -727,7 +1108,7 @@ export function createDevEventSystem(deps) {
         stopSafe(audio.alarm);
 
         setBanner(
-          '⚠ EF6 TORNADO ACTIVE ⚠',
+          '⚠ HIGH EF5 TORNADO ACTIVE ⚠',
           'EXTREME DANGER — SEEK ARMORED SHELTER'
         );
 
@@ -1000,7 +1381,7 @@ function applyWeatherOverride() {
     return {
       ok: false,
       message:
-        'EF6 events are server-authoritative.',
+        'High EF5 events are server-authoritative.',
     };
   }
 

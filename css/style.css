@@ -836,7 +836,7 @@ button { font-family: inherit; }
    ========================================= */
 
 @media (max-width: 700px) {
-  #tivDeploymentButton {
+  #tivDeploymentButton, #devDeploymentButton {
     right: 10px !important;
     top: 175px !important;
     min-width: 125px;
@@ -848,7 +848,7 @@ button { font-family: inherit; }
 }
 
 @media (max-width: 380px) {
-  #tivDeploymentButton {
+  #tivDeploymentButton, #devDeploymentButton {
     right: 8px !important;
     top: 168px !important;
     min-width: 115px;
