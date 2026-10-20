@@ -2575,8 +2575,8 @@ function updateLargeDebris(dt) {
     }
   }
 }
-const STREETLIGHT_FLIGHT_SPEED_BY_CLASS = { EF1: 8, EF2: 15, EF3: 25, EF4: 40, EF5: 60 };
-const STREETLIGHT_LIFT_BY_CLASS = { EF1: 10, EF2: 20, EF3: 40, EF4: 60, EF5: 80 };
+const STREETLIGHT_FLIGHT_SPEED_BY_CLASS = { EF1: 8, EF2: 15, EF3: 25, EF4: 40, EF5: 60, EF6: 90 };
+const STREETLIGHT_LIFT_BY_CLASS = { EF1: 10, EF2: 20, EF3: 40, EF4: 60, EF5: 80, EF6: 115 };
 const STREETLIGHT_FLIGHT_DURATION = 5;
 function breakStreetLamp(lamp, tornado) {
   if (!lamp.userData.active || lamp.userData.flight) return;
@@ -2615,8 +2615,14 @@ function updateStreetLamps(dt){
     if(t)breakStreetLamp(lamp,t);
   }
 }
-const TORNADO_DAMAGE_RATE = { EF1: 0.08, EF2: 0.22, EF3: 0.6, EF4: 1.4, EF5: 3.2, EF6: 7 };
+const TORNADO_DAMAGE_RATE = { EF1: 0, EF2: 0.22, EF3: 0.6, EF4: 1.4, EF5: 3.2, EF6: 7 };
+const BUILDING_DAMAGE_LIMIT = { EF1: 0, EF2: 1, EF3: 2, EF4: 3, EF5: 4, EF6: 4 };
+const BUILDING_DAMAGE_THRESHOLDS = [0, 0.45, 1.15, 2.15, 3.1];
 const structureTornadoHit = { tornado: null, distance: 0 };
+function hideDamagePartFraction(parts, fraction) {
+  const count = Math.ceil(parts.length * fraction);
+  for (let i = 0; i < count; i++) parts[i].visible = false;
+}
 function strongestTornadoAt(position) {
   let strongest = null;
   let strongestRate = -1;
@@ -2661,17 +2667,30 @@ function updateStructures(dt) {
         const damageTornado = hit.tornado;
         const proximity = THREE.MathUtils.clamp(1 - hit.distance / Math.max(damageTornado.dangerRadius, 0.001), 0, 1);
         const damageRate = TORNADO_DAMAGE_RATE[damageTornado.class.name] || 0;
+        if (damageTornado.class.name === 'EF1') continue;
         structure.damage = Math.min(4, (structure.damage || 0) + damageRate * (0.35 + proximity * 0.65) * damageTornado.lifecycleStrength * dt);
-        const nextStage = structure.damage >= 3 ? 3 : structure.damage >= 2 ? 2 : structure.damage >= 0.8 ? 1 : 0;
+        const damageStage = BUILDING_DAMAGE_THRESHOLDS.reduce((stage, threshold, index) =>
+          structure.damage >= threshold ? index : stage, 0);
+        const nextStage = Math.min(damageStage, BUILDING_DAMAGE_LIMIT[damageTornado.class.name] || 0);
         if (nextStage !== structure.damageStage) {
           structure.damageStage = nextStage;
           const parts = structure.object.userData.damageParts;
           if (parts) {
-            if (nextStage >= 1) parts.windows.forEach(mesh => { mesh.visible = false; });
-            if (nextStage >= 2) parts.roof.forEach(mesh => { mesh.visible = false; });
-            if (nextStage >= 3) parts.walls.forEach(mesh => { mesh.visible = false; });
+            if (nextStage >= 1) hideDamagePartFraction(parts.windows, 0.5);
+            if (nextStage >= 2) {
+              parts.windows.forEach(mesh => { mesh.visible = false; });
+              hideDamagePartFraction(parts.roof, 0.35);
+              hideDamagePartFraction(parts.walls, 0.2);
+            }
+            if (nextStage >= 3) {
+              parts.roof.forEach(mesh => { mesh.visible = false; });
+              hideDamagePartFraction(parts.walls, 0.65);
+            }
+            if (nextStage >= 4) {
+              parts.walls.forEach(mesh => { mesh.visible = false; });
+            }
           }
-          if (nextStage >= 3) {
+          if (nextStage >= 4) {
             wakeTransforms(structure.object);
             structure.destroying = true;
             structure.collapseTimer = THREE.MathUtils.randFloat(0.35, 0.7);
@@ -4375,157 +4394,7 @@ const TIV_DEPLOY_TIME = 5;
 const TIV_ARMOR_COVER_THRESHOLD = 0.55;
 const AIV_DEPLOY_TIME = 3.5;
 
-// Per-vehicle deployed drag. A class that isn't listed does not move the vehicle at all.
-// maxOffset = furthest it can be dragged from its anchor (m), rate = how quickly it follows (1/s),
-// tilt = random body sway (rad), lift = extra height in the core zone (m)
-const DEPLOY_DRIFT = {
-  [VEHICLE_TIER_INDEX.TIV]: {
-    EF5: { maxOffset: 5, rate: 0.55, tilt: 0.04, lift: 0.08 },
-    EF6: { maxOffset: 3, rate: 0.45, tilt: 0.05, lift: 0.2 }
-  },
-  [VEHICLE_TIER_INDEX.AIV]: {
-    EF4: { maxOffset: 2.5, rate: 0.55, tilt: 0.04, lift: 0.25 },
-    EF5: { maxOffset: 7, rate: 0.7, tilt: 0.06, lift: 0.4 },
-    EF6: { maxOffset: 8, rate: 0.7, tilt: 0.07, lift: 0.7 }
-  }
-};
-const HEAVY_LIFT = {
-  [VEHICLE_TIER_INDEX.TIV]: {
-    undeployed: { EF4:{height:10,slam:3}, EF5:{height:20,slam:6}, EF6:{height:30,slam:10} }
-  },
-  [VEHICLE_TIER_INDEX.AIV]: {
-    undeployed: { EF4:{height:15,slam:4}, EF5:{height:25,slam:7}, EF6:{height:35,slam:11} }
-  },
-  [VEHICLE_TIER_INDEX.DOW6]: {
-    undeployed: { EF2:{height:2,slam:0.5}, EF3:{height:3.5,slam:1}, EF4:{height:5,slam:2}, EF5:{height:7,slam:3}, EF6:{height:10,slam:5} },
-    deployed:   { EF3:{height:1.2,slam:0.5}, EF4:{height:2.5,slam:1}, EF5:{height:4,slam:2}, EF6:{height:6,slam:3} }
-  }
-};
-const HEAVY_LIFT_HOLD_TIME = 1.4;
-const HEAVY_LIFT_COOLDOWN = 6;
-const HEAVY_LIFT_SLAM_ACCEL = 70;
-const heavyLift = { phase: 'idle', offset: 0, target: 0, timer: 0, slamV: 0, cooldown: 0, cfg: null, tornado: null };
-let slamShake = 0;
-function resetHeavyLift() { heavyLift.phase = 'idle'; heavyLift.offset = 0; heavyLift.slamV = 0; heavyLift.cooldown = 0; heavyLift.cfg = null; heavyLift.tornado = null; }
-function getHeavyLiftMode(tierIndex) {
-  if (tierIndex === VEHICLE_TIER_INDEX.DOW6) return chaserDeploymentState === 'deployed' ? 'deployed' : chaserDeploymentState === 'retracted' ? 'undeployed' : null;
-  if (tierIndex === VEHICLE_TIER_INDEX.TIV) return tivDeploymentState === 'retracted' ? 'undeployed' : null;
-  if (tierIndex === VEHICLE_TIER_INDEX.AIV) return aivDeploymentState === 'retracted' ? 'undeployed' : null;
-  return null;
-}
-function findHeavyLiftTornado(tierIndex, table) {
-  const p = vehicle.position;
-  let best = null, bestD = Infinity;
-  for (const t of tornadoes) {
-    const cfg = table[t.class.name];
-    if (!cfg || t.lifecycleStrength < 0.5) continue;
-    const d = Math.hypot(p.x - t.group.position.x, p.z - t.group.position.z);
-    if (d <= t.dangerRadius * damageRadiusByTier[tierIndex] && d < bestD) { bestD = d; best = { tornado: t, cfg }; }
-  }
-  return best;
-}
-function stepHeavyLift(dt) {
-  const h = heavyLift, p = vehicle.position;
-  slamShake = Math.max(0, slamShake - dt * 2.5);
-  if (h.cooldown > 0) h.cooldown -= dt;
-  const mode = getHeavyLiftMode(currentTierIndex);
-  const table = mode && HEAVY_LIFT[currentTierIndex] ? HEAVY_LIFT[currentTierIndex][mode] : null;
-  const hit = table ? findHeavyLiftTornado(currentTierIndex, table) : null;
-  if (h.phase === 'idle') {
-    if (hit && h.cooldown <= 0) {
-      h.phase = 'rising'; h.cfg = hit.cfg; h.tornado = hit.tornado; h.target = hit.cfg.height * THREE.MathUtils.randFloat(0.9, 1.1); h.timer = 0; h.slamV = 0;
-    }
-  } else if (h.phase === 'rising') {
-    if (hit) h.tornado = hit.tornado;
-    h.offset = Math.min(h.target, h.offset + Math.max(2, (h.target - h.offset) * 2.5) * dt);
-    if (!hit) h.phase = 'slam';
-    else if (h.offset >= h.target) { h.phase = 'hold'; h.timer = 0; }
-  } else if (h.phase === 'hold') {
-    if (hit) h.tornado = hit.tornado;
-    h.timer += dt;
-    h.offset = h.target + Math.sin(h.timer * 3) * 0.25;
-    if (!hit || h.timer >= HEAVY_LIFT_HOLD_TIME) { h.phase = 'slam'; h.slamV = 0; }
-  } else if (h.phase === 'slam') {
-    h.slamV += HEAVY_LIFT_SLAM_ACCEL * dt;
-    h.offset -= h.slamV * dt;
-    if (h.offset <= 0) {
-      h.offset = 0;
-      repairSystem.applyDamage(h.cfg?.slam || 0, { source: 'tornado' });
-      slamShake = Math.min(1, 0.4 + (h.cfg?.height || 0) / 30);
-      vehicle.velocity = 0;
-      h.phase = 'idle'; h.cooldown = HEAVY_LIFT_COOLDOWN; h.cfg = null; h.tornado = null;
-    }
-  }
-  if (h.offset > 0.01) {
-    vehicle.velocity *= Math.pow(0.3, dt);
-    vehicle.externalVelocity.y = 0;
-    // A lifted vehicle should travel with the storm instead of dropping back
-    // onto the exact spot where it was picked up.
-    if (h.tornado && h.phase !== 'idle') {
-      getTornadoWind(h.tornado, p, _debrisWind);
-      const carryScale = THREE.MathUtils.clamp(h.offset / Math.max(h.target, 1), 0.25, 1);
-      const carryX = _debrisWind.x * 0.16 * carryScale;
-      const carryZ = _debrisWind.z * 0.16 * carryScale;
-      const carrySpeed = Math.hypot(carryX, carryZ);
-      const maxCarrySpeed = 9;
-      const speedScale = carrySpeed > maxCarrySpeed ? maxCarrySpeed / carrySpeed : 1;
-      const blend = 1 - Math.exp(-1.8 * dt);
-      vehicle.externalVelocity.x += (carryX * speedScale - vehicle.externalVelocity.x) * blend;
-      vehicle.externalVelocity.z += (carryZ * speedScale - vehicle.externalVelocity.z) * blend;
-    }
-    const k = Math.min(1, h.offset / 5), time = performance.now() / 1000;
-    vehicleGroup.rotation.x += twValueNoise3D(time * 2, 1, 0) * 0.1 * k;
-    vehicleGroup.rotation.z += twValueNoise3D(time * 2, 0, 3) * 0.12 * k;
-  }
-  p.y += h.offset;
-}
-const deployDrift = { x: 0, z: 0, lift: 0, seed: Math.random() * 100 };
-function applyDeployedDrift(dt, anchor, tierIndex, active, surfaceY) {
-  const table = DEPLOY_DRIFT[tierIndex] || {};
-  const p = vehicle.position;
-  let tornado = null, cfg = null, best = Infinity;
-  if (active) {
-    for (const t of tornadoes) {
-      const c = table[t.class.name];
-      if (!c) continue;
-      const d = Math.hypot(p.x - t.group.position.x, p.z - t.group.position.z);
-      if (d <= t.outerRadius && d < best) { best = d; tornado = t; cfg = c; }
-    }
-  }
-  const time = performance.now() / 1000 + deployDrift.seed;
-  let strength = 0, tLift = 0;
-  if (tornado && best > 0.001) {
-    const ux = (p.x - tornado.group.position.x) / best;
-    const uz = (p.z - tornado.group.position.z) / best;
-    strength = 0.25 + 0.75 * vortexFalloff(best, tornado.coreRadius, tornado.outerRadius);
-    // random wander: mostly pushed away from the storm, with a slow sideways wobble
-    const push = 0.55 + 0.45 * (twValueNoise3D(time * 0.3, 0, 7) * 0.5 + 0.5);
-    const side = twValueNoise3D(0, time * 0.3, 19) * 0.7;
-    const tx = (ux * push - uz * side) * cfg.maxOffset * strength;
-    const tz = (uz * push + ux * side) * cfg.maxOffset * strength;
-    const k = 1 - Math.exp(-cfg.rate * dt);
-    deployDrift.x += (tx - deployDrift.x) * k;
-    deployDrift.z += (tz - deployDrift.z) * k;
-    const len = Math.hypot(deployDrift.x, deployDrift.z);
-    if (len > cfg.maxOffset) { deployDrift.x *= cfg.maxOffset / len; deployDrift.z *= cfg.maxOffset / len; }
-    if (cfg.lift) tLift = cfg.lift * strength * (0.7 + 0.3 * (twValueNoise3D(time * 0.8, 3, 5) * 0.5 + 0.5));
-    const jx = twValueNoise3D(time * 3, 2, 0) * 0.04 * strength;
-    const jz = twValueNoise3D(time * 3, 4, 0) * 0.04 * strength;
-    p.x = anchor.x + deployDrift.x + jx;
-    p.z = anchor.z + deployDrift.z + jz;
-    const s = cfg.tilt * strength;
-    vehicleGroup.rotation.x += twValueNoise3D(time * 2.2, 11, 0) * s;
-    vehicleGroup.rotation.z += twValueNoise3D(time * 2.2, 0, 13) * s;
-    vehicleGroup.rotation.y += twValueNoise3D(time * 1.7, 5, 5) * s * 0.5;
-  } else {
-    // no tornado in range: stay wherever it was dragged to
-    anchor.x = p.x; anchor.z = p.z;
-    deployDrift.x = 0; deployDrift.z = 0;
-  }
-  deployDrift.lift += (tLift - deployDrift.lift) * (1 - Math.exp(-2 * dt));
-  if (tLift === 0 && deployDrift.lift < 0.002) deployDrift.lift = 0;
-  if (deployDrift.lift > 0) p.y = surfaceY + deployDrift.lift;
-}
+let impactShake = 0;
 
 let tivDeploymentState = 'retracted';
 let tivDeploymentProgress = 0;
@@ -4745,7 +4614,6 @@ function startWiperLoop() {
 }
 setWiperMode('off');
 function toggleTIVDeployment() {
-  if (heavyLift.phase !== 'idle') return;
   if (currentTierIndex !== VEHICLE_TIER_INDEX.TIV) return;
   if (tivDeploymentState === 'deploying' || tivDeploymentState === 'retracting') return;
   if (tivDeploymentState === 'retracted') {
@@ -4794,7 +4662,6 @@ function updateTIVDeploymentButton() {
   else if (tivDeploymentState === 'retracting') setDeploymentButtonState(tivDeploymentButton, `TIV DISARMING ${Math.ceil(tivDeploymentProgress * TIV_DEPLOY_TIME)}s`, 'transitioning', true);
 }
 function toggleAIVDeployment(){
-  if (heavyLift.phase !== 'idle') return;
   if(currentTierIndex!==VEHICLE_TIER_INDEX.AIV)return;
   if(aivDeploymentState==='deploying'||aivDeploymentState==='retracting')return;
   if(aivDeploymentState==='retracted'&&!engineStarted)return;
@@ -4849,7 +4716,6 @@ function updateAIVDeploymentButton(){
   else if(aivDeploymentState==='retracting')setDeploymentButtonState(aivDeploymentButton,`AIV DISARMING ${Math.ceil(aivDeploymentProgress*AIV_DEPLOY_TIME)}s`,'transitioning',true);
 }
 function toggleChaserDeployment(){
-  if (heavyLift.phase !== 'idle') return;
   if(currentTierIndex!==VEHICLE_TIER_INDEX.DOW6)return;
   if(chaserDeploymentState==='deploying'||chaserDeploymentState==='retracting')return;
   if(chaserDeploymentState==='retracted'){if(!engineStarted)return;vehicle.velocity=0;vehicle.externalVelocity.set(0,0,0);stopDrivingAudio();chaserDeploymentState='deploying';}
@@ -4877,7 +4743,7 @@ function updateChaserDeployment(dt){
     if(chaserDeploymentProgress<=0){chaserDeploymentState='retracted';chaserDeploymentProgress=0;setLegsY(startY);updateChaserDeploymentButton();}
     return;
   }
-  if(chaserDeploymentState==='deployed'){chaserStabilizers.visible=true;setLegsY(endY);vehicle.velocity=0;vehicle.externalVelocity.set(0,0,0);updateChaserDeploymentButton();return;}
+  if(chaserDeploymentState==='deployed'){chaserStabilizers.visible=true;setLegsY(endY);vehicle.velocity=0;updateChaserDeploymentButton();return;}
   if(chaserDeploymentState==='retracted'){chaserStabilizers.visible=true;setLegsY(startY);updateChaserDeploymentButton();}
 }
 function updateChaserDeploymentButton(){
@@ -4896,7 +4762,7 @@ vehicleGroup.position.copy(PLAYER_PARKING_SPAWN);
 vehicleGroup.rotation.y = Math.PI;
 vehicleGroup.rotation.order='YXZ';
 const vehicleSpawnPoint = vehicleGroup.position.clone();
-const vehicle = { position: vehicleGroup.position, heading: 0, velocity: 0, externalVelocity: new THREE.Vector3(), maxHealth: 100, health: 100, lastCoreLaunchTornado: null };
+const vehicle = { position: vehicleGroup.position, heading: 0, velocity: 0, externalVelocity: new THREE.Vector3(), maxHealth: 100, health: 100 };
 const networkSystem = createNetworkSystem({
     userId,
     authToken: sessionStorage.getItem('authToken'),
@@ -5061,7 +4927,7 @@ function bumpVehicle(nx, nz) {
      vehicle.lastCollisionDamageAt = now;
      repairSystem.applyDamage((impactSpeed - 6) * 0.1, { source: 'crash' });
    }
-   slamShake = Math.max(slamShake, Math.min(1, impactSpeed / 40));
+   impactShake = Math.max(impactShake, Math.min(1, impactSpeed / 40));
  }
 }
 const vehicleSmokeParticles = [];
@@ -5156,8 +5022,6 @@ function applyVehicleTier(index) {
     }
   }
   currentTierIndex = index;
-  resetHeavyLift();
-  deployDrift.x = 0; deployDrift.z = 0; deployDrift.lift = 0;
   const tier = VEHICLE_TIERS[index];
   const incomingState = vehicleStates[String(index)];
   if (incomingState) {
@@ -5271,35 +5135,119 @@ const TORNADO_BOUNDS = Object.freeze({
   minZ: WORLD_BOUNDS.minZ,
   maxZ: WORLD_BOUNDS.maxZ
 });
+const BOUNDARY_DECAY_DURATION = 36;
 const TORNADO_OUTER_ZONE_WIDTH = 16;
 const VORTEX_TANGENTIAL_SCALE = 2.8;
 const VORTEX_RADIAL_SUCTION_SCALE = 2.0;
 const VORTEX_OUTER_SUCTION_SCALE = 1.2;
-const VORTEX_SUCTION_BY_CLASS = { EF3: 1.5, EF4: 2, EF5: 3 ,EF6: 6};
+const VORTEX_SUCTION_BY_CLASS = { EF3: 1.8, EF4: 2.5, EF5: 3.5, EF6: 6 };
 const VORTEX_DRAG_SCALE = 1.5;
 const VORTEX_EJECTION_SCALE = 1.5;
 const VORTEX_LIFT_SCALE = 40;
-const VORTEX_LIFT_BY_CLASS_AND_TIER = { EF3: [18, 9, 0, 0, 3], EF4: [45, 23.5, 2, 0, 12], EF5: [90, 49, 8, 1, 35] , EF6: [100, 62.5, 25, 5, 75]};
+// Vehicle order: Sedan, Probe Truck, AIV, TIV, Dow-6. Zero explicitly disables wind lift.
+const VORTEX_LIFT_BY_CLASS_AND_TIER = {
+  EF1: [0, 0, 0, 0, 0],
+  EF2: [25, 0, 0, 0, 0],
+  EF3: [28, 28, 0, 0, 24],
+  EF4: [45, 40, 28, 24, 38],
+  EF5: [85, 70, 60, 45, 75],
+  EF6: [125, 105, 90, 70, 110]
+};
 const VEHICLE_GRAVITY = 18.8;
-const CORE_LAUNCH_UPWARD_SPEED = 14;
-const CORE_LAUNCH_SPEED_BY_CLASS = {EF3:5, EF4: 18, EF5: 28 ,EF6: 45};
-const CORE_LAUNCH_DELAY = 1.25;
 const PROBE_ZONE_DRAG_SCALE = 5.5;
-const RED_ZONE_PULL_SPEED_BY_CLASS = { EF3: [35, 18.5, 2, 0, 12], EF4: [70, 38, 6, 1, 28], EF5: [140, 77.5, 15, 3, 65],EF6: [200, 125, 50, 25, 100] };
-const RED_ZONE_DECELERATION_BY_TIER=[5,4.5,4,3,5];
+const RED_ZONE_PULL_SPEED_BY_CLASS = {
+  EF1: [5, 3, 1, 1, 2],
+  EF2: [15, 10, 4, 2, 8],
+  EF3: [45, 28, 12, 8, 22],
+  EF4: [85, 60, 35, 22, 52],
+  EF5: [150, 120, 90, 65, 110],
+  EF6: [200, 125, 50, 25, 100]
+};
+const RED_ZONE_DECELERATION_BY_TIER = [6, 5.5, 5, 4, 6];
 const RED_ZONE_PULL_RESPONSE = 3;
-const RED_ZONE_TANGENTIAL_SPEED_BY_CLASS = { EF1: [0, 0, 0, 0, 0], EF2: [4, 2, 0, 0, 0], EF3: [25, 13, 1, 0, 8], EF4: [55, 29.5, 4, 0, 22], EF5: [100, 55, 10, 2, 50],EF6: [100, 75, 50, 20, 100] };
+const RED_ZONE_TANGENTIAL_SPEED_BY_CLASS = {
+  EF1: [1, 0.5, 0, 0, 0.5],
+  EF2: [6, 3, 1, 0.5, 2],
+  EF3: [28, 16, 6, 3, 12],
+  EF4: [60, 40, 20, 12, 32],
+  EF5: [110, 85, 60, 40, 75],
+  EF6: [100, 75, 50, 20, 100]
+};
 const RED_ZONE_TANGENTIAL_RESPONSE = 3;
 const tornadoes = [];
 let tornadoPopulationTimer = 0;
-// size: danger diameter = 80*size m. windMS: mid-range gust for the class.
+
+const TORNADO_VEHICLE_DAMAGE = {
+  EF1: {
+    sedan: { core: 3, nearby: 1 },
+    probeTruck: { core: 1.5, nearby: 1 },
+    aiv: { undeployed: { core: 0.5, nearby: 0.2 }, deployed: { core: 0.2, nearby: 0.1 } },
+    tiv: { undeployed: { core: 0.25, nearby: 0 }, deployed: { core: 0.1, nearby: 0 } },
+    dow6: { undeployed: { core: 1.5, nearby: 1 }, deployed: { core: 1, nearby: 0.5 } }
+  },
+  EF2: {
+    sedan: { core: 6, nearby: 2 },
+    probeTruck: { core: 3, nearby: 1.5 },
+    aiv: { undeployed: { core: 1.5, nearby: 0.5 }, deployed: { core: 0.75, nearby: 0 } },
+    tiv: { undeployed: { core: 1, nearby: 0.5 }, deployed: { core: 0.5, nearby: 0 } },
+    dow6: { undeployed: { core: 4, nearby: 1.5 }, deployed: { core: 2.6, nearby: 0.975 } }
+  },
+  EF3: {
+    sedan: { core: 12, nearby: 4 },
+    probeTruck: { core: 7, nearby: 2 },
+    aiv: { undeployed: { core: 4, nearby: 1.5 }, deployed: { core: 2, nearby: 0.75 } },
+    tiv: { undeployed: { core: 2, nearby: 1 }, deployed: { core: 1, nearby: 0.5 } },
+    dow6: { undeployed: { core: 8, nearby: 3 }, deployed: { core: 5.2, nearby: 1.95 } }
+  },
+  EF4: {
+    sedan: { core: 30, nearby: 8 },
+    probeTruck: { core: 15, nearby: 5 },
+    aiv: { undeployed: { core: 10, nearby: 4 }, deployed: { core: 5, nearby: 2 } },
+    tiv: { undeployed: { core: 5, nearby: 2.5 }, deployed: { core: 3, nearby: 1.5 } },
+    dow6: { undeployed: { core: 25, nearby: 8 }, deployed: { core: 12, nearby: 4.5 } }
+  },
+  EF5: {
+    sedan: { core: 40, nearby: 20 },
+    probeTruck: { core: 30, nearby: 15 },
+    aiv: { undeployed: { core: 15, nearby: 7 }, deployed: { core: 8, nearby: 4 } },
+    tiv: { undeployed: { core: 8, nearby: 4 }, deployed: { core: 5, nearby: 3 } },
+    dow6: { undeployed: { core: 35, nearby: 15 }, deployed: { core: 25, nearby: 10 } }
+  },
+  EF6: {
+    sedan: { core: 100, nearby: 50 },
+    probeTruck: { core: 100, nearby: 30 },
+    aiv: { undeployed: { core: 40, nearby: 20 }, deployed: { core: 20, nearby: 10 } },
+    tiv: { undeployed: { core: 20, nearby: 10 }, deployed: { core: 15, nearby: 5 } },
+    dow6: { undeployed: { core: 50, nearby: 20 }, deployed: { core: 40, nearby: 15 } }
+  }
+};
 const TORNADO_CLASSES = [
-  { name:'EF1', chance:15, size:1.0, windMS:43, reward:200,  repel:1,  repelByTier:[1,0.5,0,0,0.5],  damageByTier:[4,2,0,0,2],   nearbyDamageByTier:[1,0.5,0,0,1],  coreDecelerationByTier:[1,0.5,0,0,1] },
-  { name:'EF2', chance:20, size:1.5, windMS:54, reward:800,  repel:2,  repelByTier:[8,4,0,0,4],    damageByTier:[7,3.5,0,0,5],   nearbyDamageByTier:[2,1,0,0,2],  coreDecelerationByTier:[2,1,0,0,2] },
-  { name:'EF3', chance:35, size:2.5, windMS:67, reward:1500,  repel:10, repelByTier:[25,14,3,0,15],  damageByTier:[15,8,1,0,10], nearbyDamageByTier:[5,2.5,0,0,3],  coreDecelerationByTier:[6,4,2,0,4], coreRepel:150 },
-  { name:'EF4', chance:25, size:4.0, windMS:83, reward:3000, repel:50, repelByTier:[75,41,7,0,45],  damageByTier:[25,16,7,2,20], nearbyDamageByTier:[10,6,2,1,6], coreDecelerationByTier:[10,6.5,3,0,7], coreRepel:250 },
-  { name:'EF5', chance:5,  size:6.0, windMS:100,reward:5000, repel:100,repelByTier:[100,57.5,15,0,65],damageByTier:[40,26,12,3,30],nearbyDamageByTier:[20,12.5,5,1,12],coreDecelerationByTier:[15,10,5,2,10], coreRepel:500 },
+  { name:'EF1', chance:15, size:1.0, windMS:43, reward:200, repel:1, repelByTier:[1,0.5,0,0,0.5], coreDecelerationByTier:[1,0.5,0.25,0.25,0.5] },
+  { name:'EF2', chance:20, size:1.5, windMS:54, reward:800, repel:2, repelByTier:[12,8,3,2,7], coreDecelerationByTier:[2,1.5,1,0.75,1.5] },
+  { name:'EF3', chance:35, size:2.5, windMS:67, reward:1500, repel:10, repelByTier:[35,25,14,8,25], coreDecelerationByTier:[6,4,3,2,4], coreRepel:180 },
+  { name:'EF4', chance:25, size:4.0, windMS:83, reward:3000, repel:50, repelByTier:[100,80,55,35,80], coreDecelerationByTier:[12,8,6,4,8], coreRepel:300 },
+  { name:'EF5', chance:5, size:6.0, windMS:100, reward:5000, repel:100, repelByTier:[220,200,170,150,200], coreDecelerationByTier:[18,14,10,8,14], coreRepel:600 },
 ];
+function getTornadoVehicleDamage(tornado, inDangerZone) {
+  const efTable = TORNADO_VEHICLE_DAMAGE[tornado.class.name];
+  if (!efTable) {
+    const legacyTable = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
+    return legacyTable?.[currentTierIndex] ?? 0;
+  }
+  const vehicleKey = ['sedan', 'probeTruck', 'aiv', 'tiv', 'dow6'][currentTierIndex];
+  const vehicleTable = efTable[vehicleKey];
+  if (!vehicleTable) return 0;
+  if (vehicleKey === 'sedan' || vehicleKey === 'probeTruck') {
+    return vehicleTable[inDangerZone ? 'core' : 'nearby'] ?? 0;
+  }
+  const deployed = vehicleKey === 'aiv'
+    ? aivDeploymentState === 'deployed'
+    : vehicleKey === 'tiv'
+      ? tivDeploymentState === 'deployed'
+      : chaserDeploymentState === 'deployed';
+  const stateTable = vehicleTable[deployed ? 'deployed' : 'undeployed'];
+  return stateTable?.[inDangerZone ? 'core' : 'nearby'] ?? 0;
+}
 function applyTornadoEvolution(tornado, level, classNum, trend) {
   if (!Number.isFinite(level)) return;
   const peakClass = tornado.isDevEvent ? devEventSystem.EF6_CLASS : TORNADO_CLASSES[Math.max(0, Math.min(4, (classNum || 1) - 1))];
@@ -5346,11 +5294,7 @@ function applyTornadoEvolution(tornado, level, classNum, trend) {
     if (tornado.probeZone) tornado.probeZone.scale.set(ringScale, 1 / 3, ringScale);
   }
 }
-const TIV_UNDEPLOYED_REPEL = { EF1: 0, EF2: 0, EF3: 0, EF4: 3, EF5: 7 , EF6: 10 };
-const TIV_UNDEPLOYED_DANGER_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 3, EF5: 6, EF6: 15 };
-const TIV_UNDEPLOYED_NEARBY_DAMAGE = { EF1: 0, EF2: 0, EF3: 0, EF4: 1, EF5: 3,EF6: 7 };
-const AIV_DEPLOYED_DAMAGE_MULTIPLIER = 0.5;
-const DOW6_DEPLOYED_DAMAGE_MULTIPLIER = 0.65;
+const TIV_UNDEPLOYED_REPEL = { EF1: 0, EF2: 4, EF3: 12, EF4: 28, EF5: 60, EF6: 100 };
 function chooseTornadoClass() {
   const roll = Math.random() * 100;
   let chanceTotal = 0;
@@ -5975,7 +5919,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     age:0, state: 'forming', stateTimer: 0,
     formDuration, touchdownDuration, matureDuration, weakenDuration, liftDuration, dissipateDuration,
     touchdownProgress: 0, liftProgress: 0, lifecycleStrength: 0,
-    directionTimer:0, speedTimer:0, damageTimer:0, coreHoldTime:0,intercepted:false,
+    directionTimer:0, speedTimer:0, damageTimer:0,intercepted:false,
     speed:THREE.MathUtils.randFloat(TORNADO_SPEED_MIN,TORNADO_SPEED_MAX),
     dangerRadius:TORNADO_DANGER_RADIUS*tornadoClass.size,
     probeRadius:TORNADO_PROBE_RADIUS*tornadoClass.size,
@@ -6019,8 +5963,8 @@ const treeTrunkMaterials = [0x4a2c1b, 0x5a3822, 0x68432a].map((color) => new THR
 const treeCrownMaterials = [0x244b25, 0x315c2b, 0x3a6730].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
 const treeAutumnMaterials = [0x6b7f31, 0x8a7530, 0x7b4f2a].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.92 }));
 const trees = [];
-const TREE_FLIGHT_SPEED_BY_CLASS = {EF1: 0,EF2: 2,EF3: 10,EF4: 50,EF5: 100,};
-const TREE_FLIGHT_LIFT_BY_CLASS = {EF1: 20,EF2: 30,EF3: 40,EF4: 60,EF5: 80,};
+const TREE_FLIGHT_SPEED_BY_CLASS = {EF1: 0,EF2: 2,EF3: 10,EF4: 50,EF5: 100,EF6: 140};
+const TREE_FLIGHT_LIFT_BY_CLASS = {EF1: 20,EF2: 30,EF3: 40,EF4: 60,EF5: 80,EF6: 115};
 const TREE_FLIGHT_DURATION = 6;
 let vegetationRespawnTimer = 0;
 let vegetationRespawnPending = false;
@@ -6274,7 +6218,7 @@ const PROBE_TYPES=[
   {id:'twistX',name:'Twist-X',cost:750,payout:6000},
   {id:'radar',name:'Radar',cost:7500,payout:10000}
 ];
-const PROBE_DAMAGE_BY_CLASS = {EF1: 2,EF2: 5,EF3: 7,EF4: 15,EF5: 20};
+const PROBE_DAMAGE_BY_CLASS = {EF1: 2,EF2: 5,EF3: 7,EF4: 15,EF5: 20,EF6: 35};
 const REPAIR_TIER_COST = 50;
 function getRepairCost() {
   const missingHealth = vehicle.maxHealth - vehicle.health;
@@ -6285,6 +6229,8 @@ function getRepairCost() {
 let activeProbeType = 'dot1';
 const probeInventoryList = document.getElementById('probeInventoryList');
 const probeInventoryCapacity = document.getElementById('probeInventoryCapacity');
+const probeInventoryRenderCache = new Map();
+let lastRenderedProbeInventoryTier = null;
 function inventoryForVehicle(tierIndex = currentTierIndex) {
   return vehicleStates[String(tierIndex)]?.probeInventory || [];
 }
@@ -6307,21 +6253,30 @@ function renderProbeInventory() {
     ...deployed.map(probe => ({ unit: { id: probe.inventoryId, type: probe.probeType, hp: probe.hp }, deployed: true }))
   ];
   const signature = rows.map(({ unit, deployed: isDeployed }) => `${unit.id}:${unit.type}:${Math.ceil(unit.hp)}:${isDeployed}`).join('|');
-  if (probeInventoryList.dataset.signature === signature) return;
-  probeInventoryList.dataset.signature = signature;
-  if (!rows.length) {
-    probeInventoryList.innerHTML = '<div class="probe-inventory-empty">No probes in this vehicle. Buy probes from the Probes menu.</div>';
-    return;
+  let cached = probeInventoryRenderCache.get(currentTierIndex);
+  if (!cached || cached.signature !== signature) {
+    let html;
+    if (!rows.length) {
+      html = '<div class="probe-inventory-empty">No probes in this vehicle. Buy probes from the Probes menu.</div>';
+    } else {
+      html = rows.map(({ unit, deployed: isDeployed }) => {
+        const type = PROBE_TYPES.find(probe => probe.id === unit.type);
+        const health = isDeployed ? `${Math.ceil(unit.hp)} HP` : '— HP';
+        const status = isDeployed ? 'ACTIVE' : 'INACTIVE';
+        const actions = isDeployed
+          ? '<div class="probe-inv-actions"><button type="button" class="probe-inv-deploy" disabled>DEPLOYED</button></div>'
+          : `<div class="probe-inv-actions"><button type="button" class="probe-inv-deploy" data-probe-unit="${unit.id}">DEPLOY</button><button type="button" class="probe-inv-delete" data-delete-probe-unit="${unit.id}" aria-label="Delete ${type?.name || unit.type}">DELETE</button></div>`;
+        return `<div class="probe-inventory-row${isDeployed ? ' is-deployed' : ''}"><span>${type?.name || unit.type}</span><span>${health}</span><span class="probe-inv-status">${status}</span>${actions}</div>`;
+      }).join('');
+    }
+    cached = { signature, html };
+    probeInventoryRenderCache.set(currentTierIndex, cached);
   }
-  probeInventoryList.innerHTML = rows.map(({ unit, deployed: isDeployed }) => {
-    const type = PROBE_TYPES.find(probe => probe.id === unit.type);
-    const health = isDeployed ? `${Math.ceil(unit.hp)} HP` : '— HP';
-    const status = isDeployed ? 'ACTIVE' : 'INACTIVE';
-    const actions = isDeployed
-      ? '<div class="probe-inv-actions"><button type="button" class="probe-inv-deploy" disabled>DEPLOYED</button></div>'
-      : `<div class="probe-inv-actions"><button type="button" class="probe-inv-deploy" data-probe-unit="${unit.id}">DEPLOY</button><button type="button" class="probe-inv-delete" data-delete-probe-unit="${unit.id}" aria-label="Delete ${type?.name || unit.type}">DELETE</button></div>`;
-    return `<div class="probe-inventory-row${isDeployed ? ' is-deployed' : ''}"><span>${type?.name || unit.type}</span><span>${health}</span><span class="probe-inv-status">${status}</span>${actions}</div>`;
-  }).join('');
+  if (lastRenderedProbeInventoryTier !== currentTierIndex || probeInventoryList.dataset.signature !== signature) {
+    probeInventoryList.innerHTML = cached.html;
+    probeInventoryList.dataset.signature = signature;
+    lastRenderedProbeInventoryTier = currentTierIndex;
+  }
 }
 probeInventoryList?.addEventListener('click', event => {
   const deleteButton = event.target.closest('[data-delete-probe-unit]');
@@ -6920,25 +6875,22 @@ function getEffectiveRepel(tornado) {
   if (tivUndeployed) return TIV_UNDEPLOYED_REPEL[tornado.class.name] || 0;
   const base = tornado.class.repelByTier?.[currentTierIndex] ?? tornado.class.repel;
   const resistanceAdjusted = Math.max(0, base - tier.resistance);
-  // Heavy armor still gets moved by the strongest storms. Keep a small positive
-  // force for the MIV in EF4/EF5, and for the deployed TIV in EF5.
-  if (currentTierIndex === VEHICLE_TIER_INDEX.AIV && (tornado.class.name === 'EF4' || tornado.class.name === 'EF5')) {
-    return Math.max(resistanceAdjusted, tornado.class.name === 'EF4' ? 8 : 16);
+  // Armored vehicles still resist weaker winds, but violent storms overcome that resistance.
+  if (currentTierIndex === VEHICLE_TIER_INDEX.AIV && ['EF3', 'EF4', 'EF5', 'EF6'].includes(tornado.class.name)) {
+    return Math.max(resistanceAdjusted, { EF3: 20, EF4: 45, EF5: 80, EF6: 130 }[tornado.class.name]);
   }
-  if (currentTierIndex === VEHICLE_TIER_INDEX.TIV && tornado.class.name === 'EF5') {
-    return Math.max(resistanceAdjusted, 12);
+  if (currentTierIndex === VEHICLE_TIER_INDEX.TIV && ['EF4', 'EF5', 'EF6'].includes(tornado.class.name)) {
+    return Math.max(resistanceAdjusted, { EF4: 30, EF5: 60, EF6: 100 }[tornado.class.name]);
   }
   return resistanceAdjusted;
 }
 function updateVehicle(dt) {
-  if (repairSystem.isDestroyed()) { resetHeavyLift(); return; }
+  if (repairSystem.isDestroyed()) return;
   vehicle.collisionBounds = vehicleCollisionBounds[currentTierIndex] || null;
-  vehicle.position.y -= heavyLift.offset;
   const previousPosition=_prevPos.copy(vehicle.position);
   const previousHeading = vehicle.heading;
   const tier = VEHICLE_TIERS[currentTierIndex];
   const prevVelocity=vehicle.velocity;
-  const tivUndeployed =currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'deployed';
   const tivLocked = currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'retracted';
   const aivLocked = currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState !== 'retracted';
   const dow6Locked = currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState !== 'retracted';
@@ -7083,20 +7035,9 @@ function updateVehicle(dt) {
       tornado.damageTimer += dt;
       while(tornado.damageTimer >= TORNADO_DAMAGE_INTERVAL){
           tornado.damageTimer -= TORNADO_DAMAGE_INTERVAL;
-          let damage = 0;
-          if(tivUndeployed){damage = inDangerZone ? TIV_UNDEPLOYED_DANGER_DAMAGE[tornado.class.name] ?? 0: TIV_UNDEPLOYED_NEARBY_DAMAGE[tornado.class.name] ?? 0;}
-          else{
-              const damageTable = inDangerZone? tornado.class.damageByTier: tornado.class.nearbyDamageByTier;
-              damage = (damageTable?.[currentTierIndex] ?? 0) *
-                (TORNADO_APPEARANCE_GAMEPLAY_MULTIPLIER[tornado.appearanceType] || 1);
-            }
-            if (currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState === 'deployed') {
-              damage *= AIV_DEPLOYED_DAMAGE_MULTIPLIER;
-            }
-            if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState === 'deployed') {
-              damage *= DOW6_DEPLOYED_DAMAGE_MULTIPLIER;
-            }
-            repairSystem.applyDamage(damage, {source: inDangerZone ? 'core' : 'tornado'});
+          const damage = getTornadoVehicleDamage(tornado, inDangerZone) *
+            (TORNADO_APPEARANCE_GAMEPLAY_MULTIPLIER[tornado.appearanceType] || 1);
+          repairSystem.applyDamage(damage, {source: inDangerZone ? 'core' : 'tornado'});
         }
     }else{
         tornado.damageTimer = 0;
@@ -7142,21 +7083,9 @@ function updateVehicle(dt) {
       vehicle.externalVelocity.addScaledVector(tangentDir, speedCorrection);
     }
     if (distance <= tornado.coreRadius) {
-      tornado.coreHoldTime += dt;
       const coreDeceleration = tornado.class.coreDecelerationByTier?.[currentTierIndex] || 0;
       vehicle.velocity = Math.sign(vehicle.velocity) * Math.max(0, Math.abs(vehicle.velocity) - coreDeceleration * dt);
-      const canLaunch = currentTierIndex === VEHICLE_TIER_INDEX.SEDAN || (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && tornado.class.name === 'EF5');
-      const launchSpeed = CORE_LAUNCH_SPEED_BY_CLASS[tornado.class.name] || 0;
-      if (canLaunch && launchSpeed > 0 && tornado.coreHoldTime >= CORE_LAUNCH_DELAY && vehicle.lastCoreLaunchTornado !== tornado) {
-        const launchDirection=radialDir;
-        vehicle.externalVelocity.addScaledVector(launchDirection, launchSpeed);
-        vehicle.externalVelocity.y = Math.max(vehicle.externalVelocity.y, CORE_LAUNCH_UPWARD_SPEED);
-        vehicle.lastCoreLaunchTornado = tornado;
-      }
-    } else if (vehicle.lastCoreLaunchTornado === tornado) {
-      tornado.coreHoldTime = 0;
-      vehicle.lastCoreLaunchTornado = null;
-    } else tornado.coreHoldTime = 0;
+    }
     const coreEjection = distance <= tornado.coreRadius ? (tornado.class.coreRepel || 0) : 0;
     if (coreEjection > 0 && (currentTierIndex === VEHICLE_TIER_INDEX.SEDAN || currentTierIndex === VEHICLE_TIER_INDEX.DOW6)) {
       const ejectionFalloff = 1 - distance / Math.max(tornado.coreRadius, 0.001);
@@ -7164,16 +7093,24 @@ function updateVehicle(dt) {
       vehicle.externalVelocity.addScaledVector(radialDir, coreEjection * VORTEX_EJECTION_SCALE * ejectionFalloff * dt);
     }
   });
-  if (deploymentLocked) {
+  const deploymentTransitioning =
+    tivLocked && tivDeploymentState !== 'deployed' ||
+    aivLocked && aivDeploymentState !== 'deployed' ||
+    dow6Locked && chaserDeploymentState !== 'deployed';
+  if (deploymentTransitioning) {
     vehicle.position.copy(previousPosition);
     if (dow6Locked) vehicle.position.y = drivingSurfaceY;
-    if (tivLocked) applyDeployedDrift(dt, tivDeploymentAnchor, VEHICLE_TIER_INDEX.TIV, tivDeploymentState === 'deployed', drivingSurfaceY);
-    if (aivLocked) applyDeployedDrift(dt, aivDeploymentAnchor, VEHICLE_TIER_INDEX.AIV, aivDeploymentState === 'deployed', drivingSurfaceY);
     vehicle.heading = previousHeading;
     vehicle.velocity = 0;
     vehicle.externalVelocity.set(0, 0, 0);
+  } else if (deploymentLocked) {
+    // Deployed stabilizers resist horizontal displacement while allowing tornado
+    // forces and gravity to move the vehicle naturally, including vertically.
+    vehicle.heading = previousHeading;
+    vehicle.velocity = 0;
+    vehicle.externalVelocity.x *= Math.pow(0.08, dt);
+    vehicle.externalVelocity.z *= Math.pow(0.08, dt);
   }
-  stepHeavyLift(dt);
   if (vehicle.health <= 0 && !repairSystem.isDestroyed()) repairSystem.destroyVehicle();
 }
 function respawnVehicle() {
@@ -7184,7 +7121,6 @@ function respawnVehicle() {
   vehicle.externalVelocity.set(0, 0, 0);
   vehicle.heading = 0;
   vehicle.health = vehicle.maxHealth;
-  resetHeavyLift();
 }
 const _debrisMatrix = new THREE.Matrix4();
 const _debrisQuat = new THREE.Quaternion();
@@ -7337,7 +7273,12 @@ function updateTornado(dt) {
         if (reachedBoundary && !tornado.boundaryStopped) {
           tornado.boundaryStopped = true;
           if (!['weakening', 'lifting', 'dissipating'].includes(tornado.state)) {
-            tornado.state = 'weakening';
+            if (tornado.evolve && tornado.evolutionLevel > 1) {
+              tornado.boundaryDecayFrom = tornado.evolutionLevel;
+              tornado.state = 'boundary_decay';
+            } else {
+              tornado.state = 'weakening';
+            }
             tornado.stateTimer = 0;
           }
         }
@@ -7421,6 +7362,11 @@ function updateTornadoLifecycle(tornado, dt) {
     case 'mature': {
       tornado.touchdownProgress = 1;
       if (tornado.stateTimer >= tornado.matureDuration) { tornado.state = 'weakening'; tornado.stateTimer = 0; }
+      break;
+    }
+    case 'boundary_decay': {
+      tornado.touchdownProgress = 1;
+      if (tornado.stateTimer >= BOUNDARY_DECAY_DURATION) { tornado.state = 'weakening'; tornado.stateTimer = 0; }
       break;
     }
     case 'weakening': {
@@ -7665,7 +7611,7 @@ function triggerWindshieldCrack(silent) {
   crackFlash.style.transition = 'none'; crackFlash.style.opacity = '0.55';
   void crackFlash.offsetWidth;
   crackFlash.style.transition = 'opacity 0.35s ease-out'; crackFlash.style.opacity = '0';
-  slamShake = Math.max(slamShake, 0.7);
+   impactShake = Math.max(impactShake, 0.7);
   playGlassCrackSound();
 }
 function clearWindshieldCrack() {
@@ -8175,7 +8121,8 @@ function updateCamera(dt) {
       shakeAmount = Math.max(shakeAmount, proximity * classShake * coreBoost);
     }
   });
-  shakeAmount = Math.max(shakeAmount, slamShake);
+  impactShake = Math.max(0, impactShake - dt * 2.5);
+  shakeAmount = Math.max(shakeAmount, impactShake);
   cameraShakeOffset.set(0, 0, 0);
   if (shakeAmount > 0) {
     const shake = SCREEN_SHAKE_STRENGTH * Math.min(shakeAmount, 1);

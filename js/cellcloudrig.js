@@ -123,34 +123,39 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
 
       // size that decides the height: the real tornado when there is one, a modest guess while it organises
       const wall = c.wall || 0;
+      // A supercell organizes from a small, ragged updraft into a broad rotating
+      // cloud shield. Use the server's smooth developing/decaying intensity as
+      // that growth envelope instead of creating the whole deck at full size.
+      const growth = THREE.MathUtils.smoothstep(c.intensity, 0.02, 0.58);
       const s = c.hasTornado ? Math.max(1, getTornadoSize(c)) : 1 + 0.8 * wall;
       const funnelTop = c.hasTornado && getTornadoHeight
         ? getTornadoHeight(c)
         : TUNE.funnelHeight * s;
-      const targetBase = Math.max(TUNE.minBase, funnelTop * 1.15 + 20);
-      const targetR = Math.max(1, c.radius);
+      const matureBase = Math.max(TUNE.minBase, funnelTop * 1.15 + 20);
+      const targetBase = THREE.MathUtils.lerp(TUNE.minBase * 0.72, matureBase, growth);
+      const targetR = Math.max(1, c.radius) * growth;
       if (rig.fresh) { rig.base = targetBase; rig.R = targetR; rig.fresh = false; }
       const k = 1 - Math.exp(-dt * TUNE.follow);
       rig.base += (targetBase - rig.base) * k;
       rig.R += (targetR - rig.R) * k;
 
       rig.deck.position.set(c.x, rig.base, c.z);
-      rig.deck.scale.set(rig.R * TUNE.alongRadiusScale, 1, rig.R * TUNE.crossRadiusScale);
+      rig.deck.scale.set(rig.R * TUNE.alongRadiusScale, Math.max(0.08, growth), rig.R * TUNE.crossRadiusScale);
       rig.deck.rotation.y = Math.atan2(-(c.dirZ || 0), c.dirX || 1);
       const spinDirection = c.spinDirection ?? 1;
       for (let i = 0; i < rig.shells.length; i++) {
         const sh = rig.shells[i];
         sh.mesh.rotation.y += dt * TUNE.spin * (1 - 0.15 * i) * spinDirection;
-        sh.mesh.material.opacity = sh.opacity * c.intensity;
+        sh.mesh.material.opacity = sh.opacity * c.intensity * growth;
         sh.mesh.material.color.copy(sh.base).multiplyScalar(light);
       }
 
       // wall cloud: hangs from the deck at the tornado's spot, bottom lands on the funnel top
       const drop = Math.max(0.01, (rig.base - (funnelTop - 5)) * wall);
-      const Rw = Math.max(1, TUNE.wallRadiusFrac * c.radius);
+      const Rw = Math.max(0.1, TUNE.wallRadiusFrac * c.radius * growth);
       rig.wallGroup.position.set(c.ax, rig.base, c.az);
       rig.wallGroup.scale.set(Rw, drop, Rw);
-      rig.wallMesh.material.opacity = WALL.opacity * wall * c.intensity;
+      rig.wallMesh.material.opacity = WALL.opacity * wall * c.intensity * growth;
       rig.wallMesh.material.color.copy(rig.wallBase).multiplyScalar(light);
       rig.wallGroup.visible = wall > 0.02;
       rig.wallMesh.rotation.y += dt * TUNE.spin * 2.5 * spinDirection;

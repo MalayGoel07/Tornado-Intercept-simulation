@@ -556,28 +556,31 @@ export function createRadarMap(cfg) {
 
   // =========================================================== DOM
   const CSS = `
-#radarOverlay{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:rgba(2,6,10,.84);backdrop-filter:blur(3px);overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#cfe6f1}
+#radarOverlay{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,rgba(5,8,10,.55),rgba(2,4,5,.84));backdrop-filter:blur(3px);overflow:auto;font-family:'Barlow','Segoe UI',Arial,sans-serif;color:#e8e5d8;--radar-steel:#232c31;--radar-galv:#b2b9be;--radar-yellow:#e0b62d;--radar-amber:#ffb52e}
 #radarOverlay.hidden{display:none}
-.rdr-shell{display:flex;gap:12px;padding:10px;background:#070d13;border:1px solid rgba(90,200,255,.35);border-radius:10px;box-shadow:0 0 40px rgba(0,160,255,.15);max-width:98vw}
+.rdr-shell{display:flex;gap:14px;padding:18px 20px;max-width:98vw}
 .rdr-shell.rdr-portrait{flex-direction:column;align-items:center}
-.rdr-shell canvas.rdr-main{display:block;border:1px solid rgba(90,200,255,.3);border-radius:4px;background:#04090d;flex:none}
-.rdr-panel{width:250px;flex:none;display:flex;flex-direction:column;gap:9px;font-size:11px;overflow-y:auto}
-.rdr-portrait .rdr-panel{width:min(94vw,520px)}
-.rdr-head{display:flex;align-items:center;justify-content:space-between}
-.rdr-title{font-weight:800;letter-spacing:3px;font-size:15px;color:#7fe3ff}
-.rdr-close{background:none;border:1px solid rgba(255,255,255,.25);color:#cfe6f1;border-radius:4px;width:26px;height:26px;cursor:pointer;font-size:14px}
-.rdr-status{padding:6px 8px;border-radius:4px;font-weight:700;letter-spacing:1px;text-align:center;border:1px solid;font-size:11px}
+.rdr-shell canvas.rdr-main{display:block;border:5px solid #101518;border-radius:3px;background:#04090d;box-shadow:inset 0 0 0 1px #69747a,0 0 0 1px #080a0b,0 3px 8px #090b0c;flex:none}
+.rdr-panel{width:300px;flex:none;display:flex;flex-direction:column;gap:7px;font:500 12px/1.1 'Barlow Condensed','Arial Narrow',sans-serif;overflow:hidden}
+.rdr-portrait .rdr-panel{width:min(94vw,560px)}
+.rdr-head{position:relative;display:flex;align-items:center;justify-content:space-between;margin:0 0 5px;padding:0 0 14px;border-bottom:0}
+.rdr-head::after{content:'';position:absolute;left:0;right:0;bottom:0;height:6px;background:repeating-linear-gradient(-45deg,#15130c 0 5px,#e0b62d 5px 10px);border:1px solid #060808;box-shadow:0 1px 0 rgba(255,255,255,.1)}
+.rdr-title{font:400 20px/1 'Saira Stencil One','Barlow Condensed',sans-serif;letter-spacing:.06em;color:#e8e5d8;text-shadow:0 1px 0 rgba(0,0,0,.85)}
+.rdr-close{padding:6px 12px;background:linear-gradient(180deg,#424d54,#1e2529);border:1px solid #060808;color:#e8e5d8;border-radius:3px;cursor:pointer;font:600 13px/1 'Barlow Condensed',sans-serif;box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 2px 4px rgba(0,0,0,.5)}
+.rdr-close:hover{color:#fff3cf;background:linear-gradient(180deg,#4a565d,#273137)}
+.rdr-status{padding:7px 8px;border-radius:3px;font-weight:700;letter-spacing:.08em;text-align:center;border:1px solid;font-size:12px;text-shadow:0 1px 2px #000}
 .rdr-status.ok{color:#7fe3a8;border-color:rgba(127,227,168,.4);background:rgba(127,227,168,.08)}
 .rdr-status.watch{color:#ffd24d;border-color:rgba(255,210,77,.5);background:rgba(255,210,77,.10)}
 .rdr-status.warn{color:#ff9d3d;border-color:rgba(255,157,61,.6);background:rgba(255,157,61,.12)}
 .rdr-status.danger{color:#fff;border-color:#ff4d4d;background:rgba(255,60,60,.35);animation:rdrBlink .7s steps(2) infinite}
 @keyframes rdrBlink{50%{background:rgba(255,60,60,.1)}}
-.rdr-modes{display:flex;gap:4px}
-.rdr-modes button{flex:1;padding:5px 0;background:#0d1a24;border:1px solid rgba(90,200,255,.25);color:#9cc3d4;border-radius:3px;cursor:pointer;font:inherit;font-size:10px;letter-spacing:1px}
-.rdr-modes button.on{background:#12405a;color:#fff;border-color:#5ac8ff}
-.rdr-sec{border-top:1px solid rgba(90,200,255,.15);padding-top:7px}
-.rdr-sec h4{margin:0 0 5px;font-size:10px;letter-spacing:2px;color:#7fe3ff;display:flex;justify-content:space-between;font-weight:700}
-.rdr-sec h4 i{font-style:normal;color:#6c8794;font-weight:400;letter-spacing:1px}
+.rdr-modes{display:flex;gap:5px;padding:5px;background:rgba(0,0,0,.28);border:1px solid #111719;box-shadow:inset 0 2px 5px #090b0c}
+.rdr-modes button{flex:1;padding:7px 3px;background:linear-gradient(180deg,#3d484f,#232b30);border:1px solid #070909;color:#e8e5d8;border-radius:3px;cursor:pointer;font:600 12px/1 'Barlow Condensed',sans-serif;letter-spacing:.06em;box-shadow:inset 0 1px 0 rgba(255,255,255,.15),0 2px 3px rgba(0,0,0,.55)}
+.rdr-modes button:hover{background:linear-gradient(180deg,#48555d,#2a343a);color:#fff3cf}
+.rdr-modes button.on{background:linear-gradient(180deg,#d9b32c,#a77d12);color:#17140a;border-color:#59460e;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 0 0 1px #080a0b}
+.rdr-sec{border-top:1px solid rgba(178,185,190,.25);padding-top:5px}
+.rdr-sec h4{margin:0 0 4px;font:600 11px/1 'Barlow Condensed',sans-serif;letter-spacing:.08em;color:#e0b62d;display:flex;justify-content:space-between;font-weight:700;text-shadow:0 1px #000}
+.rdr-sec h4 i{font-style:normal;color:#b2b9be;font-weight:500;letter-spacing:.03em}
 .rdr-bar{display:flex;height:12px;border:1px solid rgba(255,255,255,.2)}
 .rdr-bar span{flex:1}
 .rdr-lbls{display:flex;font-size:8px;color:#8fb0c0;margin-top:2px;letter-spacing:.3px}
@@ -587,9 +590,9 @@ export function createRadarMap(cfg) {
 .rdr-ef b{display:block;font-size:14px;color:#fff}
 .rdr-ef span{font-size:8px;letter-spacing:.5px}
 .rdr-row{display:flex;justify-content:space-between;margin:2px 0}
-.rdr-row b{color:#fff}
-.rdr-big{font-size:22px;font-weight:800;color:#fff}
-.rdr-key{display:grid;grid-template-columns:1fr 1fr;gap:3px 8px;font-size:9px;color:#9cb7c4}
+.rdr-row b{color:#ffb52e;font-weight:600;text-shadow:0 0 7px rgba(255,181,46,.35)}
+.rdr-big{display:inline-flex;align-items:center;min-width:42px;padding:2px 8px;border:1px solid #000;border-radius:3px;background:linear-gradient(180deg,rgba(255,255,255,.08),transparent 42%),#0b0e0c;color:#ffb52e;font:600 22px/1.15 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums;text-shadow:0 0 7px rgba(255,181,46,.45);box-shadow:inset 0 2px 6px #000,0 1px 0 rgba(255,255,255,.14)}
+.rdr-key{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;font:500 11px/1.2 'Barlow Condensed',sans-serif;color:#c3c8c4}
 #radarMiniLegend{position:fixed;display:none;flex-direction:column;align-items:center;background:rgba(10,14,18,.72);border:1px solid rgba(255,255,255,.15);border-radius:8px;padding:6px 8px;font-family:sans-serif;color:#e8e8e8;z-index:40;pointer-events:none}
 `;
 
@@ -597,7 +600,7 @@ export function createRadarMap(cfg) {
   overlay.id = 'radarOverlay';
   overlay.className = 'hidden';
   overlay.innerHTML = `
-<div class="rdr-shell">
+<div class="rdr-shell plate">
   <canvas class="rdr-main"></canvas>
   <div class="rdr-panel">
     <div class="rdr-head"><span class="rdr-title">STORM RADAR</span><button class="rdr-close" type="button">&#10005;</button></div>
@@ -629,7 +632,7 @@ export function createRadarMap(cfg) {
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.appendChild(style);
-  document.body.appendChild(overlay);
+  (document.getElementById('stormHud') || document.body).appendChild(overlay);
   // remove the old full map if it is still in index.html
   const oldFull = document.getElementById('fullMap');
   if (oldFull) oldFull.remove();
@@ -677,7 +680,7 @@ export function createRadarMap(cfg) {
     const vw = window.innerWidth, vh = window.innerHeight;
     const portrait = vw < 860 || vh > vw * 1.1;
     shell.classList.toggle('rdr-portrait', portrait);
-    let size = portrait ? Math.min(vw * 0.94 - 20, vh * 0.56) : Math.min(vh * 0.92 - 24, vw * 0.97 - 24 - 250 - 12);
+    let size = portrait ? Math.min(vw * 0.94 - 20, vh * 0.56) : Math.min(vh * 0.94 - 20, vw * 0.97 - 24 - 300 - 14);
     size = Math.max(240, Math.floor(size));
     canvas.style.width = size + 'px'; canvas.style.height = size + 'px';
     panelEl.style.maxHeight = portrait ? '' : size + 'px';

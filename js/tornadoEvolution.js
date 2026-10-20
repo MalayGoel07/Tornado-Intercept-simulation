@@ -47,6 +47,10 @@ export function rollEvolutionParams(peakLevel) {
 export function levelTarget(t) {
   if (!t.evolve || t.peakLevel <= 1) return t.peakLevel;
   if (t.state === 'forming' || t.state === 'touchdown') return 1;
+  if (t.state === 'boundary_decay') {
+    const progress = smooth(t.stateTimer / (t.boundaryDecayDuration || 36));
+    return (t.boundaryDecayFrom || t.peakLevel) + (1 - (t.boundaryDecayFrom || t.peakLevel)) * progress;
+  }
   if (t.state !== 'mature') return 1;           // weakening / lifting / dissipating
   const f = t.stateTimer / Math.max(t.matureDuration, 1);
   const g = t.growthFrac, p = t.plateauFrac;
@@ -62,6 +66,7 @@ export function levelTarget(t) {
 export function trendOf(t) {
   if (!t.evolve || t.peakLevel <= 1) return 0;
   if (t.state === 'forming' || t.state === 'touchdown') return 1;
+  if (t.state === 'boundary_decay') return -1;
   if (t.state !== 'mature') return -1;
   const f = t.stateTimer / Math.max(t.matureDuration, 1);
   return f < t.growthFrac ? 1 : f < t.growthFrac + t.plateauFrac ? 0 : -1;

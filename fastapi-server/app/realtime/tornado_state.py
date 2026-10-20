@@ -32,6 +32,7 @@ WANDER_STEP = math.radians(12)
 WANDER_DECAY_TIME = 30.0        # seconds for the wander to relax back to 0
 MATURE_DURATION_RANGE = (300.0, 420.0)
 FADING_STATES = ("weakening", "lifting", "dissipating")
+BOUNDARY_DECAY_DURATION = 36.0
 
 # ---- storm cells (the parent storm of every tornado) ----
 CELL_RADIUS = (380.0, 620.0)        # rain core radius in metres (clouds extend ~1.8x further)
@@ -330,6 +331,7 @@ class TornadoState:
     remaining_distance: float = 1e9
     wander: float = 0.0
     boundary_stopped: bool = False
+    boundary_decay_from: float = 1.0
     evolve: bool = False
     peak_level: int = 1
     growth_frac: float = 0.35
@@ -440,7 +442,11 @@ def _step_evolution(tornado: TornadoState) -> None:
         tornado.evolution_class_num = tornado.peak_level
         tornado.evolution_trend = 0
         return
-    if tornado.state in ("forming", "touchdown"):
+    if tornado.state == "boundary_decay":
+        progress = smoothstep(tornado.state_timer / BOUNDARY_DECAY_DURATION)
+        level = tornado.boundary_decay_from + (1.0 - tornado.boundary_decay_from) * progress
+        trend = -1
+    elif tornado.state in ("forming", "touchdown"):
         level = 1.0
         trend = 1
     elif tornado.state != "mature":
@@ -556,6 +562,12 @@ class TornadoRoom:
         elif tornado.state == "mature":
             tornado.touchdown_progress = 1.0
             if tornado.state_timer >= tornado.mature_duration:
+                tornado.state = "weakening"
+                tornado.state_timer = 0.0
+
+        elif tornado.state == "boundary_decay":
+            tornado.touchdown_progress = 1.0
+            if tornado.state_timer >= BOUNDARY_DECAY_DURATION:
                 tornado.state = "weakening"
                 tornado.state_timer = 0.0
 
@@ -949,7 +961,11 @@ class TornadoRoom:
                 tornado.target_x = None
                 tornado.target_z = None
                 if tornado.state not in FADING_STATES:
-                    tornado.state = "weakening"
+                    if tornado.evolve and tornado.evolution_level > 1.0:
+                        tornado.boundary_decay_from = tornado.evolution_level
+                        tornado.state = "boundary_decay"
+                    else:
+                        tornado.state = "weakening"
                     tornado.state_timer = 0.0
 
         # cells run after tornadoes so a cell follows its tornado's freshly updated position
