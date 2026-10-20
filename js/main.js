@@ -17,6 +17,7 @@ import {API_BASE_URL, loadPlayer, queueSave, grantDevFriendToPlayer, deletePlaye
 import { createNetworkSystem } from './network.js';
 import { createRemotePlayerRenderer } from './remotePlayers.js';
 import { createRemoteProbeRenderer } from './remoteProbes.js';
+import { buildProbe } from './probe.js';
 import { createIndustrialArea } from './industrial.js';
 import { createFarmKit } from './farm.js';
 import { createHouseKit } from './housekit.js';
@@ -3229,7 +3230,7 @@ function updateWeather(dt) {
 }
 const VEHICLE_TIERS = [
   { name: 'Sedan', cost: 0, speed: 45, acceleration: 15, coast: 0.8, brake: 20, weight: 1.6, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 1, color: 0x996633, fuelCapacity: 2500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Probe Truck', cost: 5000, speed: 40, acceleration: 10, coast: 0.7, brake: 25, weight: 10, resistance: 25, turn: 2.2, radarRange: 200, probeCapacity: 4, color: 0x496b52, fuelCapacity: 3000, fuelConsumption: 1, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
+  { name: 'Probe Truck', cost: 5000, speed: 40, acceleration: 10, coast: 0.7, brake: 25, weight: 10, resistance: 25, turn: 2.2, radarRange: 200, probeCapacity: 5, color: 0x496b52, fuelCapacity: 3000, fuelConsumption: 1, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
   { name: 'AIV', cost: 15000, speed: 37, acceleration: 10, coast: 0.6, brake: 35, weight: 9, resistance: 100, turn: 2, radarRange: 350, probeCapacity: 1, color: 0x555555, fuelCapacity: 5000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
   { name: 'TIV', cost: 50000, speed: 35, acceleration: 9, coast: 0.6, brake: 35, weight: 7.5, resistance: 200, turn: 1.6, radarRange: 400, probeCapacity: 1, color: 0x222222, fuelCapacity: 5000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
   { name: 'Dow-6', cost: 125000, speed: 30, acceleration: 5, coast: 0.6, brake: 25, weight: 14, resistance: 50, turn: 1.5, radarRange: 1260, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.5, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
@@ -3239,9 +3240,35 @@ const VEHICLE_TIER_INDEX = { SEDAN: 0, PROBE_TRUCK: 1, AIV: 2, TIV: 3, DOW6: 4 }
 const VEHICLE_TIER_ORDER_VERSION = 3;
 const DEV_TIER_INDEX = VEHICLE_TIERS.length;
 VEHICLE_TIERS.push(DEV_VEHICLE_TIER);
+const PROBE_HP_BY_TYPE = {dot1: 100,dot5: 125,twistX: 250,radar: 120};
+const PROBE_TYPE_IDS = Object.keys(PROBE_HP_BY_TYPE);
+let probeUnitSequence = 0;
+function createProbeInventoryUnit(type, hp = PROBE_HP_BY_TYPE[type]) {
+  const numericHp = Number(hp);
+  return { id: `probe-${Date.now()}-${++probeUnitSequence}`, type, hp: Math.max(0, Math.min(PROBE_HP_BY_TYPE[type], Number.isFinite(numericHp) ? numericHp : PROBE_HP_BY_TYPE[type])) };
+}
+function normalizeProbeInventory(value) {
+  if (Array.isArray(value)) {
+    return value
+      .filter(unit => unit && PROBE_TYPE_IDS.includes(unit.type) && Number(unit.hp) > 0)
+      .map(unit => createProbeInventoryUnit(unit.type, unit.hp));
+  }
+  if (value && typeof value === 'object') {
+    return PROBE_TYPE_IDS.flatMap(type =>
+      Array.from({ length: Math.max(0, Math.min(50, Math.floor(Number(value[type]) || 0))) }, () => createProbeInventoryUnit(type))
+    );
+  }
+  return [];
+}
 
 let unlockedTiers = [0];
 let currentTierIndex = 0;
+const vehicleStates = Object.fromEntries(VEHICLE_TIERS.map((tier, index) => [String(index), {
+  fuel: tier.fuelCapacity || 0,
+  health: 100,
+  probeInventory: []
+}]));
+let probeInventoryUiReady = false;
 
 // Keep garage unlock state consistent even when older saves/API responses
 // contain string tier IDs such as ["0", "2"].
@@ -3282,16 +3309,37 @@ const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')
         : save.unlockedTiers
     );
 
+    const requestedTierIndex = needsTierIndexMigration
+      ? remapLegacyTierIndex(save.currentTierIndex, save.extra?.vehicleTierOrderVersion)
+      : Number(save.currentTierIndex);
+    const savedTierIndex = Number.isInteger(requestedTierIndex) && requestedTierIndex >= 0 && requestedTierIndex < VEHICLE_TIERS.length
+      ? requestedTierIndex
+      : 0;
+
     redeemedCodes = Array.isArray(save.redeemedCodes)
         ? save.redeemedCodes
         : [];
 
-    Object.assign(
-        probeInventory,
-        save.probeInventory || {}
-    );
-
-    vehicle.health = save.vehicleHealth;
+    const savedVehicleStates = save.vehicleStates && typeof save.vehicleStates === 'object' ? save.vehicleStates : {};
+    for (let i = 0; i < VEHICLE_TIERS.length; i++) {
+      const savedState = savedVehicleStates[String(i)];
+      if (!savedState) continue;
+      vehicleStates[String(i)].fuel = Number.isFinite(Number(savedState.fuel))
+        ? Math.max(0, Math.min(VEHICLE_TIERS[i].fuelCapacity || 0, Number(savedState.fuel)))
+        : vehicleStates[String(i)].fuel;
+      vehicleStates[String(i)].health = Number.isFinite(Number(savedState.health))
+        ? Math.max(0, Math.min(100, Number(savedState.health)))
+        : 100;
+      vehicleStates[String(i)].probeInventory = normalizeProbeInventory(savedState.probeInventory);
+    }
+    if (!savedVehicleStates[String(savedTierIndex)]) {
+      const legacyHealth = Number(save.vehicleHealth);
+      vehicleStates[String(savedTierIndex)].health = Number.isFinite(legacyHealth)
+        ? Math.max(0, Math.min(100, legacyHealth))
+        : 100;
+      vehicleStates[String(savedTierIndex)].probeInventory = normalizeProbeInventory(save.probeInventory || {});
+    }
+    vehicle.health = vehicleStates[String(savedTierIndex)]?.health ?? 100;
 
     devVehicleAccess = !!save.devVehicleAccess;
     setDevVehicleAccess(devVehicleAccess);
@@ -3304,13 +3352,11 @@ const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')
         unlockedTiers.push(DEV_TIER_INDEX);
     }
 
-    const savedTierIndex = needsTierIndexMigration
-      ? remapLegacyTierIndex(save.currentTierIndex, save.extra?.vehicleTierOrderVersion)
-      : Number(save.currentTierIndex);
     if (unlockedTiers.includes(savedTierIndex)) {
         applyVehicleTier(savedTierIndex);
     }
 
+    renderProbeInventory();
     updateCoinsUI();
     if (needsTierIndexMigration) queueSave(userId, snapshotForSave);
     playerSaveLoaded = true;
@@ -5102,10 +5148,22 @@ function updateVehicleSmoke(dt) {
   }
 }
 function applyVehicleTier(index) {
+  if (playerSaveLoaded && currentTierIndex !== index) {
+    const outgoingState = vehicleStates[String(currentTierIndex)];
+    if (outgoingState) {
+      outgoingState.health = vehicle.health;
+      outgoingState.fuel = fuelSystem.getTierFuel(currentTierIndex);
+    }
+  }
   currentTierIndex = index;
   resetHeavyLift();
   deployDrift.x = 0; deployDrift.z = 0; deployDrift.lift = 0;
   const tier = VEHICLE_TIERS[index];
+  const incomingState = vehicleStates[String(index)];
+  if (incomingState) {
+    vehicle.health = incomingState.health;
+    fuelSystem.setTierFuel(index, incomingState.fuel);
+  }
     if(index===DEV_TIER_INDEX){
     vehicleStyleGroups.forEach((group,i)=>{group.visible=i===DEV_TIER_INDEX;});
     updateTIVDeploymentButton();
@@ -5121,6 +5179,11 @@ function applyVehicleTier(index) {
     aivDeploymentState='retracted';
     aivDeploymentProgress=0;
     if(aivDeploymentArms)deployAIVArms(aivDeploymentArms,0);
+    if (probeInventoryUiReady) {
+      renderProbeInventory();
+      const shop = document.getElementById('probeShop');
+      if (shop && !shop.classList.contains('hidden')) renderProbeShop();
+    }
     return;
   }
   bodyMat.color.setHex(tier.color);
@@ -5168,6 +5231,11 @@ function applyVehicleTier(index) {
     if (aivDeploymentArms) deployAIVArms(aivDeploymentArms, 0);
   }
   updateAIVDeploymentButton();
+  if (probeInventoryUiReady) {
+    renderProbeInventory();
+    const shop = document.getElementById('probeShop');
+    if (shop && !shop.classList.contains('hidden')) renderProbeShop();
+  }
   if(hasDevVehicleAccess()){
     const existingDevTag=vehicleGroup.getObjectByName('devTag');
     if(!existingDevTag)addDevTag(vehicleGroup);
@@ -5226,11 +5294,11 @@ const tornadoes = [];
 let tornadoPopulationTimer = 0;
 // size: danger diameter = 80*size m. windMS: mid-range gust for the class.
 const TORNADO_CLASSES = [
-  { name:'EF1', chance:15, size:1.0, windMS:43, reward:100,  repel:1,  repelByTier:[1,0.5,0,0,0.5],  damageByTier:[4,2,0,0,2],   nearbyDamageByTier:[1,0.5,0,0,1],  coreDecelerationByTier:[1,0.5,0,0,1] },
-  { name:'EF2', chance:25, size:1.5, windMS:54, reward:400,  repel:2,  repelByTier:[8,4,0,0,4],    damageByTier:[7,3.5,0,0,5],   nearbyDamageByTier:[2,1,0,0,2],  coreDecelerationByTier:[2,1,0,0,2] },
-  { name:'EF3', chance:35, size:2.5, windMS:67, reward:800,  repel:10, repelByTier:[25,14,3,0,15],  damageByTier:[15,8,1,0,10], nearbyDamageByTier:[5,2.5,0,0,3],  coreDecelerationByTier:[6,4,2,0,4], coreRepel:150 },
-  { name:'EF4', chance:20, size:4.0, windMS:83, reward:2000, repel:50, repelByTier:[75,41,7,0,45],  damageByTier:[25,16,7,2,20], nearbyDamageByTier:[10,6,2,1,6], coreDecelerationByTier:[10,6.5,3,0,7], coreRepel:250 },
-  { name:'EF5', chance:5,  size:6.0, windMS:100,reward:4000, repel:100,repelByTier:[100,57.5,15,0,65],damageByTier:[40,26,12,3,30],nearbyDamageByTier:[20,12.5,5,1,12],coreDecelerationByTier:[15,10,5,2,10], coreRepel:500 },
+  { name:'EF1', chance:15, size:1.0, windMS:43, reward:200,  repel:1,  repelByTier:[1,0.5,0,0,0.5],  damageByTier:[4,2,0,0,2],   nearbyDamageByTier:[1,0.5,0,0,1],  coreDecelerationByTier:[1,0.5,0,0,1] },
+  { name:'EF2', chance:20, size:1.5, windMS:54, reward:800,  repel:2,  repelByTier:[8,4,0,0,4],    damageByTier:[7,3.5,0,0,5],   nearbyDamageByTier:[2,1,0,0,2],  coreDecelerationByTier:[2,1,0,0,2] },
+  { name:'EF3', chance:35, size:2.5, windMS:67, reward:1500,  repel:10, repelByTier:[25,14,3,0,15],  damageByTier:[15,8,1,0,10], nearbyDamageByTier:[5,2.5,0,0,3],  coreDecelerationByTier:[6,4,2,0,4], coreRepel:150 },
+  { name:'EF4', chance:25, size:4.0, windMS:83, reward:3000, repel:50, repelByTier:[75,41,7,0,45],  damageByTier:[25,16,7,2,20], nearbyDamageByTier:[10,6,2,1,6], coreDecelerationByTier:[10,6.5,3,0,7], coreRepel:250 },
+  { name:'EF5', chance:5,  size:6.0, windMS:100,reward:5000, repel:100,repelByTier:[100,57.5,15,0,65],damageByTier:[40,26,12,3,30],nearbyDamageByTier:[20,12.5,5,1,12],coreDecelerationByTier:[15,10,5,2,10], coreRepel:500 },
 ];
 function applyTornadoEvolution(tornado, level, classNum, trend) {
   if (!Number.isFinite(level)) return;
@@ -6200,14 +6268,12 @@ const PROBE_COOLDOWN_TIME = 10.0;
 const PROBE_LIFETIME = 60;
 const probeMarkers = [];
 const MAX_RADAR_PROBES=3;
-function getOwnedRadarCount(){return (probeInventory.radar||0)+probeMarkers.filter(p=>p.probeType==='radar').length;}
 const PROBE_TYPES=[
   {id:'dot1',name:'Dot-1',cost:100,payout:600},
   {id:'dot5',name:'Dot-5',cost:200,payout:1200},
   {id:'twistX',name:'Twist-X',cost:750,payout:6000},
   {id:'radar',name:'Radar',cost:7500,payout:10000}
 ];
-const PROBE_HP_BY_TYPE = {dot1: 100,dot5: 125,twistX: 250,radar: 120};
 const PROBE_DAMAGE_BY_CLASS = {EF1: 2,EF2: 5,EF3: 7,EF4: 15,EF5: 20};
 const REPAIR_TIER_COST = 50;
 function getRepairCost() {
@@ -6216,8 +6282,66 @@ function getRepairCost() {
   const tier = Math.ceil(missingHealth / 10);
   return REPAIR_TIER_COST * (tier + 1);
 }
-const probeInventory={dot1:0,dot5:0,twistX:0,radar:0};
 let activeProbeType = 'dot1';
+const probeInventoryList = document.getElementById('probeInventoryList');
+const probeInventoryCapacity = document.getElementById('probeInventoryCapacity');
+function inventoryForVehicle(tierIndex = currentTierIndex) {
+  return vehicleStates[String(tierIndex)]?.probeInventory || [];
+}
+function getOwnedProbeCount(tierIndex = currentTierIndex) {
+  return inventoryForVehicle(tierIndex).length + probeMarkers.filter(p => p.vehicleTierIndex === tierIndex).length;
+}
+function getOwnedRadarCount(tierIndex = currentTierIndex) {
+  return inventoryForVehicle(tierIndex).filter(unit => unit.type === 'radar').length +
+    probeMarkers.filter(p => p.vehicleTierIndex === tierIndex && p.probeType === 'radar').length;
+}
+function renderProbeInventory() {
+  if (!probeInventoryList || !probeInventoryCapacity) return;
+  const tier = VEHICLE_TIERS[currentTierIndex];
+  const stock = inventoryForVehicle();
+  const deployed = probeMarkers.filter(p => p.vehicleTierIndex === currentTierIndex);
+  const owned = stock.length + deployed.length;
+  probeInventoryCapacity.textContent = `${owned} / ${tier.probeCapacity} · ${tier.name}`;
+  const rows = [
+    ...stock.map(unit => ({ unit, deployed: false })),
+    ...deployed.map(probe => ({ unit: { id: probe.inventoryId, type: probe.probeType, hp: probe.hp }, deployed: true }))
+  ];
+  const signature = rows.map(({ unit, deployed: isDeployed }) => `${unit.id}:${unit.type}:${Math.ceil(unit.hp)}:${isDeployed}`).join('|');
+  if (probeInventoryList.dataset.signature === signature) return;
+  probeInventoryList.dataset.signature = signature;
+  if (!rows.length) {
+    probeInventoryList.innerHTML = '<div class="probe-inventory-empty">No probes in this vehicle. Buy probes from the Probes menu.</div>';
+    return;
+  }
+  probeInventoryList.innerHTML = rows.map(({ unit, deployed: isDeployed }) => {
+    const type = PROBE_TYPES.find(probe => probe.id === unit.type);
+    const health = isDeployed ? `${Math.ceil(unit.hp)} HP` : '— HP';
+    const status = isDeployed ? 'ACTIVE' : 'INACTIVE';
+    const actions = isDeployed
+      ? '<div class="probe-inv-actions"><button type="button" class="probe-inv-deploy" disabled>DEPLOYED</button></div>'
+      : `<div class="probe-inv-actions"><button type="button" class="probe-inv-deploy" data-probe-unit="${unit.id}">DEPLOY</button><button type="button" class="probe-inv-delete" data-delete-probe-unit="${unit.id}" aria-label="Delete ${type?.name || unit.type}">DELETE</button></div>`;
+    return `<div class="probe-inventory-row${isDeployed ? ' is-deployed' : ''}"><span>${type?.name || unit.type}</span><span>${health}</span><span class="probe-inv-status">${status}</span>${actions}</div>`;
+  }).join('');
+}
+probeInventoryList?.addEventListener('click', event => {
+  const deleteButton = event.target.closest('[data-delete-probe-unit]');
+  if (deleteButton) {
+    const inventory = inventoryForVehicle();
+    const index = inventory.findIndex(unit => unit.id === deleteButton.dataset.deleteProbeUnit);
+    if (index >= 0) {
+      inventory.splice(index, 1);
+      queueSave(userId, snapshotForSave);
+      renderProbeInventory();
+      if (!document.getElementById('probeShop').classList.contains('hidden')) renderProbeShop();
+    }
+    return;
+  }
+  const button = event.target.closest('[data-probe-unit]');
+  if (!button) return;
+  const unit = inventoryForVehicle().find(item => item.id === button.dataset.probeUnit);
+  if (unit) tryDropProbe(unit.type, unit.id);
+});
+probeInventoryUiReady = true;
 const probeResearch = createProbeResearch({
   tornadoes,
   probeMarkers,
@@ -6228,203 +6352,51 @@ const probeResearch = createProbeResearch({
     if (p.networkId) networkSystem.finishProbe(p.networkId, reward);
   }
 });
-const pmat=(color,metalness,roughness,extra={})=>new THREE.MeshStandardMaterial({color,metalness,roughness,...extra});
-const pmesh=(parent,geo,mat,x=0,y=0,z=0,rx=0,ry=0,rz=0)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.rotation.set(rx,ry,rz);parent.add(m);return m;};
-const cylG=(rt,rb,h,s=10)=>new THREE.CylinderGeometry(rt,rb,h,s);
-const boxG=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
-const sphG=(r,s=10)=>new THREE.SphereGeometry(r,s,s);
-function buildDot1Probe(probe,darkMat,sensorMat,redMat){
-  const frameMat=pmat(0xf0b900,0.45,0.38);
-  const frameDarkMat=pmat(0x242729,0.65,0.3);
-  const tankMat=pmat(0x8d9294,0.4,0.45);
-  pmesh(probe,cylG(0.62,0.72,0.2,12),darkMat,0,0.1,0);
-  pmesh(probe,cylG(0.43,0.5,0.95,14),tankMat,0,0.65,0);
-  pmesh(probe,cylG(0.45,0.45,0.12,14),tankMat,0,1.16,0);
-  pmesh(probe,cylG(0.5,0.5,0.1,14),frameDarkMat,0,0.17,0);
-  for(const x of [-0.58,0.58])for(const z of [-0.48,0.48]){pmesh(probe,boxG(0.1,1.15,0.1),frameMat,x,0.62,z);pmesh(probe,boxG(0.28,0.08,0.28),frameDarkMat,x,0.06,z);}
-  for(const z of [-0.48,0.48])pmesh(probe,boxG(1.25,0.1,0.1),frameMat,0,1.12,z);
-  for(const x of [-0.58,0.58])pmesh(probe,boxG(0.1,0.1,0.96),frameMat,x,1.12,0);
-  pmesh(probe,boxG(1.3,0.1,0.1),frameMat,0,1.55,0);
-  pmesh(probe,boxG(0.1,0.1,1.0),frameMat,-0.58,1.55,0);
-  pmesh(probe,boxG(0.1,0.1,1.0),frameMat,0.58,1.55,0);
-  pmesh(probe,cylG(0.055,0.07,1.65),frameDarkMat,0,2.05,0);
-  const scanner=new THREE.Group();
-  scanner.position.set(0,2.82,0);
-  pmesh(scanner,boxG(1.55,0.09,0.09),frameDarkMat);
-  pmesh(scanner,sphG(0.1),sensorMat);
-  for(const x of [-0.65,0.65]){pmesh(scanner,boxG(0.28,0.06,0.06),frameDarkMat,x>0?x-0.14:x+0.14,0,0);pmesh(scanner,sphG(0.11),sensorMat,x,0,0);}
-  probe.add(scanner);
-  const sideSensorGroup=new THREE.Group();
-  sideSensorGroup.position.set(0,2.38,0);
-  pmesh(sideSensorGroup,boxG(1.25,0.08,0.08),frameDarkMat);
-  for(const x of [-0.52,0.52])pmesh(sideSensorGroup,cylG(0.12,0.12,0.14,12),sensorMat,x,0,0,0,0,Math.PI/2);
-  probe.add(sideSensorGroup);
-  pmesh(probe,cylG(0.035,0.035,0.65,8),frameDarkMat,0,3.42,0);
-  const antennaTip=pmesh(probe,sphG(0.08),redMat,0,3.78,0);
-  pmesh(probe,boxG(0.3,0.42,0.28),sensorMat,0.58,1.55,0.35);
-  pmesh(probe,cylG(0.18,0.2,0.65,12),tankMat,0.65,0.72,0.56);
-  pmesh(probe,cylG(0.2,0.2,0.06,12),frameDarkMat,0.65,1.08,0.56);
-  pmesh(probe,boxG(0.22,0.28,0.22),sensorMat,0,0.78,-0.52);
-  probe.userData.scanner=scanner;
-  probe.userData.sideSensorGroup=sideSensorGroup;
-  probe.userData.antennaTip=antennaTip;
-}
-function buildDot5Probe(probe,darkMat,redMat){
-  const redFrameMat=pmat(0xb5121b,0.5,0.32);
-  const redBodyMat=pmat(0xd21f26,0.18,0.42);
-  const silverMat=pmat(0xbfc3c4,0.72,0.28);
-  const blackMat=pmat(0x151719,0.65,0.3);
-  const whiteMat=pmat(0xe4e5e3,0.15,0.5);
-  pmesh(probe,cylG(0.58,0.68,0.2,12),darkMat,0,0.1,0);
-  pmesh(probe,cylG(0.43,0.5,0.92,16),redBodyMat,0,0.62,0);
-  pmesh(probe,cylG(0.5,0.5,0.1,16),redFrameMat,0,1.11,0);
-  pmesh(probe,new THREE.TorusGeometry(0.44,0.055,8,24),whiteMat,0,0.3,0,Math.PI/2,0,0);
-  pmesh(probe,new THREE.TorusGeometry(0.46,0.055,8,24),whiteMat,0,0.98,0,Math.PI/2,0,0);
-  const frame=new THREE.Group();
-  probe.add(frame);
-  for(const x of [-0.62,0.62])for(const z of [-0.48,0.48]){pmesh(frame,boxG(0.1,1.15,0.1),redFrameMat,x,0.62,z);pmesh(frame,boxG(0.27,0.08,0.27),blackMat,x,0.06,z);}
-  for(const z of [-0.48,0.48])pmesh(frame,boxG(1.34,0.1,0.1),redFrameMat,0,1.12,z);
-  for(const x of [-0.62,0.62])pmesh(frame,boxG(0.1,0.1,1.0),redFrameMat,x,1.12,0);
-  pmesh(probe,boxG(0.28,0.4,0.24),whiteMat,0.55,1.45,0.28);
-  pmesh(probe,cylG(0.08,0.08,0.06,10),blackMat,0.55,1.68,0.28);
-  pmesh(probe,cylG(0.045,0.06,1.85),blackMat,0,2.05,0);
-  pmesh(probe,boxG(0.06,1.05,0.06),blackMat,-0.18,1.8,0,0,0,-0.18);
-  pmesh(probe,boxG(0.06,1.05,0.06),blackMat,0.18,1.8,0,0,0,0.18);
-  const upperScanner=new THREE.Group();
-  upperScanner.position.set(0,2.9,0);
-  pmesh(upperScanner,boxG(1.75,0.08,0.08),blackMat);
-  pmesh(upperScanner,sphG(0.1),silverMat);
-  for(const x of [-0.78,0.78]){pmesh(upperScanner,boxG(0.3,0.055,0.055),blackMat,x>0?x-0.15:x+0.15,0,0);pmesh(upperScanner,sphG(0.105),blackMat,x,0,0);}
-  probe.add(upperScanner);
-  const windVane=new THREE.Group();
-  windVane.position.set(0,3.28,0);
-  pmesh(windVane,boxG(1.35,0.055,0.055),blackMat);
-  pmesh(windVane,sphG(0.09),silverMat);
-  pmesh(windVane,boxG(0.42,0.3,0.045),blackMat,0.55,0.1,0);
-  pmesh(windVane,sphG(0.08),blackMat,-0.62,0,0);
-  probe.add(windVane);
-  const lowerScanner=new THREE.Group();
-  lowerScanner.position.set(0,2.48,0);
-  pmesh(lowerScanner,boxG(1.3,0.07,0.07),blackMat);
-  for(const x of [-0.55,0.55])pmesh(lowerScanner,cylG(0.1,0.1,0.13,10),silverMat,x,0,0,0,0,Math.PI/2);
-  probe.add(lowerScanner);
-  pmesh(probe,cylG(0.025,0.025,0.55,8),blackMat,0,3.72,0);
-  const antennaTip=pmesh(probe,sphG(0.075),redMat,0,4.02,0);
-  const fan=new THREE.Group();
-  fan.position.set(0,2.9,0.02);
-  pmesh(fan,sphG(0.09),silverMat);
-  for(let i=0;i<3;i++)pmesh(fan,boxG(0.62,0.045,0.08),blackMat,0.31,0,0,0,0,i*Math.PI*2/3);
-  probe.add(fan);
-  probe.userData.fan=fan;
-  probe.userData.scanner=upperScanner;
-  probe.userData.windVane=windVane;
-  probe.userData.lowerScanner=lowerScanner;
-  probe.userData.antennaTip=antennaTip;
-}
-function buildTwistXProbe(probe,bodyMat,darkMat,sensorMat){
-  pmesh(probe,cylG(0.62,0.72,0.18,12),darkMat,0,0.09,0);
-  pmesh(probe,cylG(0.32,0.4,0.85,12),bodyMat,0,0.58,0);
-  pmesh(probe,cylG(0.37,0.37,0.08,12),darkMat,0,0.25,0);
-  const upperBand=pmesh(probe,cylG(0.35,0.35,0.08,12),darkMat,0,0.9,0);
-  pmesh(probe,cylG(0.065,0.08,1.75),darkMat,0,1.85,0);
-  pmesh(probe,cylG(0.2,0.24,0.28,12),bodyMat,0,2.7,0);
-  const topCap=pmesh(probe,cylG(0.24,0.24,0.07,12),darkMat,0,2.87,0);
-  const scanner=new THREE.Group();
-  scanner.position.set(0,2.35,0);
-  pmesh(scanner,boxG(1.55,0.1,0.1),darkMat);
-  for(const x of [-0.7,0.7]){pmesh(scanner,cylG(0.16,0.16,0.1,12),sensorMat,x,0,0,Math.PI/2,0,0);pmesh(scanner,cylG(0.11,0.11,0.08,12),darkMat,x,0.08,0,Math.PI/2,0,0);}
-  probe.add(scanner);
-  pmesh(probe,boxG(1.3,0.1,0.1),darkMat,-0.45,2.7,0);
-  pmesh(probe,cylG(0.15,0.15,0.12,12),sensorMat,-1.08,2.7,0,Math.PI/2,0,0);
-  pmesh(probe,cylG(0.1,0.1,0.08,12),darkMat,-1.08,2.78,0,Math.PI/2,0,0);
-  pmesh(probe,boxG(0.95,0.08,0.08),darkMat,0.55,1.0,0);
-  pmesh(probe,cylG(0.14,0.14,0.1,12),sensorMat,1.05,1.0,0,Math.PI/2,0,0);
-  pmesh(probe,cylG(0.09,0.09,0.07,12),darkMat,1.05,1.08,0,Math.PI/2,0,0);
-  const cableMat=pmat(0x202326,0.35,0.55);
-  for(const x of [-0.38,0.38])pmesh(probe,cylG(0.018,0.018,1.35,6),cableMat,x,1.45,0);
-  const beamMat=pmat(0x55ffff,0,1,{emissive:0x00ffff,emissiveIntensity:1.5,transparent:true,opacity:0.3});
-  for(const x of [-0.45,0.45])pmesh(probe,cylG(0.018,0.018,1.2,8),beamMat,x,0.72,0);
-  probe.userData.scanner=scanner;
-  probe.userData.antennaTip=topCap;
-  probe.userData.sensorRing=upperBand;
-}
-function buildRadarProbe(probe,redMat){
-  const housingMat=pmat(0x444444,0.6,0.35);
-  const dishMat=pmat(0x888888,0.5,0.3);
-  const darkMat=pmat(0x1a1d20,0.75,0.32);
-  const sensorMat=new THREE.MeshStandardMaterial({color:0x55ffff,emissive:0x00ffff,emissiveIntensity:2});
-  const d120=THREE.MathUtils.degToRad(120);
-  pmesh(probe,cylG(0.55,0.7,0.28,16),darkMat,0,0.14,0);
-  pmesh(probe,cylG(0.38,0.48,0.55,12),housingMat,0,0.55,0);
-  const radarGroup=new THREE.Group();
-  radarGroup.name='radarDishGroup';
-  radarGroup.position.y=0.75;
-  probe.add(radarGroup);
-  pmesh(radarGroup,cylG(0.3,0.3,0.18,12),darkMat,0,0.1,0);
-  pmesh(radarGroup,cylG(0.07,0.09,0.75,8),darkMat,0,0.52,0);
-  for(const x of [-0.3,0.3])pmesh(radarGroup,boxG(0.1,0.4,0.14),darkMat,x,0.9,0);
-  pmesh(radarGroup,cylG(0.045,0.045,0.7,8),darkMat,0,0.9,0,0,0,Math.PI/2);
-  pmesh(radarGroup,cylG(0.72,0.72,0.1,20),dishMat,0,1.05,-0.2,d120,0,0);
-  pmesh(radarGroup,new THREE.TorusGeometry(0.72,0.045,6,20),housingMat,0,1.05,-0.2,d120,0,0);
-  pmesh(radarGroup,cylG(0.035,0.035,0.55,8),darkMat,0,1.3,-0.48,d120,0,0);
-  pmesh(radarGroup,new THREE.ConeGeometry(0.1,0.2,10),housingMat,0,1.48,-0.62,d120,0,0);
-  for(const side of [-1,1])pmesh(radarGroup,cylG(0.025,0.025,0.65,6),darkMat,side*0.25,1.08,-0.35,d120,0,side*THREE.MathUtils.degToRad(12));
-  const statusLight=pmesh(probe,sphG(0.08,8),sensorMat,0,0.72,-0.4);
-  pmesh(probe,cylG(0.025,0.035,0.65,8),darkMat,-0.28,1.15,0);
-  const antennaTip=pmesh(probe,sphG(0.06,8),redMat,-0.28,1.5,0);
-  probe.userData.radarGroup=radarGroup;
-  probe.userData.statusLight=statusLight;
-  probe.userData.antennaTip=antennaTip;
-}
-function createTornadoProbe(position,inCore){
-  const probe=new THREE.Group();
-  const bodyMat=new THREE.MeshStandardMaterial({color:0x303840,metalness:0.8,roughness:0.28});
-  const darkMat=new THREE.MeshStandardMaterial({color:0x11161a,metalness:0.65,roughness:0.35});
-  const sensorMat=new THREE.MeshStandardMaterial({color:inCore?0x35ff88:0x777f86,emissive:inCore?0x20ff70:0x111111,emissiveIntensity:inCore?2.5:0.5});
-  const redMat=new THREE.MeshStandardMaterial({color:0xff2222,emissive:0xff0000,emissiveIntensity:2});
-  if(activeProbeType==='dot1')buildDot1Probe(probe,darkMat,sensorMat,redMat);
-  else if(activeProbeType==='dot5')buildDot5Probe(probe,darkMat,redMat);
-  else if(activeProbeType==='twistX')buildTwistXProbe(probe,bodyMat,darkMat,sensorMat);
-  else if(activeProbeType==='radar')buildRadarProbe(probe,redMat);
-  probe.position.copy(position);
-  probe.position.y=0;
-  probe.rotation.y=Math.random()*Math.PI*2;
-  return probe;
-}
-function tryDropProbe(){
+function tryDropProbe(probeType = activeProbeType, inventoryId = null){
   if(probeCooldown>0)return;
-  if(activeProbeType==='radar'){
-    const activeRadarCount=probeMarkers.filter(p=>p.probeType==='radar').length;
-    if(activeRadarCount>=MAX_RADAR_PROBES){document.getElementById('probeStatus').textContent='Max 3 Radar probes deployed';return;}
-  }
-  if(probeInventory[activeProbeType]<=0){document.getElementById('probeStatus').textContent='Buy a probe in shop';return;}
-  const marker=createTornadoProbe(vehicle.position.clone(),false);
-  probeInventory[activeProbeType]-=1;
+  const inventory = inventoryForVehicle();
+  const unitIndex = inventoryId
+    ? inventory.findIndex(unit => unit.id === inventoryId)
+    : inventory.findIndex(unit => unit.type === probeType);
+  if (unitIndex < 0) return;
+  const [unit] = inventory.splice(unitIndex, 1);
+  activeProbeType = unit.type;
+  const marker=buildProbe(unit.type);
+  marker.position.copy(vehicle.position);
+  marker.position.y=0;
+  marker.rotation.y=Math.random()*Math.PI*2;
   probeCooldown=PROBE_COOLDOWN_TIME;
   scene.add(marker);
   const probeEntry={
-    mesh:marker, tornado:null, probeType:activeProbeType,
-    hp:PROBE_HP_BY_TYPE[activeProbeType], maxHp:PROBE_HP_BY_TYPE[activeProbeType],
+    mesh:marker, tornado:null, probeType:unit.type, inventoryId:unit.id, vehicleTierIndex:currentTierIndex,
+    hp:unit.hp, maxHp:PROBE_HP_BY_TYPE[unit.type],
     earnings:0, blink:Math.random()*Math.PI*2,
-    lifetime:probeResearch.specs[activeProbeType]?probeResearch.specs[activeProbeType].life:PROBE_LIFETIME,
+    lifetime:probeResearch.specs[unit.type]?probeResearch.specs[unit.type].life:PROBE_LIFETIME,
     payoutTimer:0,
   };
   probeEntry.networkId = `${userId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  networkSystem.deployProbe(probeEntry.networkId, activeProbeType, marker.position.x, marker.position.z);
+  networkSystem.deployProbe(probeEntry.networkId, unit.type, marker.position.x, marker.position.z);
   probeMarkers.push(probeEntry);
   probeResearch.attach(probeEntry);
   queueSave(userId,snapshotForSave);
+  renderProbeInventory();
 }
-function retrieveProbe(p){
+function removeDeployedProbe(p, reason){
   const idx=probeMarkers.indexOf(p);
   if(idx<0)return false;
-  probeResearch.finish(p,'retrieved');
+  probeResearch.finish(p,reason);
   scene.remove(p.mesh);
   probeMarkers.splice(idx,1);
   networkSystem.removeProbe(p.networkId);
-  if(totalProbeCount()<VEHICLE_TIERS[currentTierIndex].probeCapacity)probeInventory[p.probeType]+=1;
+  if(reason!=='destroyed'&&p.hp>0){
+    vehicleStates[String(p.vehicleTierIndex)]?.probeInventory.push({id:p.inventoryId,type:p.probeType,hp:p.hp});
+  }
+  queueSave(userId,snapshotForSave);
+  renderProbeInventory();
+  if(!document.getElementById('probeShop').classList.contains('hidden'))renderProbeShop();
   return true;
 }
+function retrieveProbe(p){return removeDeployedProbe(p,'retrieved');}
 function tryRetrieveNearestProbe(){
   const p=probeResearch.nearestRetrievable();
   if(p)retrieveProbe(p);
@@ -6433,21 +6405,20 @@ function updateCoinsUI() {
   document.getElementById('coinCount').textContent = coins; 
   queueSave(userId, snapshotForSave);
 }
-function totalProbeCount() { return Object.values(probeInventory).reduce((total, count) => total + count, 0); }
 function renderProbeShop(){
   const capacity=VEHICLE_TIERS[currentTierIndex].probeCapacity;
-  document.getElementById('probeShopCapacity').textContent=`Capacity: ${totalProbeCount()} / ${capacity} probes · Active: ${PROBE_TYPES.find(probe=>probe.id===activeProbeType).name}`;
+  document.getElementById('probeShopCapacity').textContent=`Capacity: ${getOwnedProbeCount()} / ${capacity} probes · Active: ${PROBE_TYPES.find(probe=>probe.id===activeProbeType).name}`;
   const shopList=document.getElementById('probeShopList');
   shopList.innerHTML='';
   PROBE_TYPES.forEach(probe=>{
     const card=document.createElement('div');
     card.className='probeCard'+(probe.id===activeProbeType?' active':'');
-    const atCapacity=totalProbeCount()>=capacity;
+    const atCapacity=getOwnedProbeCount()>=capacity;
     const radarLimitReached=probe.id==='radar'&&getOwnedRadarCount()>=MAX_RADAR_PROBES;
     const cannotBuy=atCapacity||radarLimitReached||coins<probe.cost;
     card.innerHTML=`
       <h3>${probe.name}</h3>
-      <p>Owned: ${probeInventory[probe.id]}</p>
+      <p>Owned: ${inventoryForVehicle().filter(unit=>unit.type===probe.id).length} in stock · ${probeMarkers.filter(p=>p.vehicleTierIndex===currentTierIndex&&p.probeType===probe.id).length} deployed</p>
       <p>Cost: ${probe.cost} coins</p>
       <p>Data value: x${(probeResearch.specs[probe.id]||{dataValue:1}).dataValue.toFixed(2)} · Battery: ${(probeResearch.specs[probe.id]||{life:60}).life}s</p>
       <p>Earns from data quality</p>
@@ -6462,10 +6433,11 @@ function renderProbeShop(){
     card.querySelector('button').addEventListener('click',()=>{
       activeProbeType=probe.id;
       probeResearch.preview(activeProbeType);
-      if(totalProbeCount()<capacity&&coins>=probe.cost&&!radarLimitReached){
+      if(getOwnedProbeCount()<capacity&&coins>=probe.cost&&!radarLimitReached){
         coins-=probe.cost;
-        probeInventory[probe.id]+=1;
+        inventoryForVehicle().push(createProbeInventoryUnit(probe.id));
         updateCoinsUI();
+        renderProbeInventory();
       }
       renderProbeShop();
     });
@@ -6620,7 +6592,6 @@ let lastPointerX = 0;
 let lastPointerY = 0;
 window.addEventListener('keydown', (e) => {if(!gameReady)return;keys[e.code] = true;if (e.code === 'Space') tryDropProbe();if (e.code === 'KeyE') tryRetrieveNearestProbe();});
 window.addEventListener('keyup', (e) => { if (gameReady) keys[e.code] = false; });
-document.getElementById('probeButton').addEventListener('click', tryDropProbe);
 const joystick = document.getElementById('joystick');
 const joystickKnob = document.getElementById('joystickKnob');
 let joystickPointerId = null;
@@ -7477,15 +7448,14 @@ function updateTornadoLifecycle(tornado, dt) {
   }
   tornado.lifecycleStrength = THREE.MathUtils.clamp(tornado.touchdownProgress * (1 - tornado.liftProgress), 0, 1);
 }
+let vehicleStateSaveTimer = 0;
 function updateProbes(dt){
-  if(probeCooldown>0)probeCooldown-=dt;
-  if(probeInventory[activeProbeType]<=0)probeStatus.textContent='Buy a probe in shop';
-  else if(probeCooldown>0)probeStatus.textContent=`Probe cooldown: ${probeCooldown.toFixed(1)}s`;
-  else probeStatus.textContent='Probe ready';
+  if(probeCooldown>0)probeCooldown=Math.max(0,probeCooldown-dt);
   for(let i=probeMarkers.length-1;i>=0;i--){
     const p=probeMarkers[i];
     p.lifetime-=dt;
-  if(p.lifetime<=0){probeResearch.finish(p,'expired');scene.remove(p.mesh);probeMarkers.splice(i,1);networkSystem.removeProbe(p.networkId);continue;}    probeResearch.sample(p,dt);
+    if(p.lifetime<=0){removeDeployedProbe(p,'expired');continue;}
+    probeResearch.sample(p,dt);
     if(p.probeType==='radar'){
       if(p.mesh.userData.radarGroup)p.mesh.userData.radarGroup.rotation.y+=dt*1.8;
       if(p.mesh.userData.statusLight){p.blink=(p.blink||0)+dt*4;p.mesh.userData.statusLight.material.emissiveIntensity=1.5+Math.sin(p.blink)*1.2;}
@@ -7494,19 +7464,30 @@ function updateProbes(dt){
     }
     const tornado=probeResearch.activeTornado(p);
     if(!tornado){
-      if(probeResearch.shouldEnd(p)){probeResearch.finish(p,'complete');scene.remove(p.mesh);probeMarkers.splice(i,1);networkSystem.removeProbe(p.networkId);}
+      if(probeResearch.shouldEnd(p))removeDeployedProbe(p,'complete');
       continue;
     }
     const closestDistance=p.research.cur.dist;
     const depth=THREE.MathUtils.clamp(1-closestDistance/tornado.dangerRadius,0,1);
     const baseDamage=PROBE_DAMAGE_BY_CLASS[tornado.class.name]||5;
     p.hp-=(baseDamage+depth*baseDamage*2)*dt;
-    if(p.hp<=0){probeResearch.finish(p,'destroyed');scene.remove(p.mesh);probeMarkers.splice(i,1);networkSystem.removeProbe(p.networkId);continue;}    if(p.mesh.userData.sensorRing)p.mesh.userData.sensorRing.rotation.z+=dt*1.5;
+    if(p.hp<=0){removeDeployedProbe(p,'destroyed');continue;}
+    if(p.mesh.userData.sensorRing)p.mesh.userData.sensorRing.rotation.z+=dt*1.5;
     if(p.mesh.userData.antennaTip){p.blink=(p.blink||0)+dt*5;p.mesh.userData.antennaTip.material.emissiveIntensity=1.5+Math.sin(p.blink)*0.8;}
     if(p.mesh.userData.fan)p.mesh.userData.fan.rotation.y+=dt*8;
     if(p.mesh.userData.scanner)p.mesh.userData.scanner.rotation.y+=dt*3;
   }
   probeResearch.updateUI(dt);
+  renderProbeInventory();
+  if(playerSaveLoaded){
+    vehicleStateSaveTimer+=dt;
+    if(vehicleStateSaveTimer>=8){
+      vehicleStateSaveTimer=0;
+      const state=vehicleStates[String(currentTierIndex)];
+      if(state){state.health=vehicle.health;state.fuel=fuelSystem.getTierFuel(currentTierIndex);}
+      queueSave(userId,snapshotForSave);
+    }
+  }
 }
 const hudEls={
   coinValue:document.getElementById('coinCount'),
@@ -8249,6 +8230,25 @@ function getRadarDishGroup(){
   return cachedRadarDishGroup;
 }
 function snapshotForSave(){
+  const savedVehicleStates = {};
+  for (let i = 0; i < VEHICLE_TIERS.length; i++) {
+    const state = vehicleStates[String(i)];
+    const inventory = state.probeInventory.map(unit => ({ ...unit }));
+    for (const probe of probeMarkers) {
+      if (probe.vehicleTierIndex === i && probe.hp > 0) {
+        inventory.push({ id: probe.inventoryId, type: probe.probeType, hp: probe.hp });
+      }
+    }
+    savedVehicleStates[String(i)] = {
+      fuel: i === currentTierIndex ? fuelSystem.getTierFuel(i) : state.fuel,
+      health: i === currentTierIndex ? vehicle.health : state.health,
+      probeInventory: inventory
+    };
+  }
+  const legacyInventory = Object.fromEntries(PROBE_TYPE_IDS.map(type => [
+    type,
+    inventoryForVehicle().filter(unit => unit.type === type).length + probeMarkers.filter(p => p.vehicleTierIndex === currentTierIndex && p.probeType === type).length
+  ]));
   return{
     level:1,
     money:coins,
@@ -8256,7 +8256,8 @@ function snapshotForSave(){
     currentTierIndex,
     vehicleHealth:vehicle.health,
     redeemedCodes,
-    probeInventory,
+    probeInventory:legacyInventory,
+    vehicleStates:savedVehicleStates,
     extra:{ vehicleTierOrderVersion: VEHICLE_TIER_ORDER_VERSION }
   };
 }
@@ -8274,9 +8275,18 @@ const devSidebar=document.getElementById('devSidebar');
 const devEf6Button=document.getElementById('devEf6Button');
 
 const devTornadoButtons = document.getElementById('devTornadoButtons');
+function isDevHudEnabled() {
+  if (hasDevVehicleAccess()) return true;
+  try {
+    return new URLSearchParams(location.search).has('dev') || localStorage.getItem('stormDev') === '1';
+  } catch {
+    return false;
+  }
+}
 function mountDevControls() {
   if (!devSidebarTab || !devSidebar || !devEf6Button || !devTornadoButtons) return;
-  const enabled = hasDevVehicleAccess();
+  const enabled = isDevHudEnabled();
+  document.getElementById('stormHud')?.classList.toggle('no-dev', !enabled);
   devSidebarTab.style.display = enabled ? '' : 'none';
   devSidebar.style.display = enabled ? '' : 'none';
   if (!enabled || devTornadoButtons.childElementCount) return;

@@ -10,6 +10,18 @@ class ProbeInventory(BaseModel):
     radar: int = 0
 
 
+class ProbeUnit(BaseModel):
+    id: str
+    type: str
+    hp: float
+
+
+class VehicleState(BaseModel):
+    fuel: float = 0
+    health: float = 100
+    probeInventory: list[ProbeUnit] = Field(default_factory=list)
+
+
 class PlayerData(BaseModel):
     level: int = 1
     money: int = 2000
@@ -24,6 +36,7 @@ class PlayerData(BaseModel):
     probeInventory: ProbeInventory = Field(
         default_factory=ProbeInventory
     )
+    vehicleStates: dict[str, VehicleState] = Field(default_factory=dict)
     extra: dict[str, Any] = Field(
         default_factory=dict
     )

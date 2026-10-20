@@ -7,7 +7,7 @@ export const PROBE_SPECS={
   twistX:{dataValue:1.10,life:250,label:'Twist-X'},
   radar:{dataValue:2,life:120,label:'Radar',remote:true}
 };
-const RADAR_PROBE_RANGE=800;
+const RADAR_PROBE_RANGE=1200;
 const RADAR_QUALITY_CAP=100;
 const RADAR_QUALITY_TIME=90;
 const PROBE_REWARD_MULTIPLIER=2;

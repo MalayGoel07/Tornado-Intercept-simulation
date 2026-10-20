@@ -60,9 +60,9 @@ PLAYER_SAFE_SPAWN_RADIUS = 200.0    # do not touch a tornado down on top of a pl
 
 TORNADO_CLASSES = [
     {"name": "EF1", "chance": 15, "size": 1.0},
-    {"name": "EF2", "chance": 25, "size": 1.5},
+    {"name": "EF2", "chance": 20, "size": 1.5},
     {"name": "EF3", "chance": 35, "size": 2.5},
-    {"name": "EF4", "chance": 20, "size": 4.0},
+    {"name": "EF4", "chance": 25, "size": 4.0},
     {"name": "EF5", "chance": 5, "size": 6.0},
 ]
 TORNADO_APPEARANCE_TYPES = ("cone", "wedge", "multiple-vortex", "hp")

@@ -1,9 +1,9 @@
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
-# Mirrors TORNADO_PROBE_RADIUS in main.js - the zone in which a deployed
-# probe is meaningfully "in the storm" for reward purposes.
+# Physical probes need close storm exposure; Radar probes use their longer scan range.
 PROBE_RADIUS_BASE = 44.5
+RADAR_PROBE_RANGE = 1200.0
 
 # Mirrors the .reward field on TORNADO_CLASSES in main.js.
 TORNADO_CLASS_REWARD = {
@@ -22,6 +22,15 @@ CLASS_RANK = {
     "EF4": 4,
     "EF5": 5,
     "EF6": 6,
+}
+
+RADAR_REWARDS = {
+    "EF1": 5000,
+    "EF2": 10000,
+    "EF3": 15000,
+    "EF4": 20000,
+    "EF5": 25000,
+    "EF6": 50000,
 }
 
 # Mirrors PROBE_SPECS[...].dataValue in probeResearch.js.
@@ -87,7 +96,11 @@ class ProbeRoom:
                     nearest = t
             if nearest is None:
                 continue
-            exposure_radius = PROBE_RADIUS_BASE * nearest.size
+            exposure_radius = (
+                RADAR_PROBE_RANGE
+                if p.probe_type == "radar"
+                else PROBE_RADIUS_BASE * nearest.size
+            )
             if nearest_dist <= exposure_radius:
                 p.exposure_seconds += dt
                 rank = CLASS_RANK.get(nearest.class_name, 0)
@@ -97,6 +110,15 @@ class ProbeRoom:
     def compute_reward_cap(self, probe: ProbeInfo) -> float:
         if not probe.max_class_seen:
             return 0.0
+
+        if probe.probe_type == "radar":
+            radar_target = RADAR_REWARDS.get(probe.max_class_seen, 0)
+            rank = CLASS_RANK.get(probe.max_class_seen, 0)
+            quality = min(1.0, probe.exposure_seconds / 90.0) * (
+                0.4 + 0.6 * min(1.0, rank / 5.0)
+            )
+            return radar_target * PROBE_REWARD_MULTIPLIER * quality
+
         quality = min(1.0, probe.exposure_seconds / QUALITY_TARGET_SECONDS)
         tornado_reward = TORNADO_CLASS_REWARD.get(probe.max_class_seen, 0)
         data_value = PROBE_DATA_VALUE.get(probe.probe_type, 0.9)

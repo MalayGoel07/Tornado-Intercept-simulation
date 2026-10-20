@@ -279,6 +279,13 @@ export function createFuelSystem({
     drawMinimapMarkers,
     getFuelFraction: () => currentState().fuel / Math.max(currentStats().fuelCapacity, .001),
     isOutOfFuel: () => currentState().fuel <= 0,
+    getTierFuel: (i) => fuelStateByTier[i]?.fuel ?? 0,
+    setTierFuel: (i, value) => {
+      if (!fuelStateByTier[i]) return;
+      const capacity = getFuelStats(vehicleTiers[i]).fuelCapacity;
+      fuelStateByTier[i].fuel = THREE.MathUtils.clamp(Number(value) || 0, 0, capacity);
+      if (i === getTierIndex()) updateFuelHUD();
+    },
     setTierFuelCapacity,
     setTierFuelEfficiency,
     setTierEmergencyReserve,
