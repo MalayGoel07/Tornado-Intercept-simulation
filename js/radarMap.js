@@ -179,6 +179,8 @@ export function createRadarMap(cfg) {
   const stations = [];
   const cells = [];
   const serverRadarCells = new Map();
+  const SERVER_CELL_MERGE_DURATION = 10;
+  const SERVER_CELL_MERGE_MARGIN = 60;
   const cellByTornado = new WeakMap();
   const firstSeen = new WeakMap();
   const seeds = new WeakMap();
@@ -315,6 +317,26 @@ export function createRadarMap(cfg) {
       c.x = lerp(c.x, tx, b); c.z = lerp(c.z, tz, b);
       if (dt > 0) { c.vx = lerp(c.vx, (c.x - px) / dt, 0.2); c.vz = lerp(c.vz, (c.z - pz) / dt, 0.2); }
     }
+    // The server removes the smaller cell as soon as two supercells collide.
+    // Keep its radar return and blend it into the surviving, larger cell so
+    // the map shows the collision instead of an abrupt disappearance.
+    for (const c of cells) {
+      if (!c.serverCell || c.seen || c.mergeTarget || c.level < 0.03) continue;
+      let target = null, bestDistance = Infinity;
+      for (const candidate of cells) {
+        if (candidate === c || !candidate.serverCell || !candidate.seen || candidate.radius < c.radius * 0.9) continue;
+        const distance = Math.hypot(c.x - candidate.x, c.z - candidate.z);
+        if (distance <= c.radius + candidate.radius + SERVER_CELL_MERGE_MARGIN && distance < bestDistance) {
+          target = candidate;
+          bestDistance = distance;
+        }
+      }
+      if (target) {
+        c.mergeTarget = target;
+        c.mergeElapsed = 0;
+      }
+    }
+
     for (let i = cells.length - 1; i >= 0; i--) {
       const c = cells[i];
       if (c.ambient) {
@@ -325,7 +347,21 @@ export function createRadarMap(cfg) {
           cells.splice(i, 1); spawnAmbientCell(false); continue;
         }
       } else if (!c.seen) {
-        c.tornado = null; c.target = 0; c.x += c.vx * dt; c.z += c.vz * dt;
+        c.tornado = null; c.target = 0;
+        if (c.mergeTarget) {
+          if (!cells.includes(c.mergeTarget)) c.mergeTarget = null;
+          else {
+            c.mergeElapsed += dt;
+            const progress = clamp(c.mergeElapsed / SERVER_CELL_MERGE_DURATION, 0, 1);
+            const eased = progress * progress * (3 - 2 * progress);
+            c.x = lerp(c.x, c.mergeTarget.x, Math.min(1, dt * 1.5));
+            c.z = lerp(c.z, c.mergeTarget.z, Math.min(1, dt * 1.5));
+            c.level *= Math.exp(-dt / Math.max(0.01, SERVER_CELL_MERGE_DURATION * (1 - eased * 0.55)));
+            if (progress >= 1 || c.level < 0.02) { cells.splice(i, 1); continue; }
+          }
+        } else {
+          c.x += c.vx * dt; c.z += c.vz * dt;
+        }
         if (c.level < 0.02) { cells.splice(i, 1); continue; }
       }
       const rate = c.target > c.level ? 1 / 3 : 1 / 6;

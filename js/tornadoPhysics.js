@@ -38,21 +38,21 @@ const wrapPi = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.P
 // ---------------------------------------------------------------------------------------------
 export const VEHICLE_PHYSICS = [
   { name: 'Sedan', mass: 1600, L: 4.8, W: 1.9, H: 1.5, cgH: 0.55, cpH: 0.80, Af: 2.2, As: 6.4, Ap: 8.4,
-    CdF: 0.40, CdS: 1.25, CdV: 1.1, Cl: 0.40, armor: { thr: 400, perHP: 2500 }, impact: { e0: 10, perHP: 1.3 }, anchor: null },
+    CdF: 0.40, CdS: 1.25, CdV: 2.10, Cl: 0.50, armor: { thr: 400, perHP: 2500 }, impact: { e0: 10, perHP: 1.3 }, anchor: null },
   { name: 'Probe Truck', mass: 3500, L: 6.2, W: 2.2, H: 2.7, cgH: 1.05, cpH: 1.35, Af: 4.9, As: 15, Ap: 13,
-    CdF: 0.60, CdS: 1.30, CdV: 1.1, Cl: 0.34, armor: { thr: 1200, perHP: 4500 }, impact: { e0: 14, perHP: 2.0 }, anchor: null },
-  { name: 'AIV', mass: 9000, L: 6.7, W: 2.6, H: 2.3, cgH: 1.0, cpH: 1.15, Af: 5.6, As: 14.5, Ap: 17,
-    CdF: 0.60, CdS: 1.30, CdV: 1.1, Cl: 0.25, armor: { thr: 6000, perHP: 9000 }, impact: { e0: 20, perHP: 3.5 },
-    anchor: { type: 'spikes', n: 4, hold: 1.05, pull: 0.50, contact: 0.55, spread: 0.32, slipFrac: 0.38, failScale: 1, baseMul: 1.2 } },
-  { name: 'TIV', mass: 7500, L: 6.4, W: 2.5, H: 2.2, cgH: 0.95, cpH: 1.10, Af: 5.0, As: 13.5, Ap: 15.5,
-    CdF: 0.55, CdS: 1.30, CdV: 1.1, Cl: 0.25, armor: { thr: 9000, perHP: 12000 }, impact: { e0: 22, perHP: 4 },
-    anchor: { type: 'spikes', n: 4, hold: 1.45, pull: 0.60, contact: 0.55, spread: 0.30, slipFrac: 0.38, failScale: 1, baseMul: 1.15 } },
+    CdF: 0.60, CdS: 1.30, CdV: 2.40, Cl: 0.38, armor: { thr: 1200, perHP: 4500 }, impact: { e0: 14, perHP: 2.0 }, anchor: null },
+  { name: 'AIV', mass: 10000, L: 6.7, W: 2.6, H: 2.3, cgH: 1.0, cpH: 1.15, Af: 5.6, As: 14.5, Ap: 17,
+    CdF: 0.60, CdS: 1.30, CdV: 3.70, Cl: 0.25, armor: { thr: 6000, perHP: 9000 }, impact: { e0: 20, perHP: 3.5 },
+    anchor: { type: 'spikes', n: 4, hold: 1.05, pull: 0.05, contact: 0.55, spread: 0.32, slipFrac: 0.38, failScale: 1, baseMul: 1.2 } },
+  { name: 'TIV', mass: 13000, L: 6.4, W: 2.5, H: 2.2, cgH: 0.95, cpH: 1.10, Af: 5.0, As: 13.5, Ap: 15.5,
+    CdF: 0.55, CdS: 1.30, CdV: 3.30, Cl: 0.14, armor: { thr: 9000, perHP: 12000 }, impact: { e0: 22, perHP: 4 },
+    anchor: { type: 'spikes', n: 4, hold: 1.45, pull: 0.10, contact: 0.55, spread: 0.30, slipFrac: 0.38, failScale: 1, baseMul: 1.15 } },
   { name: 'Dow-6', mass: 14000, L: 8.9, W: 2.9, H: 3.4, cgH: 1.5, cpH: 1.9, Af: 8, As: 24, Ap: 24,
-    CdF: 0.70, CdS: 1.30, CdV: 1.1, Cl: 0.22, armor: { thr: 3000, perHP: 7000 }, impact: { e0: 18, perHP: 2.5 },
+    CdF: 0.70, CdS: 1.30, CdV: 6.40, Cl: 0.30, armor: { thr: 3000, perHP: 7000 }, impact: { e0: 18, perHP: 2.5 },
     anchor: { type: 'pads', n: 4, hold: 0.60, pull: 0.0, contact: 0.78, spread: 0.08, slipFrac: 0.85, failScale: 0.15, baseMul: 1.6 } },
-  { name: 'DIV', mass: 9000, L: 6.4, W: 2.5, H: 2.2, cgH: 0.95, cpH: 1.10, Af: 5.0, As: 13.5, Ap: 15.5,
-    CdF: 0.55, CdS: 1.30, CdV: 1.1, Cl: 0.22, armor: { thr: 18000, perHP: 30000 }, impact: { e0: 40, perHP: 14 },
-    anchor: { type: 'spikes', n: 4, hold: 2.2, pull: 1.0, contact: 0.55, spread: 0.25, slipFrac: 0.42, failScale: 0.7, baseMul: 1.25 } }
+  { name: 'DIV', mass: 20000, L: 6.4, W: 2.5, H: 2.2, cgH: 0.95, cpH: 1.10, Af: 5.0, As: 13.5, Ap: 15.5,
+    CdF: 0.55, CdS: 1.30, CdV: 1.80, Cl: 0.18, armor: { thr: 18000, perHP: 30000 }, impact: { e0: 40, perHP: 14 },
+    anchor: { type: 'spikes', n: 4, hold: 3.0, pull: 0.12, contact: 0.55, spread: 0.25, slipFrac: 0.35, failScale: 0.5, baseMul: 1.3 } }
 ];
 for (const p of VEHICLE_PHYSICS) {
   p.halfTrack = p.W * 0.42;
@@ -62,7 +62,7 @@ for (const p of VEHICLE_PHYSICS) {
   p.Iy = p.mass * (p.L * p.L + p.W * p.W) / 12 * 1.15;
 }
 
-const WIND_FALLBACK = { EF0: 30, EF1: 43, EF2: 54, EF3: 67, EF4: 83, EF5: 100, EF6: 140 };
+const WIND_FALLBACK = { EF0: 30, EF1: 38, EF2: 54, EF3: 67, EF4: 83, EF5: 100, EF6: 140 };
 
 // ---------------------------------------------------------------------------------------------
 //  Wind field of one tornado, added into `acc`.  `dom` remembers the strongest contributor.
@@ -83,7 +83,9 @@ function addVortexWind(t, px, py, pz, acc, dom) {
   const hv = (1 - 0.45 * sstep(zr, 0.4, 1.2)) * (1 - sstep(zr, 1.2, 2.2));
   const vt = (rho < 1 ? rho : Math.pow(rho, -0.75)) * Vmax * hv * fade * 0.92;     // tangential
   const rx = dx / r, rz = dz / r, sd = t.spinDirection || 1;
-  const inflow = 0.38 * (1 - sstep(zr, 0.05, 0.35)) * Math.min(1, rho * 1.5);       // surface layer
+  // Stronger near-ground inflow restores the inward pull that was present in
+  // main.js's previous force model; aerodynamic drag converts it into vehicle force.
+  const inflow = 0.68 * (1 - sstep(zr, 0.05, 0.35)) * Math.min(1, rho * 1.5);
   const outflow = 0.30 * sstep(zr, 0.55, 0.9) * Math.min(1, rho);                   // aloft
   const vr = vt * (outflow - inflow);
   const Hv = clamp(H * 0.6, 40, 200);                                               // height the updraft reaches
@@ -194,7 +196,7 @@ export function impactDamage(tier, speed, deployed) {
 }
 
 // ---------------------------------------------------------------------------------------------
-export function createTornadoVehiclePhysics({ vehicle, getTornadoes, applyDamage, shake }) {
+export function createTornadoVehiclePhysics({ vehicle, getTornadoes, getTornadoRepel = () => 0, applyDamage, shake }) {
   const ext = vehicle.externalVelocity;
   const wind = { x: 0, y: 0, z: 0 };
   const dom = { t: null, vt: 0, rho: 99, omega: 0, rx: 1, rz: 0 };
@@ -227,7 +229,35 @@ export function createTornadoVehiclePhysics({ vehicle, getTornadoes, applyDamage
 
     // ---- wind at the vehicle --------------------------------------------------------------
     wind.x = wind.y = wind.z = 0; dom.t = null; dom.vt = 0; dom.rho = 99;
-    for (const t of getTornadoes()) addVortexWind(t, pos.x, pos.y, pos.z, wind, dom);
+    let vortexAccelX = 0, vortexAccelZ = 0;
+    for (const t of getTornadoes()) {
+      addVortexWind(t, pos.x, pos.y, pos.z, wind, dom);
+
+      // Retain the game's tier-aware suction and orbiting pull. The old values
+      // were applied outside the physics module and stacked without a bound.
+      const dx = pos.x - t.group.position.x, dz = pos.z - t.group.position.z;
+      const distance = Math.hypot(dx, dz);
+      const coreRadius = Math.max(t.coreRadius || 10, 8);
+      const outerRadius = Math.max(t.outerRadius || coreRadius * 4, coreRadius);
+      if (distance < 0.01 || distance > outerRadius) continue;
+      const repel = Math.max(0, getTornadoRepel(t));
+      if (repel <= 0) continue;
+      const nx = dx / distance, nz = dz / distance;
+      const falloff = distance <= coreRadius ? distance / coreRadius : coreRadius / distance;
+      const outerFalloff = clamp(1 - distance / outerRadius, 0, 1);
+      const strength = repel / 100;
+      const classSuction = ({ EF3: 1.8, EF4: 2.5, EF5: 3.5, EF6: 6 })[t.class?.name] || 1;
+      const inward = strength * (falloff * 2 + outerFalloff * 1.2) * classSuction * 10;
+      const tangent = strength * falloff * 2.8 * 10 * (t.spinDirection || 1);
+      vortexAccelX += -nx * inward - nz * tangent;
+      vortexAccelZ += -nz * inward + nx * tangent;
+    }
+    const vortexAccel = Math.hypot(vortexAccelX, vortexAccelZ);
+    if (vortexAccel > 18) {
+      const scale = 18 / vortexAccel;
+      vortexAccelX *= scale;
+      vortexAccelZ *= scale;
+    }
     const W0 = Math.hypot(wind.x, wind.y, wind.z);
     const kG = Math.exp(-dt / 0.9), sG = Math.sqrt(1 - kG * kG);     // Ornstein-Uhlenbeck gusts, tau 0.9 s
     S.gx = S.gx * kG + randn() * sG; S.gy = S.gy * kG + randn() * sG; S.gz = S.gz * kG + randn() * sG;
@@ -253,8 +283,20 @@ export function createTornadoVehiclePhysics({ vehicle, getTornadoes, applyDamage
       Ff = clamp(0.5 * RHO * P.CdF * Af * Math.abs(vf) * vf, -m * AMAX, m * AMAX);
       Fl = clamp(0.5 * RHO * P.CdS * As * Math.abs(vl) * vl, -m * AMAX, m * AMAX);
       liftN = 0.5 * RHO * P.Cl * Ap * (vf * vf + vl * vl) * (free ? 0.6 : 1);
-      Fv = clamp(0.5 * RHO * P.CdV * Ap * Math.abs(rwy) * rwy + liftN, -m * AMAX, m * AMAX);
+      // The sampled updraft is an air velocity, so vertical drag alone is too weak
+      // to lift heavy vehicles consistently. Give the updraft a modest direct lift
+      // contribution while keeping the aerodynamic roof lift and safety clamp.
+      Fv = clamp(
+        0.5 * RHO * P.CdV * Ap * Math.abs(rwy) * rwy + liftN + m * Math.max(0, wind.y) * 0.13,
+        -m * AMAX, m * AMAX
+      );
     }
+    Ff = clamp(Ff + m * (vortexAccelX * fx + vortexAccelZ * fz), -m * AMAX, m * AMAX);
+    Fl = clamp(Fl + m * (vortexAccelX * lx + vortexAccelZ * lz), -m * AMAX, m * AMAX);
+    const deployedWindScale = c.deployed ? 0.75 : 1;
+    Ff *= deployedWindScale;
+    Fl *= deployedWindScale;
+    Fv *= deployedWindScale;
     const Vrel = Math.sqrt(vf * vf + vl * vl + rwy * rwy);
     const N = Math.max(0, m * G - Fv);                               // normal force left after lift
 
@@ -291,7 +333,7 @@ export function createTornadoVehiclePhysics({ vehicle, getTornadoes, applyDamage
       ext.x = fx * ef2 + lx * el2; ext.z = fz * ef2 + lz * el2;
     }
     const sp3 = Math.hypot(ext.x, ext.y, ext.z);
-    if (sp3 > 170) { const k = 170 / sp3; ext.x *= k; ext.y *= k; ext.z *= k; }
+    if (sp3 > 95) { const k = 95 / sp3; ext.x *= k; ext.y *= k; ext.z *= k; }
 
     // ---- stuck-in-the-core safety net (centrifuging of heavy debris) ----------------------
     if (dom.t && dom.rho < 0.9 && dom.vt > 5) S.coreDwell += dt; else S.coreDwell = Math.max(0, S.coreDwell - 2 * dt);
@@ -325,8 +367,9 @@ export function createTornadoVehiclePhysics({ vehicle, getTornadoes, applyDamage
       const Weff = Math.max(0, m * G - Fv + A.pull);                 // anchors hold the windward side down
       const k = anchored ? (P.anchor.baseMul || 1) : 1;
       const bR = P.halfTrack * k, bP = P.halfBase * k;
-      const rr = tipStep(S.roll, S.rollV, Fl, P.cpH, P.cgH, bR, Weff, P.Ir + m * (P.cgH * P.cgH + bR * bR), dt, 0);
-      const pr = tipStep(S.pitch, S.pitchV, -Ff, P.cpH, P.cgH, bP, Weff, P.Ip + m * (P.cgH * P.cgH + bP * bP), dt, noseUp);
+      const gustTorque = m * G * P.cpH * 0.06 * clamp(S.windSpeed / 50, 0, 1.5);
+      const rr = tipStep(S.roll, S.rollV, Fl, P.cpH, P.cgH, bR, Weff, P.Ir + m * (P.cgH * P.cgH + bR * bR), dt, gustTorque * S.gr);
+      const pr = tipStep(S.pitch, S.pitchV, -Ff, P.cpH, P.cgH, bP, Weff, P.Ip + m * (P.cgH * P.cgH + bP * bP), dt, noseUp + gustTorque * S.gp);
       S.roll = rr.theta; S.rollV = rr.omega; S.pitch = pr.theta; S.pitchV = pr.omega;
       const hit = Math.max(rr.hit, pr.hit);
       if (hit > 1.0) {                                               // body slams into the ground
@@ -335,9 +378,11 @@ export function createTornadoVehiclePhysics({ vehicle, getTornadoes, applyDamage
         shake(clamp(hit / 5, 0.1, 0.7));
       }
       // calm air: the vehicle is recovered upright after a couple of seconds (game convenience)
-      if ((Math.abs(S.roll) > 0.5 || Math.abs(S.pitch) > 0.5) && Vrel < 20) S.rightTimer += dt; else S.rightTimer = 0;
-      if (S.rightTimer > 2) {
-        const kk = 1 - Math.exp(-1.6 * dt);
+      // Grounded vehicles need a recovery path even while storm winds remain high.
+      if (Math.abs(S.roll) > 0.5 || Math.abs(S.pitch) > 0.5) S.rightTimer += dt;
+      else S.rightTimer = 0;
+      if (S.rightTimer > 2.5) {
+        const kk = 1 - Math.exp(-2.4 * dt);
         S.roll -= S.roll * kk; S.pitch -= S.pitch * kk; S.rollV = 0; S.pitchV = 0;
       }
     }

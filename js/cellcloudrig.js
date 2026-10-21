@@ -20,7 +20,9 @@ const TUNE = {
   crossRadiusScale: 0.85,  // matches the radar cell's cross-track cloud footprint
   wallRadiusFrac: 0.20,    // wall cloud radius = this * cell radius
   spin: 0.10,              // rad/s, mesocyclone rotation of the deck
-  follow: 1.2              // how fast base/radius chase their targets (1/s)
+  follow: 1.2,             // how fast base/radius chase their targets (1/s)
+  mergeDuration: 12,       // seconds for a collided smaller cell to blend into the larger cell
+  mergeContactMargin: 60   // allow for one server snapshot interval of storm motion
 };
 
 // inner -> outer. r0..r1 in deck radii, thick in metres. Colours/opacity are the main look knobs.
@@ -120,6 +122,7 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
       seen.add(c.id);
       let rig = rigs.get(c.id);
       if (!rig) { rig = build(); rigs.set(c.id, rig); }
+      rig.merge = null;
 
       // size that decides the height: the real tornado when there is one, a modest guess while it organises
       const wall = c.wall || 0;
@@ -142,6 +145,10 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
       rig.deck.position.set(c.x, rig.base, c.z);
       rig.deck.scale.set(rig.R * TUNE.alongRadiusScale, Math.max(0.08, growth), rig.R * TUNE.crossRadiusScale);
       rig.deck.rotation.y = Math.atan2(-(c.dirZ || 0), c.dirX || 1);
+      rig.lastCell = {
+        x: c.x, z: c.z, radius: c.radius, intensity: c.intensity,
+        ax: c.ax ?? c.x, az: c.az ?? c.z
+      };
       const spinDirection = c.spinDirection ?? 1;
       for (let i = 0; i < rig.shells.length; i++) {
         const sh = rig.shells[i];
@@ -160,8 +167,76 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
       rig.wallGroup.visible = wall > 0.02;
       rig.wallMesh.rotation.y += dt * TUNE.spin * 2.5 * spinDirection;
     }
+    const activeCells = cells.filter(c => c.intensity >= 0.03);
+    const cellsById = new Map(activeCells.map(c => [c.id, c]));
     for (const [id, rig] of rigs) {
-      if (!seen.has(id)) { dispose(rig); rigs.delete(id); }
+      if (seen.has(id)) continue;
+
+      if (!rig.merge && rig.lastCell?.intensity > 0.12) {
+        let target = null, bestDistance = Infinity;
+        for (const c of activeCells) {
+          if (c.id === id || c.radius < rig.lastCell.radius * 0.9) continue;
+          const distance = Math.hypot(rig.lastCell.x - c.x, rig.lastCell.z - c.z);
+          if (distance <= rig.lastCell.radius + c.radius + TUNE.mergeContactMargin && distance < bestDistance) {
+            target = c;
+            bestDistance = distance;
+          }
+        }
+        if (target) {
+          rig.merge = {
+            targetId: target.id,
+            elapsed: 0,
+            fromX: rig.deck.position.x,
+            fromY: rig.deck.position.y,
+            fromZ: rig.deck.position.z,
+            fromScale: rig.deck.scale.clone(),
+            fromWallX: rig.wallGroup.position.x,
+            fromWallY: rig.wallGroup.position.y,
+            fromWallZ: rig.wallGroup.position.z,
+            fromWallScale: rig.wallGroup.scale.clone(),
+            intensity: rig.lastCell.intensity
+          };
+        }
+      }
+
+      if (!rig.merge) {
+        dispose(rig);
+        rigs.delete(id);
+        continue;
+      }
+
+      const merge = rig.merge;
+      const target = cellsById.get(merge.targetId);
+      if (!target) {
+        dispose(rig);
+        rigs.delete(id);
+        continue;
+      }
+      merge.elapsed += dt;
+      const progress = THREE.MathUtils.smoothstep(merge.elapsed / TUNE.mergeDuration, 0, 1);
+      const fade = 1 - progress;
+      const targetRig = rigs.get(target.id);
+      const targetX = target.x, targetZ = target.z;
+      const targetY = targetRig?.base ?? TUNE.minBase;
+      rig.deck.position.set(
+        THREE.MathUtils.lerp(merge.fromX, targetX, progress),
+        THREE.MathUtils.lerp(merge.fromY, targetY, progress),
+        THREE.MathUtils.lerp(merge.fromZ, targetZ, progress)
+      );
+      rig.deck.scale.set(merge.fromScale.x * fade, merge.fromScale.y * fade, merge.fromScale.z * fade);
+      rig.wallGroup.position.set(
+        THREE.MathUtils.lerp(merge.fromWallX, target.ax ?? targetX, progress),
+        THREE.MathUtils.lerp(merge.fromWallY, targetY, progress),
+        THREE.MathUtils.lerp(merge.fromWallZ, target.az ?? targetZ, progress)
+      );
+      rig.wallGroup.scale.set(merge.fromWallScale.x * fade, merge.fromWallScale.y * fade, merge.fromWallScale.z * fade);
+      for (const sh of rig.shells) sh.mesh.material.opacity = sh.opacity * merge.intensity * fade;
+      rig.wallMesh.material.opacity = WALL.opacity * merge.intensity * fade;
+
+      if (progress >= 1) {
+        dispose(rig);
+        rigs.delete(id);
+      }
     }
   }
 

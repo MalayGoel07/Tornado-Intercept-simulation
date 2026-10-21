@@ -13,7 +13,7 @@
 //   G+P .. 1        decay : level peak -> 1   (smoothstep)  -> then the existing weakening/lifting/dissipating phases
 
 export const LEVEL_SIZE = [1.0, 1.5, 2.5, 4.0, 6.0];
-export const LEVEL_WIND = [43, 54, 67, 83, 100];   // m/s, same as TORNADO_CLASSES windMS
+export const LEVEL_WIND = [38, 54, 67, 83, 100];   // m/s, same as TORNADO_CLASSES windMS
 // EF0–EF5 visual dimensions; ratios use a 1.5 m sedan height.
 const DIMENSION_LEVELS = [0, 1, 2, 3, 4, 5];
 const LEVEL_HEIGHT_M = [50, 100, 150, 200, 250, 300];

@@ -50,22 +50,33 @@ export function createFuelSystem({
     #fuelHUD .fuelBarOuter{width:180px;height:16px;border-radius:8px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.25);overflow:hidden;position:relative}
     #fuelHUD .fuelBarFill{height:100%;width:100%;background:linear-gradient(90deg,#3ddc5a,#2fa845);transition:width .2s ease,background .3s ease}
     #fuelHUD .fuelBarText{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.8)}
-    #fuelWarningToast{position:fixed;top:90px;left:50%;transform:translateX(-50%);z-index:9999;padding:8px 20px;border-radius:8px;font-weight:800;letter-spacing:1px;font-size:13px;display:none;box-shadow:0 4px 14px rgba(0,0,0,.5)}
-    #fuelWarningToast.warning{display:block;background:rgba(153,120,0,.9);color:#fff5cf;border:1px solid #ffcf3d}
-    #fuelWarningToast.critical{display:block;background:rgba(140,20,20,.92);color:#ffe0e0;border:1px solid #ff5c5c;animation:fuelPulse 1s infinite}
+    #fuelWarningToast{position:fixed;top:calc(82px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:9999;max-width:calc(100vw - 28px);padding:9px 16px;border:1px solid #080a0b;border-radius:3px;color:#e8e5d8;font:700 13px/1.2 'Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:.08em;text-align:center;display:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 5px 14px rgba(0,0,0,.65)}
+    #fuelWarningToast.warning{display:block;background:linear-gradient(180deg,#5d4c1b,#292315);outline:1px solid #ffcf3d;outline-offset:-4px;color:#ffe9a3}
+    #fuelWarningToast.critical{display:block;background:linear-gradient(180deg,#70251f,#321714);outline:1px solid #ff5c5c;outline-offset:-4px;color:#ffe0d8;animation:fuelPulse 1s infinite}
     @keyframes fuelPulse{0%,100%{opacity:1}50%{opacity:.55}}
-    #gasPrompt{position:fixed;bottom:190px;left:50%;transform:translateX(-50%);z-index:9998;padding:8px 16px;border-radius:8px;background:rgba(20,30,20,.85);border:1px solid rgba(255,255,255,.25);color:#cfe8cf;font-weight:700;font-size:13px;display:none}
-    #gasStationPanel{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:10000;width:280px;background:#14181b;border:2px solid rgba(255,255,255,.18);border-radius:12px;padding:18px;color:#fff;font-family:inherit;display:none;box-shadow:0 10px 40px rgba(0,0,0,.6)}
-    #gasStationPanel h2{margin:0 0 4px;font-size:16px;letter-spacing:1px}
-    #gasStationPanel .gasSub{font-size:11px;opacity:.6;margin-bottom:14px}
-    #gasStationPanel .gasFuelRow{display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px}
-    #gasStationPanel .gasBarOuter{width:100%;height:14px;border-radius:7px;background:rgba(0,0,0,.5);overflow:hidden;margin-bottom:14px}
-    #gasStationPanel .gasBarFill{height:100%;background:linear-gradient(90deg,#3ddc5a,#2fa845);transition:width .15s linear}
-    #gasStationPanel .gasCost{font-size:12px;opacity:.75;margin-bottom:10px}
-    #gasStationPanel button{width:100%;padding:10px;border:none;border-radius:8px;background:linear-gradient(135deg,#2a7a4d,#175031);color:#fff;font-weight:800;letter-spacing:.5px;cursor:pointer;font-size:13px}
-    #gasStationPanel button:disabled{opacity:.4;cursor:not-allowed}
-    #gasStationPanel .gasClose{margin-top:8px;background:rgba(255,255,255,.08)!important}
-    #gasStationPanel .gasComplete{color:#7dffa0;font-weight:800;font-size:12px;margin-top:8px;display:none;text-align:center}
+    #gasPrompt{position:fixed;left:50%;bottom:calc(184px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9998;display:none;align-items:center;gap:10px;padding:8px 14px;border:1px solid #080a0b;border-radius:3px;background:linear-gradient(180deg,#38434a,#181e21);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 5px 14px rgba(0,0,0,.65);color:#e8e5d8;font:600 14px/1.1 'Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:.04em;white-space:nowrap;user-select:none}
+    #gasPrompt::before{content:'F';display:grid;place-items:center;width:25px;height:25px;border:1px solid #5a4710;border-radius:2px;background:linear-gradient(180deg,#ecc83e,#c99e1a);box-shadow:inset 0 1px 0 rgba(255,255,255,.45);color:#17140a;font:400 14px/1 'Saira Stencil One','Barlow Condensed',sans-serif}
+    #gasStationPanel{position:fixed;inset:0;z-index:10000;display:none;place-items:center;padding:18px;background:radial-gradient(circle at 50% 40%,rgba(5,8,10,.55),rgba(2,4,5,.84));backdrop-filter:blur(3px);color:#e8e5d8;font-family:'Barlow','Segoe UI',Arial,sans-serif}
+    #gasStationPanel .gasDialog{position:relative;width:min(440px,calc(100vw - 28px));padding:22px 24px 20px;border:1px solid #050707;border-radius:4px;background:linear-gradient(180deg,#38434a 0%,#232c31 50%,#181e21 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -3px 6px rgba(0,0,0,.55),0 14px 35px rgba(0,0,0,.72)}
+    #gasStationPanel .gasHeader{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;padding-bottom:17px}
+    #gasStationPanel .gasHeader::after{content:'';position:absolute;left:0;right:0;bottom:0;height:7px;border:1px solid #060808;background:repeating-linear-gradient(-45deg,#15130c 0 5px,#e0b62d 5px 10px);box-shadow:0 1px 0 rgba(255,255,255,.1)}
+    #gasStationPanel .gasEyebrow{display:block;margin-bottom:5px;color:#b2b9be;font:600 11px/1 'Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:.14em;text-transform:uppercase}
+    #gasStationPanel h2{margin:0;color:#e8e5d8;font:400 23px/1.1 'Saira Stencil One','Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:.04em;text-shadow:0 1px 0 rgba(0,0,0,.85)}
+    #gasStationPanel .gasClose{width:auto!important;min-width:40px;padding:7px 12px!important;border:1px solid #060808!important;border-radius:3px!important;background:linear-gradient(180deg,#424d54,#1e2529)!important;color:#e8e5d8!important;font:600 14px/1 'Barlow Condensed','Arial Narrow',sans-serif!important;cursor:pointer}
+    #gasStationPanel .gasSub{margin:0 0 16px;color:#ffb52e;font:500 15px/1.2 'Barlow Condensed','Arial Narrow',sans-serif}
+    #gasStationPanel .gasFuelRow{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:7px;color:#c3c8c4;font:600 13px/1.2 'Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:.05em;text-transform:uppercase}
+    #gasStationPanel #gasFuelText{padding:3px 8px;border:1px solid #000;border-radius:2px;background:#0b0e0c;color:#ffb52e;font:600 18px/1 'Barlow Condensed','Arial Narrow',sans-serif;font-variant-numeric:tabular-nums;text-shadow:0 0 7px rgba(255,181,46,.45);box-shadow:inset 0 2px 5px #000}
+    #gasStationPanel .gasBarOuter{position:relative;width:100%;height:18px;margin-bottom:15px;overflow:hidden;border:1px solid #000;border-radius:3px;background:#050707;box-shadow:inset 0 2px 4px #000,0 1px 0 rgba(255,255,255,.14)}
+    #gasStationPanel .gasBarOuter::after{content:'';position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0 10px,rgba(5,7,8,.88) 10px 12px),linear-gradient(180deg,rgba(255,255,255,.16),transparent 50%)}
+    #gasStationPanel .gasBarFill{height:100%;width:100%;background:linear-gradient(180deg,#ffe08a,#e0b62d 55%,#9a7414);box-shadow:0 0 10px rgba(240,200,40,.35);transition:width .15s linear}
+    #gasStationPanel .gasCost{margin-bottom:13px;color:#c3c8c4;font:500 13px/1.3 'Barlow Condensed','Arial Narrow',sans-serif}
+    #gasStationPanel #gasRefuelButton{width:100%;min-height:43px;padding:10px;border:1px solid #5a4710;border-radius:3px;background:linear-gradient(180deg,#ecc83e,#c99e1a);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 2px 4px rgba(0,0,0,.5);color:#17140a;font:400 15px/1 'Saira Stencil One','Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:.05em;cursor:pointer}
+    #gasStationPanel #gasRefuelButton:hover:not(:disabled){filter:brightness(1.08)}
+    #gasStationPanel #gasRefuelButton:active:not(:disabled){transform:translateY(1px);box-shadow:inset 0 2px 5px rgba(0,0,0,.45)}
+    #gasStationPanel #gasRefuelButton:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.6)}
+    #gasStationPanel .gasHint{margin-top:7px;color:#b2b9be;font:500 11px/1.3 'Barlow Condensed','Arial Narrow',sans-serif;text-align:center;letter-spacing:.04em}
+    #gasStationPanel .gasComplete{margin-top:10px;padding:7px;border:1px solid #386b45;background:linear-gradient(180deg,#1f3b2b,#14241b);color:#7dffa0;font:700 12px/1.2 'Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:.08em;display:none;text-align:center}
+    @media(max-width:480px){#gasStationPanel .gasDialog{padding:19px 17px 17px}#gasStationPanel h2{font-size:20px}}
   `;
   document.head.appendChild(style);
 
@@ -82,12 +93,12 @@ export function createFuelSystem({
 
   const gasPrompt = document.createElement('div');
   gasPrompt.id = 'gasPrompt';
-  gasPrompt.textContent = 'Press F to refuel';
+  gasPrompt.textContent = 'OPEN FUEL SERVICE';
   document.body.appendChild(gasPrompt);
 
   const gasPanel = document.createElement('div');
   gasPanel.id = 'gasStationPanel';
-  gasPanel.innerHTML = `<h2>⛽ GAS STATION</h2><div class="gasSub" id="gasStationName">Station</div><div class="gasFuelRow"><span>Fuel</span><span id="gasFuelText">0 / 0</span></div><div class="gasBarOuter"><div class="gasBarFill" id="gasBarFill"></div></div><div class="gasCost" id="gasCostText">Cost: 0 coins</div><button id="gasRefuelButton" type="button">REFUEL</button><div class="gasComplete" id="gasCompleteText">REFUEL COMPLETE</div><button class="gasClose" id="gasCloseButton" type="button">CLOSE</button>`;
+  gasPanel.innerHTML = `<section class="gasDialog" role="dialog" aria-modal="true" aria-labelledby="gasPanelTitle"><header class="gasHeader"><div><span class="gasEyebrow">FIELD SERVICE / FUEL</span><h2 id="gasPanelTitle">REFUEL STATION</h2></div><button class="gasClose" id="gasCloseButton" type="button" aria-label="Close refueling panel">CLOSE</button></header><div class="gasSub" id="gasStationName">Station</div><div class="gasFuelRow"><span>Fuel supply</span><span id="gasFuelText">0 / 0</span></div><div class="gasBarOuter"><div class="gasBarFill" id="gasBarFill"></div></div><div class="gasCost" id="gasCostText">Cost to fill: 0 coins</div><button id="gasRefuelButton" type="button">REFUEL</button><div class="gasHint">Hold to pump · Tap to fill the tank</div><div class="gasComplete" id="gasCompleteText">REFUEL COMPLETE</div></section>`;
   document.body.appendChild(gasPanel);
 
   const gasFuelTextEl = gasPanel.querySelector('#gasFuelText');
@@ -104,7 +115,7 @@ export function createFuelSystem({
   let nearestStation = null;
   let lastVelocity = 0;
 
-  function openPanel() { panelOpen = true; gasPanel.style.display = 'block'; gasCompleteText.style.display = 'none'; }
+  function openPanel() { panelOpen = true; gasPanel.style.display = 'grid'; gasCompleteText.style.display = 'none'; }
   function closePanel() { panelOpen = false; refueling = false; costAccumulator = 0; gasPanel.style.display = 'none'; }
   gasCloseButton.addEventListener('click', closePanel);
 
@@ -221,7 +232,7 @@ export function createFuelSystem({
       const d = Math.hypot(vehicle.position.x - s.x, vehicle.position.z - s.z);
       if (d <= best) { best = d; nearestStation = s; }
     }
-    gasPrompt.style.display = nearestStation && !panelOpen ? 'block' : 'none';
+    gasPrompt.style.display = nearestStation && !panelOpen ? 'flex' : 'none';
     if (!nearestStation && panelOpen) closePanel();
   }
 
