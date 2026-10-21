@@ -34,6 +34,7 @@ import { createStreetFurniture } from './streetFurniture.js';
 import { getVehicleSupport, measureVehicleFootprint, resolveVehicleBox, resolveVehicleCircle } from './vehicleCollision.js';
 import { createLocalStorm } from './stormLocal.js';
 import { createCellCloudRig } from './cellcloudrig.js';
+import { createCellMergeTracker } from './cellMerge.js';
 import { createAmbientClouds } from './ambientClouds.js';
 import { createWindowDrops } from './windowDrops.js';
 import { createWindDust } from './windDust.js';
@@ -4969,6 +4970,8 @@ const cellCloudRig = createCellCloudRig({
   }
 });
 
+const cellMergeTracker = createCellMergeTracker();
+
 const fuelSystem = createFuelSystem({
   vehicle, vehicleTiers: VEHICLE_TIERS,
   stations: gasStations, interactionRadius: GAS_INTERACTION_RADIUS,
@@ -8500,9 +8503,10 @@ function animate() {
   updateProbes(dt);
   syncServerTornadoes(dt);
   const activeStormCells = localStorm.getCells();
+  const cellMergeGhosts = cellMergeTracker.update(dt, activeStormCells);
   cellCloudRig.update(
     dt,
-    activeStormCells,
+    [...activeStormCells, ...cellMergeGhosts],
     THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8
   );
   ambientClouds.update(dt, activeStormCells);
