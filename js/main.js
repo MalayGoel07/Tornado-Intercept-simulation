@@ -3251,9 +3251,9 @@ function updateWeather(dt) {
 const VEHICLE_TIERS = [
   { name: 'Sedan', cost: 0, speed: 45, acceleration: 15, coast: 0.8, brake: 20, weight: 1.6, resistance: 0, turn: 2.4, radarRange: 150, probeCapacity: 1, color: 0x996633, fuelCapacity: 2500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
   { name: 'Probe Truck', cost: 5000, speed: 40, acceleration: 10, coast: 0.7, brake: 25, weight: 10, resistance: 25, turn: 2.2, radarRange: 200, probeCapacity: 5, color: 0x496b52, fuelCapacity: 3000, fuelConsumption: 1, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
-  { name: 'AIV', cost: 15000, speed: 37, acceleration: 10, coast: 0.6, brake: 35, weight: 11, resistance: 100, turn: 2, radarRange: 350, probeCapacity: 1, color: 0x555555, fuelCapacity: 5000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'TIV', cost: 50000, speed: 35, acceleration: 9, coast: 0.6, brake: 35, weight: 14, resistance: 200, turn: 1.6, radarRange: 400, probeCapacity: 1, color: 0x222222, fuelCapacity: 5000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Dow-6', cost: 125000, speed: 30, acceleration: 5, coast: 0.6, brake: 25, weight: 10.5, resistance: 30, turn: 1.5, radarRange: 1260, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.5, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
+  { name: 'AIV', cost: 15000, speed: 37, acceleration: 10, coast: 0.6, brake: 35, weight: 11, resistance: 100, turn: 2, radarRange: 350, probeCapacity: 1, color: 0x555555, fuelCapacity: 6000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'TIV', cost: 50000, speed: 35, acceleration: 9, coast: 0.6, brake: 35, weight: 14, resistance: 200, turn: 1.6, radarRange: 400, probeCapacity: 1, color: 0x222222, fuelCapacity: 7500, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Dow-6', cost: 125000, speed: 30, acceleration: 5, coast: 0.6, brake: 25, weight: 10.5, resistance: 30, turn: 1.5, radarRange: 1260, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.3, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
 ];
 
 const VEHICLE_TIER_INDEX = { SEDAN: 0, PROBE_TRUCK: 1, AIV: 2, TIV: 3, DOW6: 4 };

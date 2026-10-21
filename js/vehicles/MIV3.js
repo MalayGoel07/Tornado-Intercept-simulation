@@ -18,6 +18,7 @@ function mivSlabGeometry(a,b,c,d,thick,hint){const n=new THREE.Vector3().crossVe
 function mivBoxFromQuads(f,b){const p=[...f,...b],idx=[[0,1,2,3],[7,6,5,4],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],v=[];for(const q of idx){v.push(p[q[0]].x,p[q[0]].y,p[q[0]].z,p[q[1]].x,p[q[1]].y,p[q[1]].z,p[q[2]].x,p[q[2]].y,p[q[2]].z,p[q[0]].x,p[q[0]].y,p[q[0]].z,p[q[2]].x,p[q[2]].y,p[q[2]].z,p[q[3]].x,p[q[3]].y,p[q[3]].z)}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));return toCreasedNormals(g,0.55)}
 function mivProfile(shape,depth,bevel=0){return new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:bevel>0,bevelSize:bevel,bevelThickness:bevel,bevelSegments:1})}
 let _mivGrain=null;
+let _mivRustTex=null;
 function mivGrain(){
   if(_mivGrain)return _mivGrain;
   const c=document.createElement('canvas');c.width=c.height=128;
@@ -26,6 +27,19 @@ function mivGrain(){
   for(let i=0;i<2600;i++){const v=92+Math.floor(rnd()*76);g.fillStyle=`rgb(${v},${v},${v})`;g.fillRect(rnd()*128,rnd()*128,1+rnd()*2,1)}
   const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;
   return _mivGrain=t;
+}
+function mivRustTexture(){
+  if(_mivRustTex||typeof document==='undefined')return _mivRustTex;
+  const c=document.createElement('canvas');c.width=c.height=256;
+  const g=c.getContext('2d');
+  g.fillStyle='#8b4513';g.fillRect(0,0,256,256);
+  for(let i=0;i<2200;i++){g.fillStyle=`rgba(${Math.random()<0.5?'139,69,19':'60,30,10'},${Math.random()*0.12})`;g.fillRect(Math.random()*256,Math.random()*256,1+Math.random()*3,1+Math.random()*3);}
+  for(let i=0;i<20;i++){g.fillStyle=`rgba(20,15,10,${0.04+Math.random()*0.1})`;g.fillRect(Math.random()*256,Math.random()*256*0.6,1+Math.random()*2,35+Math.random()*140);}
+  for(let i=0;i<16;i++){g.fillStyle=`rgba(160,80,30,${0.05+Math.random()*0.1})`;g.beginPath();g.ellipse(Math.random()*256,Math.random()*256,4+Math.random()*16,3+Math.random()*10,0,0,Math.PI*2);g.fill();}
+  for(let i=0;i<28;i++){g.fillStyle='rgba(220,160,100,0.25)';g.fillRect(Math.random()*256,Math.random()*256,7+Math.random()*28,1);}
+  g.strokeStyle='rgba(0,0,0,0.3)';g.lineWidth=2;g.strokeRect(0,0,256,256);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;t.wrapS=t.wrapT=THREE.RepeatWrapping;
+  return _mivRustTex=t;
 }
 function mivPlateMaterial(){
   const c=document.createElement('canvas');c.width=256;c.height=96;
@@ -154,10 +168,10 @@ function buildMIV(group){
     const WHEEL_Y=0.58;
     const TIRE_R=0.58;
     const table=[
-        [-4.30,0.50,0.98,1.15,0.72,1.08,0.82,0.96,0.92],
-        [-3.90,0.44,1.22,1.40,0.98,1.30,1.10,1.12,1.20],
-        [-3.50,0.42,1.32,1.50,1.15,1.40,1.32,1.25,1.48],
-        [-2.70,0.42,1.32,1.50,1.20,1.40,1.40,1.27,1.56],
+        [-4.30,0.50,0.98,1.15,0.72,1.08,1.05,0.96,1.20],
+        [-3.90,0.44,1.22,1.40,0.98,1.30,1.30,1.12,1.42],
+        [-3.50,0.42,1.32,1.50,1.15,1.40,1.50,1.25,1.68],
+        [-2.70,0.42,1.32,1.50,1.20,1.40,1.55,1.27,1.70],
         [-2.15,0.42,1.32,1.50,1.20,1.40,1.48,1.27,1.63],
         [-0.95,0.42,1.32,1.50,1.20,1.40,1.48,1.10,2.20],
         [0.55,0.42,1.32,1.50,1.20,1.40,1.48,1.10,2.20],

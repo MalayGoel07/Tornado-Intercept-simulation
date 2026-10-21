@@ -42,6 +42,7 @@ const _tiv2Up = new THREE.Vector3(0, 1, 0);
 const _tiv2D = new THREE.Vector3();
 const _tiv2Q2 = new THREE.Quaternion();
 let _tiv2Grain = null;
+let _tiv2HullTex = null;
 let _tiv2Mats = null;
 let _tiv2Shared = null;
 let _tiv2Hull = null;
@@ -119,6 +120,26 @@ function tivGrainTexture() {
     tex.anisotropy = 4;
     _tiv2Grain = tex;
     return tex;
+}
+
+function tivHullTexture() {
+    if (_tiv2HullTex || typeof document === 'undefined') return _tiv2HullTex;
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#5d6c78'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 1800; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},${Math.random() * 0.08})`; g.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 3, 1 + Math.random() * 3); }
+    for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(20,26,32,${0.05 + Math.random() * 0.12})`; g.fillRect(Math.random() * 256, Math.random() * 153, 1 + Math.random() * 2, 40 + Math.random() * 150); }
+    for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(110,70,40,${0.06 + Math.random() * 0.1})`; g.beginPath(); g.ellipse(Math.random() * 256, Math.random() * 256, 3 + Math.random() * 14, 2 + Math.random() * 8, 0, 0, Math.PI * 2); g.fill(); }
+    for (let i = 0; i < 30; i++) { g.fillStyle = 'rgba(200,210,220,0.3)'; g.fillRect(Math.random() * 256, Math.random() * 256, 6 + Math.random() * 30, 1); }
+    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2;
+    g.strokeRect(0, 0, 256, 256);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    _tiv2HullTex = t;
+    return t;
 }
 
 function tivProjectUV(g, scale) {
@@ -247,8 +268,8 @@ function tiv2Materials() {
     };
     const std = (color, metalness, roughness, tile) =>
         surface(new THREE.MeshStandardMaterial({ color, metalness, roughness }), tile);
-    const coat = (color, metalness, roughness, clearcoat, tile) =>
-        surface(new THREE.MeshPhysicalMaterial({ color, metalness, roughness, clearcoat, clearcoatRoughness: 0.35 }), tile);
+    const coat = (color, metalness, roughness, clearcoat, tile, map) =>
+        surface(new THREE.MeshPhysicalMaterial({ color, metalness, roughness, clearcoat, clearcoatRoughness: 0.35, map }), tile);
 
     // red / white banded rod (the striped hydraulic rods in the photos)
     let stripeMat = null;
@@ -267,8 +288,9 @@ function tiv2Materials() {
         stripeMat = new THREE.MeshStandardMaterial({ map: tex, metalness: 0.25, roughness: 0.45 });
     }
 
+    const hullTex = tivHullTexture();
     _tiv2Mats = {
-        paint: coat(0x0f1113, 0.35, 0.5, 0.25, 1.6),
+        paint: coat(0x8f99a2, 0.35, 0.5, 0.25, 1.6, hullTex),
         plate: coat(0x15181b, 0.4, 0.42, 0.35, 1.6),
         armor: std(0x1b1e21, 0.5, 0.45, 1.6),
         armorLight: std(0x2a2e32, 0.6, 0.4, 1.6),
@@ -294,7 +316,7 @@ function tiv2Materials() {
         }),
         hydBarrel: new THREE.MeshStandardMaterial({ color: 0xa8141c, metalness: 0.45, roughness: 0.35 }),
         hydRod: new THREE.MeshStandardMaterial({ color: 0xc4cacf, metalness: 0.95, roughness: 0.12 }),
-        hydStripe: stripeMat
+        hydStripe: stripeMat,
     };
     return _tiv2Mats;
 }
@@ -382,9 +404,11 @@ function tiv2WheelMaterials() {
 //   z      yb    wb    wl    yl    wu    ws    ys    wt    yt
 //   (bottom y / half-widths: bottom, lower side, belt, shoulder, roof / heights: lower side top, shoulder, roof)
 const TIV2_BASE_TABLE = [
-    [-4.30, 0.40, 0.84, 0.88, 1.00, 0.88, 0.88, 1.12, 0.80, 1.22],
-    [-3.65, 0.42, 1.38, 1.46, 1.12, 1.44, 1.44, 1.40, 1.30, 1.46],
-    [-3.05, 0.42, 1.42, 1.50, 1.20, 1.48, 1.46, 1.62, 1.28, 1.72],
+    // z, yb, wb, wl, yl, wu, ws, ys, wt, yt
+    [-4.60, 0.19, 0.95, 1.05, 0.92, 1.02, 0.98, 1.04, 0.78, 1.10],
+    [-4.15, 0.29, 1.45, 1.55, 1.17, 1.53, 1.50, 1.29, 1.15, 1.37],
+    [-2.40, 0.40, 1.55, 1.62, 1.42, 1.60, 1.56, 1.68, 1.30, 1.84],
+    [-2.28, 0.40, 1.55, 1.62, 1.44, 1.60, 1.56, 1.70, 1.28, 1.88],
     [-1.85, 0.42, 1.42, 1.50, 1.28, 1.48, 1.20, 2.12, 1.00, 2.50],
     [-0.20, 0.42, 1.42, 1.50, 1.28, 1.48, 1.16, 2.14, 0.96, 2.52],
     [1.10, 0.42, 1.42, 1.50, 1.28, 1.46, 1.14, 2.14, 0.94, 2.52],
@@ -687,57 +711,156 @@ function buildTIV(group, opts) {
 
 // ---- nose: bumper, grille, lamps, hood plates ---------------------------
 function buildTIV2Nose(ctx) {
-    const { PI, V, hull, M, L, parts } = ctx;
+    const { V, hull, M, L, parts } = ctx;
     const P = parts.nose;
-    const { box, rbox, cyl, put, bolt } = P;
-    const patch = (edge, z0, z1, u0, u1, thick, mat, hint, s = 1) =>
-        tiv2Patch(P, hull, edge, z0, z1, u0, u1, thick, mat, hint, s);
+    const { box, rbox, put } = P;
 
-    // heavy bumper with angled wings following the prow facets
-    rbox(1.86, 0.24, 0.16, M.darkSteel, [0, 0.48, -4.38], [0, 0, 0], 0.04);
+    // DIV-style nose guards, lamps and tow hooks
+    // replace the old TIV grille and bumper.
     for (const s of [-1, 1]) {
-        rbox(0.9, 0.24, 0.12, M.darkSteel, [s * 1.217, 0.48, -4.031], [0, -s * 0.795, 0], 0.04);
-        put(new THREE.TorusGeometry(0.07, 0.018, 6, 14), M.steel, [s * 0.58, 0.44, -4.5]);
-        box(0.08, 0.12, 0.2, M.red, [s * 0.9, 0.36, -4.46]);                       // tow hooks
+        rbox(
+            0.42, 0.12, 0.1,
+            M.darkSteel,
+            [s * 0.62, 0.55, -4.50],
+            [0, 0, 0],
+            0.03
+        );
+
+        // Headlights
+        rbox(
+            0.34, 0.07, 0.04,
+            L.head,
+            [s * 0.62, 0.55, -4.56],
+            [0, 0, 0],
+            0.015
+        );
+
+        // Corner guards
+        rbox(
+            0.1, 0.5, 0.1,
+            M.darkSteel,
+            [s * 0.98, 0.52, -4.58],
+            [0, 0, 0],
+            0.02
+        );
+
+        // Tow-hook details
+        box(
+            0.08, 0.12, 0.2,
+            M.red,
+            [s * 0.5, 0.2, -4.62]
+        );
     }
-    for (let x = -0.8; x <= 0.81; x += 0.2) bolt([x, 0.56, -4.462], V(0, 0, -1));
-    box(0.44, 0.2, 0.02, M.white, [0, 0.47, -4.47]);
 
-    // armored grille
-    rbox(1.2, 0.6, 0.05, M.plateTrim, [0, 0.83, -4.325], [0, 0, 0], 0.02);
-    box(1.0, 0.46, 0.02, M.mesh, [0, 0.83, -4.355]);
-    for (let i = 0; i < 9; i++) box(0.04, 0.46, 0.04, M.darkSteel, [-0.48 + i * 0.12, 0.83, -4.37]);
-    for (const y of [0.7, 0.96]) box(1.06, 0.04, 0.05, M.darkSteel, [0, y, -4.375]);
+    // Lower chin rail
+    rbox(
+        1.9, 0.07, 0.1,
+        M.darkSteel,
+        [0, 0.25, -4.58],
+        [0, 0, 0],
+        0.02
+    );
 
-    // DOW-6 style nose armor: a center plate and paired cheek plates guarding the grille.
-    rbox(1.2, 0.6, 0.05, M.armor, [0, 0.83, -4.405], [0, 0, 0], 0.02);
+    const glow = new THREE.MeshStandardMaterial({
+        color: 0x111111,
+        emissive: 0xffffff,
+        emissiveIntensity: 1.2,
+        roughness: 0.3
+    });
+
+    const rail = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.025, 0.025, 1.8, 8),
+        glow
+    );
+
+    rail.position.set(0, 0.32, -4.63);
+    rail.rotation.z = Math.PI / 2;
+
+    P.group.add(rail);
+
+    // ---- center mesh grille insert (recessed between the headlights) ----
+    rbox(
+        1.25, 0.17, 0.10,
+        M.mesh,
+        [0, 0.42, -4.62],
+        [0, 0, 0],
+        0.02
+    );
+
+    // ---- fog / driving lamps flanking the chin, with dark steel bezels ----
     for (const s of [-1, 1]) {
-        rbox(0.28, 0.6, 0.07, M.armor, [s * 0.73, 0.83, -4.36], [0, 0, 0], 0.02);
+        P.cyl(0.07, 0.07, 0.05, 12, L.head,
+            [s * 0.80, 0.30, -4.60], { x: Math.PI / 2 });
+        P.rbox(0.13, 0.13, 0.04, M.darkSteel,
+            [s * 0.80, 0.30, -4.63], [0, 0, 0], 0.015);
     }
 
-    // headlights and amber lamps on the prow
+    // ---- front splitter lip below the chin rail ----
+    rbox(
+        1.95, 0.14, 0.20,
+        M.darkSteel,
+        [0, 0.09, -4.72],
+        [0, 0, 0],
+        0.02
+    );
+
+    // ---- nose face rivets around the grille / plate perimeter ----
     for (const s of [-1, 1]) {
-        cyl(0.115, 0.115, 0.1, 16, M.steel, [s * 0.7, 0.86, -4.34], [PI / 2, 0, 0]);
-        cyl(0.09, 0.09, 0.04, 16, L.head, [s * 0.7, 0.86, -4.4], [PI / 2, 0, 0]);
-        rbox(0.1, 0.1, 0.05, L.amber, [s * 1.116, 0.86, -4.08], [0, -s * 0.795, 0], 0.015);
-        rbox(0.1, 0.1, 0.05, L.amber, [s * 1.29, 0.86, -3.9], [0, -s * 0.795, 0], 0.015);
-    }
-
-    // bolted hood plates, vents and prow armor
-    patch(5, -4.24, -3.72, 0.05, 0.95, 0.035, M.plate, V(0, 1, 0));
-    patch(5, -3.62, -3.12, 0.06, 0.94, 0.035, M.plate, V(0, 1, 0));
-    for (const z of [-4.18, -3.78, -3.56, -3.18]) {
-        for (const u of [0.1, 0.3, 0.5, 0.7, 0.9]) {
-            const p = hull.R(5, z, u);
-            bolt([p.x, p.y + 0.038, p.z], V(0, 1, 0));
+        for (const y of [0.30, 0.55]) {
+            P.bolt([s * 0.62, y, -4.62], V(0, 0, -1));
         }
     }
-    for (const s of [-1, 1]) {
-        const p = hull.R(5, -3.36, s > 0 ? 0.25 : 0.75);
-        rbox(0.4, 0.03, 0.3, M.mesh, [p.x, p.y + 0.05, p.z], [-0.33, 0, 0], 0.01);
-        for (let i = -1; i <= 1; i++) box(0.36, 0.02, 0.03, M.darkSteel, [p.x, p.y + 0.075, p.z + i * 0.09], [-0.33, 0, 0]);
-        patch(1, -4.2, -3.72, 0.1, 0.9, 0.05, M.plate, V(s, 0, -0.6), s);
-        patch(3, -4.2, -3.72, 0.1, 0.9, 0.04, M.armorLight, V(s, 0, -0.6), s);
+    for (const y of [0.30, 0.42, 0.55]) {
+        P.bolt([0, y, -4.62], V(0, 0, -1));
+    }
+
+    // DIV-style hood plate following the copied nose slope
+    const patch = (
+        edge, z0, z1, u0, u1,
+        thick, mat, hint, s = 1
+    ) => tiv2Patch(
+        P, hull, edge,
+        z0, z1, u0, u1,
+        thick, mat, hint, s
+    );
+
+    patch(
+        5,
+        -4.42,
+        -2.45,
+        0.1,
+        0.9,
+        0.03,
+        M.plate,
+        V(0, 1, 0)
+    );
+
+    // Hood fasteners
+    for (const z of [-4.3, -3.6, -2.9, -2.55]) {
+        for (const u of [0.1, 0.3, 0.7, 0.9]) {
+            const p = hull.R(5, z, u);
+
+            P.bolt(
+                [p.x, p.y + 0.035, p.z],
+                V(0, 1, 0)
+            );
+        }
+    }
+
+    // ---- small hood grilles, like Div ----
+    for (let i = 0; i < 6; i++) {
+        const z = -3.9 + i * 0.2;
+        const yt = hull.at(z, 'yt');
+        const wt = hull.at(z, 'wt');
+        for (const s of [-1, 1]) {
+            P.box(
+                0.62,   // width (X)
+                0.02,   // height (Y) — thin like Div
+                0.09,   // depth (Z)
+                M.darkSteel,
+                [s * wt * 0.45, yt + 0.04, z]
+            );
+        }
     }
 }
 
