@@ -217,12 +217,13 @@ export function computeServiceLayout({
       const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
       for (const side of [-1, 1]) {
         const width = 20 + rnd() * 4, depth = 18 + rnd() * 6, height = 12 + rnd() * 5;
-        const drive = 6 + rnd() * 3, materialIndex = Math.floor(rnd() * 3);
-        const off = edge + drive + depth / 2, lat = side * 15.5;
+        const drive = 5 + rnd() * 7, materialIndex = Math.floor(rnd() * 3);
+        const off = edge + drive + depth / 2, lat = side * 15.5 + (rnd() - 0.5) * 2;
         let x, z;
         if (f.dx !== 0) { x = f.dx < 0 ? x0 + off : x1 - off; z = cz + lat; }
         else { z = f.dz < 0 ? z0 + off : z1 - off; x = cx + lat; }
-        cand.push({ x, z, rotation: f.rot, width, depth, height, materialIndex, drive, cityId: region.id, key: rnd() });
+        const dist = Math.hypot(x - region.centerX, z - region.centerZ);
+        cand.push({ x, z, rotation: f.rot, width, depth, height, materialIndex, drive, cityId: region.id, key: dist + rnd() * 70 });
       }
     }
     cand.sort((a, b) => a.key - b.key);

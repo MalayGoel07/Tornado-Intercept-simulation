@@ -275,6 +275,13 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
   const glassOpts = { roughness: 0.14, metalness: 0.25, emissive: 0x0b1822, emissiveIntensity: 0.5 };
   const glassA = std({ map: glassTex(true), ...glassOpts });
   const glassB = std({ map: glassTex(false), ...glassOpts });
+  const lawnTex = ctex(256, 256, (g, w, h) => {
+    g.fillStyle = '#5f8c40';
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)'; g.fillRect(0, i * 32, w, 32); }
+    speckle(g, w, h, 3200, ['#3e6a2b', '#7aa653', '#4b7a34', '#8fae5c', '#6d5e3a'], 0.4);
+  });
+  const lawnMat = std({ map: lawnTex, roughness: 1, metalness: 0 });
 
   // =================================================================================
   function addBuilding(position, width, depth, height, materialIndex, rotation = 0, drivewayLength = 0, cityId = 'mainCity') {
@@ -290,7 +297,7 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     const pick = (arr) => arr[Math.floor(rnd() * arr.length) % arr.length];
     const wi = materialIndex % wallMats.length, wallMat = wallMats[wi], brick = wi === 0, wallTile = brick ? 1.5 : 2;
     const bC = makeBatcher(building, true), bR = makeBatcher(building, true), bW = makeBatcher(building, false);
-    const bM = makeBatcher(building, true), bN = makeBatcher(building, false);
+    const bM = makeBatcher(building, true), bN = makeBatcher(building, false), bL = makeBatcher(building, false);
 
     // ------------------------------------------------------------- massing & style
     const floors = H < 8 ? 1 : H < 12.5 ? 2 : 3;
@@ -627,11 +634,17 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     pb(bN, paint, 0x888b8c, 1.1, 0.08, 1.1, acX, 0.04, acZ);
     // dumpster-style hose reel + spigot
     pb(bN, metal, 0x7b5a2c, 0.05, 0.05, 0.12, -usx * (W2 + 0.04), 0.7, D2 - 1.2);
+    {
+      const lawnFront = D2 + Math.max(drive - 0.15, 2.5), lawnBack = D2 + 6;
+      tb(bL, lawnMat, W + 5, 0.03, lawnFront + lawnBack, 0, 0.015, (lawnFront - lawnBack) / 2, 6);
+    }
+
 
     // ------------------------------------------------------------- flush
     building.userData.damageParts = { walls: bC.flush(), roof: bR.flush(), windows: bW.flush() };
     building.userData.lodFarDetails = bM.flush();
     building.userData.lodDetails = bN.flush();
+    bL.flush();
     scene.add(building);
     building.updateMatrixWorld(true);
     building.traverse(object => {

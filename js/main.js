@@ -812,30 +812,44 @@ function createRiverBankRails() {
   addRailInstances(bars.concat(lakeBars), posts.concat(lakePosts));
 }
 const groundSize = 2200;
-const GROUND_TEXTURE_TILE_M = groundSize / 36;
+const GROUND_TEXTURE_TILE_M = 28;
 function createGroundTexture() {
+  const S = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
+  canvas.width = canvas.height = S;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#71804b';
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#6f7f4a';
+  ctx.fillRect(0, 0, S, S);
   const patchColors = ['#665d43', '#897653', '#5c6042', '#687d45', '#7f914e', '#526d3e', '#8a9853', '#5e7542', '#74834b'];
-  for (let i = 0; i < 150; i++) {
-    ctx.save();
-    ctx.translate(Math.random() * 256, Math.random() * 256);
-    ctx.rotate(Math.random() * Math.PI);
-    ctx.globalAlpha = 0.08 + Math.random() * 0.14;
+  for (let i = 0; i < 520; i++) {
+    const x = Math.random() * S, y = Math.random() * S, rot = Math.random() * Math.PI;
+    const rx = 10 + Math.random() * 46, ry = 6 + Math.random() * 26;
+    ctx.globalAlpha = 0.06 + Math.random() * 0.12;
     ctx.fillStyle = patchColors[Math.floor(Math.random() * patchColors.length)];
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 5 + Math.random() * 24, 3 + Math.random() * 13, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+      ctx.beginPath();
+      ctx.ellipse(x + ox, y + oy, rx, ry, rot, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
-  for (let i = 0; i < 3200; i++) {
+  for (let i = 0; i < 14000; i++) {
     ctx.globalAlpha = Math.random() * 0.2;
     ctx.fillStyle = patchColors[Math.floor(Math.random() * patchColors.length)];
     const size = Math.random() < 0.94 ? 1 : THREE.MathUtils.randInt(2, 4);
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, size, size);
+    ctx.fillRect(Math.random() * S, Math.random() * S, size, size);
+  }
+  const blades = ['#4f6d33', '#7a9446', '#8c9a52', '#5b7a3a', '#9a8c55'];
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 6000; i++) {
+    const x = Math.random() * S, y = Math.random() * S;
+    const len = 3 + Math.random() * 6, a = -Math.PI / 2 + (Math.random() - 0.5) * 1.2;
+    ctx.globalAlpha = 0.15 + Math.random() * 0.3;
+    ctx.strokeStyle = blades[Math.floor(Math.random() * blades.length)];
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+    ctx.stroke();
   }
   ctx.globalAlpha = 1;
   const texture = new THREE.CanvasTexture(canvas);
@@ -846,17 +860,40 @@ function createGroundTexture() {
   return texture;
 }
 const groundTexture = createGroundTexture();
-const groundMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, map: groundTexture, roughness: 0.92, metalness: 0.02 });
+const groundMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, map: groundTexture, vertexColors: true, roughness: 0.92, metalness: 0.02 });
+function groundTint(x, z, height) {
+  const n = 0.5 + 0.5 * (
+    Math.sin(x * 0.0031 + 1.7) * Math.sin(z * 0.0027 + 0.4) * 0.55 +
+    Math.sin(x * 0.011 + z * 0.008) * 0.3 +
+    Math.sin(x * 0.027 - z * 0.021 + 2.1) * 0.15
+  );
+  let r = 0.84 + 0.26 * n, g = 1.05 - 0.09 * n, b = 0.82 + 0.05 * n;
+  const city = Math.min(Math.hypot(x - REGIONS.mainCity.centerX, z - REGIONS.mainCity.centerZ),
+    Math.hypot(x - REGIONS.northCity.centerX, z - REGIONS.northCity.centerZ));
+  const lawn = (1 - THREE.MathUtils.smoothstep(city, 380, 620)) * 0.7;
+  r = THREE.MathUtils.lerp(r, 0.88, lawn);
+  g = THREE.MathUtils.lerp(g, 1.08, lawn);
+  b = THREE.MathUtils.lerp(b, 0.84, lawn);
+  if (height < -0.3) { r *= 0.82; g *= 0.82; b *= 0.82; }
+  const hash = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+  const j = 0.97 + 0.06 * Math.abs(hash - Math.floor(hash));
+  return [r * j, g * j, b * j];
+}
 function addGroundTile(minX, maxX, minZ, maxZ, material = groundMaterial) {
   const width = maxX - minX, depth = maxZ - minZ;
   const centerX = (minX + maxX) / 2, centerZ = (minZ + maxZ) / 2;
   const geometry = new THREE.PlaneGeometry(width, depth, Math.ceil(width / 34), Math.ceil(depth / 34));
   const uv = geometry.attributes.uv, positions = geometry.attributes.position;
+  const colors = new Float32Array(positions.count * 3);
   for (let i = 0; i < uv.count; i++) {
     const worldX = centerX + positions.getX(i), worldZ = centerZ - positions.getY(i);
+    const height = terrainHeightAt(worldX, worldZ);
     uv.setXY(i, worldX / GROUND_TEXTURE_TILE_M, worldZ / GROUND_TEXTURE_TILE_M);
-    positions.setZ(i, terrainHeightAt(worldX, worldZ));
+    positions.setZ(i, height);
+    const tint = groundTint(worldX, worldZ, height);
+    colors[i * 3] = tint[0]; colors[i * 3 + 1] = tint[1]; colors[i * 3 + 2] = tint[2];
   }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(geometry, material);
   mesh.rotation.x = -Math.PI / 2;
@@ -941,13 +978,34 @@ const ROAD_GUTTER_WIDTH = 0.34;
 const ZEBRA_CROSSING_WIDTH = 3.1;
 let houseRespawnTimer = 0;
 let houseRespawnPending = false;
-const asphaltTexture = createSurfaceTexture('#383c40', ['#22262a', '#4c5052', '#5b5c58'], 48, 4);
+const asphaltTexture = createSurfaceTexture('#383c40', ['#22262a', '#4c5052', '#5b5c58'], 1, 1);
 const roadMaterial = new THREE.MeshStandardMaterial({ color: 0xb4b4b0, map: asphaltTexture, roughness: 0.95 });
 const roadLineMaterial = new THREE.MeshStandardMaterial({ color: 0xd7c979, roughness: 0.8 });
 const roadEdgeMaterial = new THREE.MeshStandardMaterial({ color: 0x7c858d, roughness: 0.88 });
 const sidewalkMaterial = new THREE.MeshStandardMaterial({ color: 0x9a9689, roughness: 0.93 });
 const crosswalkMaterial = new THREE.MeshStandardMaterial({ color: 0xe8e5d8, roughness: 0.82 });
 const drivewayMaterial = new THREE.MeshStandardMaterial({ color: 0x636566, roughness: 0.82, metalness: 0.03 });
+const roadWhiteMaterial = new THREE.MeshStandardMaterial({ color: 0xe9e7dc, roughness: 0.75 });
+const roadYellowMaterial = new THREE.MeshStandardMaterial({ color: 0xe0b52a, roughness: 0.75 });
+const ROAD_TILE = 8;
+function worldUVBox(w, h, d, wx, wz, tile = ROAD_TILE) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (wx + p.getX(i)) / tile, (wz + p.getZ(i)) / tile);
+  return g;
+}
+function roadSpans(length, gapHalf) {
+  const out = [];
+  let start = -length / 2;
+  for (let j = -ROAD_LAYOUT.count; j <= ROAD_LAYOUT.count; j++) {
+    const c = j * ROAD_LAYOUT.spacing, a = c - gapHalf, b = c + gapHalf;
+    if (b <= start || a >= length / 2) continue;
+    if (a - start > 0.05) out.push([start, a]);
+    start = Math.max(start, b);
+  }
+  if (length / 2 - start > 0.05) out.push([start, length / 2]);
+  return out;
+}
 const lampPoleMaterial = new THREE.MeshStandardMaterial({ color: 0x27303a, metalness: 0.72, roughness: 0.38 });
 const lampGlowMaterial = new THREE.MeshStandardMaterial({ color: 0xffedcf, emissive: 0xffd09a, emissiveIntensity: 3, roughness: 0.25 });
 const streetLamps = [];
@@ -1080,64 +1138,63 @@ const roadDrainVGeo = new THREE.BoxGeometry(ROAD_GUTTER_WIDTH * 0.9, 0.02, 0.7);
 function addRoad(position, size) {
   const road = new THREE.Group();
   road.position.copy(position);
-  const surface = new THREE.Mesh(new THREE.BoxGeometry(size.x, 0.08, size.z),roadMaterial);
-  surface.position.y = 0.04;
-  surface.receiveShadow = true;
-  road.add(surface);
   const isHorizontal = size.x > size.z;
   const roadLength = isHorizontal ? size.x : size.z;
   const roadWidth = isHorizontal ? size.z : size.x;
-  const batcher = createBatcher(road);
+  const hw = roadWidth / 2;
+  const surface = new THREE.Mesh(worldUVBox(size.x, 0.08, size.z, position.x, position.z), roadMaterial);
+  surface.position.y = 0.04;
+  surface.receiveShadow = true;
+  road.add(surface);
+
+  const paintB = createBatcher(road, false);
+  const solidB = createBatcher(road, true);
+  const strip = (len, h, wid) => new THREE.BoxGeometry(isHorizontal ? len : wid, h, isHorizontal ? wid : len);
+  const put = (b, geo, mat, t, s, y) => b.add(geo, mat, roadMat(isHorizontal ? t : s, y, isHorizontal ? s : t));
+
+  // curbs end at the crossing kerb line; sidewalks of horizontal roads end there and
+  // those of vertical roads end at the far sidewalk edge, so corners are covered exactly once
+  const curbSpans = roadSpans(roadLength, hw + ROAD_CURB_WIDTH);
+  const walkSpans = roadSpans(roadLength, isHorizontal ? hw + ROAD_CURB_WIDTH : hw + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH);
+  const gutterOff = hw - ROAD_GUTTER_WIDTH / 2;
+  const curbOff = hw + ROAD_CURB_WIDTH / 2;
+  const walkOff = hw + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH / 2;
+  const seamGeo = isHorizontal ? roadSeamHGeo : roadSeamVGeo;
   for (const side of [-1, 1]) {
-    const gutter = new THREE.Mesh(new THREE.BoxGeometry(isHorizontal ? roadLength : ROAD_GUTTER_WIDTH,0.03, isHorizontal ? ROAD_GUTTER_WIDTH : roadLength),roadGutterMaterial);
-    gutter.position.set(isHorizontal ? 0 : side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2),0.075,isHorizontal ? side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2) : 0);
-    road.add(gutter);
-    const curb = new THREE.Mesh(new RoundedBoxGeometry(isHorizontal ? roadLength : ROAD_CURB_WIDTH,ROAD_CURB_HEIGHT,isHorizontal ? ROAD_CURB_WIDTH : roadLength,1,0.025),roadCurbMaterial);
-    curb.position.set(isHorizontal ? 0 : side * (roadWidth / 2 + ROAD_CURB_WIDTH / 2),ROAD_CURB_HEIGHT / 2 + 0.02,isHorizontal ? side * (roadWidth / 2 + ROAD_CURB_WIDTH / 2) : 0);
-    road.add(curb);
-    const sidewalk = new THREE.Mesh(new THREE.BoxGeometry(isHorizontal ? roadLength : ROAD_SIDEWALK_WIDTH,0.075,isHorizontal ? ROAD_SIDEWALK_WIDTH : roadLength),sidewalkMaterial);
-    sidewalk.position.set(isHorizontal ? 0 : side * (roadWidth / 2 + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH / 2),ROAD_CURB_HEIGHT + 0.035,isHorizontal ? side * (roadWidth / 2 + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH / 2) : 0);
-    sidewalk.receiveShadow = true;
-    road.add(sidewalk);
-    const seamCount = Math.max(2, Math.round(roadLength / 10));
-    const seamGeo = isHorizontal ? roadSeamHGeo : roadSeamVGeo;
-    for (let i = 0; i < seamCount; i++) {
-      const t = (i + 0.5) / seamCount - 0.5;
-      const x = isHorizontal ? t * roadLength : sidewalk.position.x;
-      const z = isHorizontal ? sidewalk.position.z : t * roadLength;
-      batcher.add(seamGeo, roadGutterMaterial, roadMat(x, ROAD_CURB_HEIGHT + 0.075, z));
+    put(paintB, strip(roadLength, 0.03, ROAD_GUTTER_WIDTH), roadGutterMaterial, 0, side * gutterOff, 0.075);
+    for (const [a, b] of curbSpans) put(solidB, strip(b - a, 0.2, ROAD_CURB_WIDTH), roadCurbMaterial, (a + b) / 2, side * curbOff, 0.1);
+    for (const [a, b] of walkSpans) {
+      put(solidB, strip(b - a, 0.2, ROAD_SIDEWALK_WIDTH), sidewalkMaterial, (a + b) / 2, side * walkOff, 0.1);
+      for (let t = a + 5; t < b - 1; t += 10) put(paintB, seamGeo, roadGutterMaterial, t, side * walkOff, 0.2);
     }
   }
-  const laneCenter = roadWidth * 0.16;
-  const dashGeo = isHorizontal ? roadDashHGeo : roadDashVGeo;
-  for (const side of [-1, 1]) {
-    for (let offset = -roadLength / 2 + 4; offset < roadLength / 2; offset += 6.4) {
-      const x = isHorizontal ? offset : side * laneCenter;
-      const z = isHorizontal ? side * laneCenter : offset;
-      batcher.add(dashGeo, roadLineMaterial, roadMat(x, 0.096, z));
+
+  // double yellow centre, white dashed lane lines, white edge lines, all stopping at the stop bars
+  for (const [a, b] of roadSpans(roadLength, 12.6)) {
+    const len = b - a, mid = (a + b) / 2;
+    for (const s of [-0.17, 0.17]) put(paintB, strip(len, 0.022, 0.1), roadYellowMaterial, mid, s, 0.096);
+    for (const s of [-1, 1]) put(paintB, strip(len, 0.022, 0.15), roadWhiteMaterial, mid, s * (hw - 0.35), 0.096);
+    for (let t = a + 2; t + 4 <= b; t += 9) {
+      for (const s of [-1, 1]) put(paintB, strip(3, 0.022, 0.12), roadWhiteMaterial, t + 1.5, s * hw / 2, 0.096);
     }
   }
-  for (const side of [-1, 1]) {
-    const edgeLine = new THREE.Mesh(new THREE.BoxGeometry(isHorizontal ? roadLength : 0.14, 0.022, isHorizontal ? 0.14 : roadLength),roadLineMaterial);
-    edgeLine.position.set(isHorizontal ? 0 : side * (roadWidth / 2 - 0.3),0.096,isHorizontal ? side * (roadWidth / 2 - 0.3) : 0);
-    road.add(edgeLine);
-  }
+
   const drainSpacing = 24;
   const drainGeo = isHorizontal ? roadDrainHGeo : roadDrainVGeo;
   for (let offset = -roadLength / 2 + 12; offset < roadLength / 2; offset += drainSpacing) {
     if (Math.abs(offset - Math.round(offset / ROAD_LAYOUT.spacing) * ROAD_LAYOUT.spacing) < 14) continue;
     const side = Math.round(offset / drainSpacing) % 2 === 0 ? -1 : 1;
-    const x = isHorizontal ? offset : side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2);
-    const z = isHorizontal ? side * (roadWidth / 2 - ROAD_GUTTER_WIDTH / 2) : offset;
-    batcher.add(drainGeo, roadDrainMaterial, roadMat(x, 0.082, z));
+    put(paintB, drainGeo, roadDrainMaterial, offset, side * (hw - ROAD_GUTTER_WIDTH / 2), 0.082);
   }
-  batcher.flush();
+  paintB.flush();
+  solidB.flush().forEach(m => { m.castShadow = false; m.receiveShadow = true; });
+
   const lampSpacing = 45;
   let lampIndex = 0;
   for (let offset = -roadLength / 2 + 38; offset < roadLength / 2 - 20; offset += lampSpacing) {
     if (Math.abs(offset - Math.round(offset / ROAD_LAYOUT.spacing) * ROAD_LAYOUT.spacing) < 16) continue;
     const side = lampIndex++ % 2 === 0 ? -1 : 1;
-    const shoulderOffset = (isHorizontal ? size.z : size.x) / 2 + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH + 0.4;
+    const shoulderOffset = hw + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH + 0.4;
     addStreetLamp(road, new THREE.Vector3(isHorizontal ? offset : side * shoulderOffset, 0, isHorizontal ? side * shoulderOffset : offset), side, isHorizontal);
   }
   scene.add(road);
@@ -1147,7 +1204,7 @@ function addRoad(position, size) {
 function cityRoadHalfLength(offset) {
   // Only the 3 central avenues (-150,0,150) run full 700m to meet the ring
   // connectors. All other streets stop flush at the last intersection
-  // (±225 + half asphalt width) so no dead-end stubs stick out into grass.
+  // (Â±225 + half asphalt width) so no dead-end stubs stick out into grass.
   const a = Math.abs(offset);
   const arterial = a < 0.01 || Math.abs(a - 150) < 0.01;
   return arterial ? ROAD_LAYOUT.length / 2 : ROAD_LAYOUT.count * ROAD_LAYOUT.spacing + ROAD_LAYOUT.halfWidth;
@@ -1401,60 +1458,57 @@ function addIntersectionCrosswalks() {
   const roadWidth = ROAD_LAYOUT.halfWidth * 2;
   const shoulderWidth = (ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH) * 2;
   const intersectionSize = roadWidth + shoulderWidth;
-  const crossingLength = roadWidth + 0.9;
+  const crossingLength = roadWidth - 0.3;
   const stripeWidth = 0.42;
   const stripeGap = 0.55;
   const approachOffset = intersectionSize / 2 + ZEBRA_CROSSING_WIDTH / 2;
-  const stopLineOffset = approachOffset - ZEBRA_CROSSING_WIDTH / 2 - 0.55;
+  const stopLineOffset = approachOffset + ZEBRA_CROSSING_WIDTH / 2 + 0.7;
+  const laneShift = roadWidth / 4;
+  const stopLen = roadWidth / 2 - 0.7;
   const signOffset = intersectionSize / 2 + 0.5;
-  const patchGeo = new THREE.BoxGeometry(intersectionSize, 0.09, intersectionSize);
-  const stopLineHGeo = new THREE.BoxGeometry(0.35, 0.03, crossingLength);
-  const stopLineVGeo = new THREE.BoxGeometry(crossingLength, 0.03, 0.35);
+  const stopAcrossGeo = new THREE.BoxGeometry(stopLen, 0.03, 0.35);
+  const stopAlongGeo = new THREE.BoxGeometry(0.35, 0.03, stopLen);
   const patchBatcher = createBatcher(scene);
   const stripeBatcher = createBatcher(scene);
   const stopLineBatcher = createBatcher(scene);
-  // Build for every city (main + north). Skip zebra arms / signs that would
-  // float over grass where we trimmed the dead-end stubs (non-arterials end
-  // at ±(225+halfWidth), arterials run full length).
   for (const region of CITY_ROAD_REGIONS) {
-  for (let xIndex = -ROAD_LAYOUT.count; xIndex <= ROAD_LAYOUT.count; xIndex++) {
-    for (let zIndex = -ROAD_LAYOUT.count; zIndex <= ROAD_LAYOUT.count; zIndex++) {
-      const x = region.centerX + xIndex * ROAD_LAYOUT.spacing;
-      const z = region.centerZ + zIndex * ROAD_LAYOUT.spacing;
-      patchBatcher.add(patchGeo, roadMaterial, crosswalkMat(x, 0.125, z));
-      // Does a road continue from this intersection in each direction?
-      const vHalf = cityRoadHalfLength(xIndex * ROAD_LAYOUT.spacing); // N/S road at this x
-      const hHalf = cityRoadHalfLength(zIndex * ROAD_LAYOUT.spacing); // E/W road at this z
-      const lx = x - region.centerX, lz = z - region.centerZ;
-      const continuesN = (lz - approachOffset) >= -vHalf;
-      const continuesS = (lz + approachOffset) <= vHalf;
-      const continuesW = (lx - approachOffset) >= -hHalf;
-      const continuesE = (lx + approachOffset) <= hHalf;
-      for (const direction of [
-        { x: 0, z: -approachOffset, horizontal: true, sx: 0, sz: -stopLineOffset, ok: continuesN },
-        { x: 0, z: approachOffset, horizontal: true, sx: 0, sz: stopLineOffset, ok: continuesS },
-        { x: -approachOffset, z: 0, horizontal: false, sx: -stopLineOffset, sz: 0, ok: continuesW },
-        { x: approachOffset, z: 0, horizontal: false, sx: stopLineOffset, sz: 0, ok: continuesE }
-      ]) {
-        if (!direction.ok) continue; // road was trimmed here - no zebra over grass
-        const stripeGeo = direction.horizontal ? crosswalkStripeHGeo : crosswalkStripeVGeo;
-        for (let offset = -crossingLength / 2; offset <= crossingLength / 2; offset += stripeWidth + stripeGap) {
-          const sx = x + direction.x + (direction.horizontal ? offset : 0);
-          const sz = z + direction.z + (direction.horizontal ? 0 : offset);
-          stripeBatcher.add(stripeGeo, crosswalkMaterial, crosswalkMat(sx, 0.18, sz));
+    for (let xIndex = -ROAD_LAYOUT.count; xIndex <= ROAD_LAYOUT.count; xIndex++) {
+      for (let zIndex = -ROAD_LAYOUT.count; zIndex <= ROAD_LAYOUT.count; zIndex++) {
+        const x = region.centerX + xIndex * ROAD_LAYOUT.spacing;
+        const z = region.centerZ + zIndex * ROAD_LAYOUT.spacing;
+        patchBatcher.add(worldUVBox(intersectionSize, 0.03, intersectionSize, x, z), roadMaterial, crosswalkMat(x, 0.1, z));
+        const vHalf = cityRoadHalfLength(xIndex * ROAD_LAYOUT.spacing);
+        const hHalf = cityRoadHalfLength(zIndex * ROAD_LAYOUT.spacing);
+        const lx = x - region.centerX, lz = z - region.centerZ;
+        const continuesN = (lz - approachOffset) >= -vHalf;
+        const continuesS = (lz + approachOffset) <= vHalf;
+        const continuesW = (lx - approachOffset) >= -hHalf;
+        const continuesE = (lx + approachOffset) <= hHalf;
+        // right-hand traffic: each stop bar covers only the lane that approaches the junction
+        for (const direction of [
+          { x: 0, z: -approachOffset, horizontal: true, sx: -laneShift, sz: -stopLineOffset, ok: continuesN },
+          { x: 0, z: approachOffset, horizontal: true, sx: laneShift, sz: stopLineOffset, ok: continuesS },
+          { x: -approachOffset, z: 0, horizontal: false, sx: -stopLineOffset, sz: laneShift, ok: continuesW },
+          { x: approachOffset, z: 0, horizontal: false, sx: stopLineOffset, sz: -laneShift, ok: continuesE }
+        ]) {
+          if (!direction.ok) continue;
+          const stripeGeo = direction.horizontal ? crosswalkStripeHGeo : crosswalkStripeVGeo;
+          for (let offset = -crossingLength / 2; offset <= crossingLength / 2; offset += stripeWidth + stripeGap) {
+            const sx = x + direction.x + (direction.horizontal ? offset : 0);
+            const sz = z + direction.z + (direction.horizontal ? 0 : offset);
+            stripeBatcher.add(stripeGeo, crosswalkMaterial, crosswalkMat(sx, 0.105, sz));
+          }
+          stopLineBatcher.add(direction.horizontal ? stopAcrossGeo : stopAlongGeo, stopLineMaterial,
+            crosswalkMat(x + direction.sx, 0.108, z + direction.sz));
         }
-        const stopLineGeo = direction.horizontal ? stopLineHGeo : stopLineVGeo;
-        stopLineBatcher.add(stopLineGeo, stopLineMaterial, crosswalkMat(x + direction.sx, 0.16, z + direction.sz));
+        if (!furniture.isSignalized(xIndex, zIndex))
+          for (const corner of [[1, 1], [-1, -1]]) {
+            if (lx !== 0 && Math.sign(corner[0]) === Math.sign(lx) && Math.abs(lx) >= ROAD_LAYOUT.count * ROAD_LAYOUT.spacing) continue;
+            if (lz !== 0 && Math.sign(corner[1]) === Math.sign(lz) && Math.abs(lz) >= ROAD_LAYOUT.count * ROAD_LAYOUT.spacing) continue;
+            addStopSign(x + corner[0] * signOffset, z + corner[1] * signOffset, Math.atan2(-corner[0], -corner[1]));
+          }
       }
-      if (!furniture.isSignalized(xIndex, zIndex))
-        for (const corner of [[1, 1], [-1, -1]]) {
-          // Skip outward-facing signs at the trimmed city edge (would float in grass).
-          if (lx !== 0 && Math.sign(corner[0]) === Math.sign(lx) && Math.abs(lx) >= ROAD_LAYOUT.count * ROAD_LAYOUT.spacing) continue;
-          if (lz !== 0 && Math.sign(corner[1]) === Math.sign(lz) && Math.abs(lz) >= ROAD_LAYOUT.count * ROAD_LAYOUT.spacing) continue;
-          addStopSign(x + corner[0] * signOffset, z + corner[1] * signOffset, Math.atan2(-corner[0], -corner[1]));
-        }
-      }
-  }
+    }
   }
   patchBatcher.flush();
   stripeBatcher.flush();
@@ -4457,10 +4511,10 @@ function createDeployButton(id, text, background, onClick) {
   else document.body.appendChild(button);
   return button;
 }
-const chaserDeploymentButton = createDeployButton('chaserDeployButton', '📡 DEPLOY', 'linear-gradient(135deg, #2a4d7a, #17314f)', () => toggleChaserDeployment());
-tivDeploymentButton = createDeployButton('tivDeploymentButton', '🛡️ DEPLOY TIV', 'linear-gradient(135deg, #252a2e, #111417)', () => toggleTIVDeployment());
-aivDeploymentButton = createDeployButton('aivDeploymentButton', '⚓ DEPLOY AIV', 'linear-gradient(135deg, #555b60, #292d30)', () => toggleAIVDeployment());
-devDeploymentButton = createDeployButton('devDeploymentButton', '🛡️ DEPLOY DIV', 'linear-gradient(135deg, #7a2457, #321327)', () => toggleDevDeployment());
+const chaserDeploymentButton = createDeployButton('chaserDeployButton', 'ðŸ“¡ DEPLOY', 'linear-gradient(135deg, #2a4d7a, #17314f)', () => toggleChaserDeployment());
+tivDeploymentButton = createDeployButton('tivDeploymentButton', 'ðŸ›¡ï¸ DEPLOY TIV', 'linear-gradient(135deg, #252a2e, #111417)', () => toggleTIVDeployment());
+aivDeploymentButton = createDeployButton('aivDeploymentButton', 'âš“ DEPLOY AIV', 'linear-gradient(135deg, #555b60, #292d30)', () => toggleAIVDeployment());
+devDeploymentButton = createDeployButton('devDeploymentButton', 'ðŸ›¡ï¸ DEPLOY DIV', 'linear-gradient(135deg, #7a2457, #321327)', () => toggleDevDeployment());
 function setDeploymentButtonState(button, label, state, disabled) {
   if (!button) return;
   const labelEl = button.querySelector('.deployment-label');
@@ -5880,7 +5934,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   }));
   const shellCount = cloudShellMaterials.length;
 
-  // FIXED constant, no tornadoClass.size multiplier here — the group's own
+  // FIXED constant, no tornadoClass.size multiplier here â€” the group's own
   // scale (3*size, size, 3*size) already grows this with class, same as the funnel.
   const baseRadius = isTinySubtornado ? 54 : 82.7;
   const cloudShells = [];
@@ -6029,7 +6083,7 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     return tornado;
 
 }
-const TREE_CAP = 300;
+const TREE_CAP = 420;
 const VEGETATION_RESPAWN_INTERVAL = 120;
 const vegetationGroup = new THREE.Group();
 scene.add(vegetationGroup);
@@ -6072,12 +6126,12 @@ function randomVegetationPosition() {
   }
   return null;
 }
-function addTree() {
-  const position = randomVegetationPosition();
+function addTree(fixedPosition = null, opts = {}) {
+  const position = fixedPosition ? fixedPosition.clone() : randomVegetationPosition();
   if (!position) return false;
   const tree = new THREE.Group();
   tree.position.copy(position);
-  const scale = THREE.MathUtils.randFloat(0.78, 1.32);
+  const scale = opts.scale ?? THREE.MathUtils.randFloat(0.78, 1.32);
   const trunkScale = THREE.MathUtils.randFloat(0.82, 1.3);
   const canopyScale = THREE.MathUtils.randFloat(0.8, 1.28);
   const materialIndex = THREE.MathUtils.randInt(0, treeCrownMaterials.length - 1);
@@ -6115,10 +6169,46 @@ function addTree() {
       tree.add(crown);
     }
   }
-  if (Math.random() < 0.6) addPine(); else addRoundTree();
+  const round = opts.round ?? Math.random() >= 0.6;
+  if (round) addRoundTree(); else addPine();
   vegetationGroup.add(tree);
   trees.push(tree);
   return true;
+}
+function addStreetTrees(limit = 150) {
+  const rnd = createSeededRandom(WORLD_SEED + 909);
+  const off = ROAD_LAYOUT.halfWidth + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH + 1.4;
+  const local = new THREE.Vector3();
+  const nearLamp = (x, z) => streetLamps.some(l => {
+    const dx = l.userData.wx - x, dz = l.userData.wz - z;
+    return dx * dx + dz * dz < 20;
+  });
+  const inFrontOfHouse = (x, z) => structures.some(s => {
+    if (s.type !== 'building' || s.destroyed) return false;
+    const o = s.object, d = o.userData.dimensions;
+    if (!d || Math.abs(o.position.x - x) > 40 || Math.abs(o.position.z - z) > 40) return false;
+    o.worldToLocal(local.set(x, 0, z));
+    return Math.abs(local.x) < d.width / 2 + 2.5 && local.z > -d.depth / 2 - 1;
+  });
+  let placed = 0;
+  for (const region of CITY_ROAD_REGIONS) {
+    for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
+      const o = i * ROAD_LAYOUT.spacing;
+      for (const horizontal of [true, false]) for (const side of [-1, 1]) {
+        for (let t = -216 + rnd() * 6; t <= 216; t += 19 + rnd() * 7) {
+          if (placed >= limit) return placed;
+          const rel = ((t % ROAD_LAYOUT.spacing) + ROAD_LAYOUT.spacing) % ROAD_LAYOUT.spacing;
+          if (Math.min(rel, ROAD_LAYOUT.spacing - rel) < 13) continue;
+          if (rnd() < 0.35) continue;
+          const x = region.centerX + (horizontal ? t : o + side * off);
+          const z = region.centerZ + (horizontal ? o + side * off : t);
+          if (serviceLayout.isInLot(x, z, 4) || nearLamp(x, z) || inFrontOfHouse(x, z)) continue;
+          if (addTree(new THREE.Vector3(x, terrainHeightAt(x, z), z), { scale: 0.75 + rnd() * 0.35, round: rnd() < 0.8 })) placed++;
+        }
+      }
+    }
+  }
+  return placed;
 }
 function removeVegetation(list, index) {
   const vegetation = list[index];
@@ -6282,6 +6372,7 @@ generateWindmillClusterSites();
 while (windmills.length < WINDMILL_CAP && addWindmill()) {}
 Math.random = _originalMathRandom;
 Math.random = createSeededRandom(WORLD_SEED + 1);
+addStreetTrees(150);
 while(trees.length<TREE_CAP&&addTree()){}
 Math.random = _originalMathRandom;
 
@@ -6325,7 +6416,7 @@ function renderProbeInventory() {
   const stock = inventoryForVehicle();
   const deployed = probeMarkers.filter(p => p.vehicleTierIndex === currentTierIndex);
   const owned = stock.length + deployed.length;
-  probeInventoryCapacity.textContent = `${owned} / ${tier.probeCapacity} · ${tier.name}`;
+  probeInventoryCapacity.textContent = `${owned} / ${tier.probeCapacity} Â· ${tier.name}`;
   const rows = [
     ...stock.map(unit => ({ unit, deployed: false })),
     ...deployed.map(probe => ({ unit: { id: probe.inventoryId, type: probe.probeType, hp: probe.hp }, deployed: true }))
@@ -6339,7 +6430,7 @@ function renderProbeInventory() {
     } else {
       html = rows.map(({ unit, deployed: isDeployed }) => {
         const type = PROBE_TYPES.find(probe => probe.id === unit.type);
-        const health = isDeployed ? `${Math.ceil(unit.hp)} HP` : '— HP';
+        const health = isDeployed ? `${Math.ceil(unit.hp)} HP` : 'â€” HP';
         const status = isDeployed ? 'ACTIVE' : 'INACTIVE';
         const actions = isDeployed
           ? '<div class="probe-inv-actions"><button type="button" class="probe-inv-deploy" disabled>DEPLOYED</button></div>'
@@ -6440,7 +6531,7 @@ function updateCoinsUI() {
 }
 function renderProbeShop(){
   const capacity=VEHICLE_TIERS[currentTierIndex].probeCapacity;
-  document.getElementById('probeShopCapacity').textContent=`Capacity: ${getOwnedProbeCount()} / ${capacity} probes · Active: ${PROBE_TYPES.find(probe=>probe.id===activeProbeType).name}`;
+  document.getElementById('probeShopCapacity').textContent=`Capacity: ${getOwnedProbeCount()} / ${capacity} probes Â· Active: ${PROBE_TYPES.find(probe=>probe.id===activeProbeType).name}`;
   const shopList=document.getElementById('probeShopList');
   shopList.innerHTML='';
   PROBE_TYPES.forEach(probe=>{
@@ -6451,11 +6542,11 @@ function renderProbeShop(){
     const cannotBuy=atCapacity||radarLimitReached||coins<probe.cost;
     card.innerHTML=`
       <h3>${probe.name}</h3>
-      <p>Owned: ${inventoryForVehicle().filter(unit=>unit.type===probe.id).length} in stock · ${probeMarkers.filter(p=>p.vehicleTierIndex===currentTierIndex&&p.probeType===probe.id).length} deployed</p>
+      <p>Owned: ${inventoryForVehicle().filter(unit=>unit.type===probe.id).length} in stock Â· ${probeMarkers.filter(p=>p.vehicleTierIndex===currentTierIndex&&p.probeType===probe.id).length} deployed</p>
       <p>Cost: ${probe.cost} coins</p>
-      <p>Data value: x${(probeResearch.specs[probe.id]||{dataValue:1}).dataValue.toFixed(2)} · Battery: ${(probeResearch.specs[probe.id]||{life:60}).life}s</p>
+      <p>Data value: x${(probeResearch.specs[probe.id]||{dataValue:1}).dataValue.toFixed(2)} Â· Battery: ${(probeResearch.specs[probe.id]||{life:60}).life}s</p>
       <p>Earns from data quality</p>
-      <button type="button" ${cannotBuy?'disabled':''}>${radarLimitReached?'Max 3 Owned':probe.id===activeProbeType?'Selected · Buy 1':'Select · Buy 1'}</button>
+      <button type="button" ${cannotBuy?'disabled':''}>${radarLimitReached?'Max 3 Owned':probe.id===activeProbeType?'Selected Â· Buy 1':'Select Â· Buy 1'}</button>
     `;
     card.addEventListener('click',event=>{
       if(event.target.tagName==='BUTTON')return;
@@ -6556,9 +6647,9 @@ for (const [key, input, output] of [
 }
 applyAudioLevels();
 cameraSensitivity.value = String(THREE.MathUtils.clamp(Number(savedSettings.cameraSensitivity) || 1, 0.25, 3));
-cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`;
+cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}Ã—`;
 renderDistance.value = String(renderDistanceMultiplier);
-renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
+renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}Ã—`;
 const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, ssao:ssaoPass.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier }));
 settingsButton.addEventListener('click', () => {
   const open = settingsPanel.classList.toggle('hidden') === false;
@@ -6590,10 +6681,10 @@ graphicsQualitySelect.addEventListener('change', () => {
   applyGraphicsQuality(graphicsQuality);
   saveSettings();
 });
-cameraSensitivity.addEventListener('input', () => { cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`; saveSettings(); });
+cameraSensitivity.addEventListener('input', () => { cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}Ã—`; saveSettings(); });
 renderDistance.addEventListener('input', () => {
   renderDistanceMultiplier = Number(renderDistance.value);
-  renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
+  renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}Ã—`;
   saveSettings();
 });
 document.getElementById('deleteAccountButton').addEventListener('click', async () => {
@@ -6781,7 +6872,7 @@ function renderGarage() {
       <h3>${tier.name}</h3>
       <p>Speed: ${tier.speed}</p>
       <p>Health: ${tier.maxHealth || 100} HP</p>
-      <p>Armor rating: ${tier.resistance}${tier === DEV_VEHICLE_TIER ? ' · 2× TIV plating' : ''}</p>
+      <p>Armor rating: ${tier.resistance}${tier === DEV_VEHICLE_TIER ? ' Â· 2Ã— TIV plating' : ''}</p>
       <p>Radar range: ${tier.radarRange}m</p>
       <p>Probe capacity: ${tier.probeCapacity}</p>
       <p>${unlocked ? (equipped ? 'Equipped' : 'Tap to equip') : 'Cost: ' + tier.cost + ' coins'}</p>
@@ -7775,7 +7866,7 @@ function tryPlaceWear(kind) {
     if (!hit) continue;
     _wN.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
     if (_wN.dot(dirW) > 0) _wN.negate();
-    _wN.transformDirection(_wInv);                                    // → vehicleGroup-local
+    _wN.transformDirection(_wInv);                                    // â†’ vehicleGroup-local
     if (_wN.y < -0.5) continue;                                       // skip the underside
     const point = hit.point.clone().applyMatrix4(_wInv);
     // basis: z = surface normal, y = as close to "up" as possible so the baked highlight faces the sky
@@ -8400,14 +8491,14 @@ function mountDevGiftPanel(){
     try{
       const result = await grantDevFriendToPlayer(targetUserId);
       if(result.alreadyUnlocked){
-        status.textContent='⚠️ This player already has access.';
+        status.textContent='âš ï¸ This player already has access.';
       }else{
-        status.textContent='✅ Vehicle access granted.';
+        status.textContent='âœ… Vehicle access granted.';
         input.value='';
       }
     }catch(error){
       console.error(error);
-      status.textContent = error.status === 404 ? '❌ Player not found.' : `❌ ${error.message}`;    
+      status.textContent = error.status === 404 ? 'âŒ Player not found.' : `âŒ ${error.message}`;    
     }finally{
       button.disabled=false;
     }

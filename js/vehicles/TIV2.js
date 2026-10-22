@@ -268,8 +268,11 @@ function tiv2Materials() {
     };
     const std = (color, metalness, roughness, tile) =>
         surface(new THREE.MeshStandardMaterial({ color, metalness, roughness }), tile);
-    const coat = (color, metalness, roughness, clearcoat, tile, map) =>
-        surface(new THREE.MeshPhysicalMaterial({ color, metalness, roughness, clearcoat, clearcoatRoughness: 0.35, map }), tile);
+    const coat = (color, metalness, roughness, clearcoat, tile, map) => {
+    const params = { color, metalness, roughness, clearcoat, clearcoatRoughness: 0.35 };
+    if (map) params.map = map;
+    return surface(new THREE.MeshPhysicalMaterial(params), tile);
+};
 
     // red / white banded rod (the striped hydraulic rods in the photos)
     let stripeMat = null;
@@ -697,7 +700,7 @@ function buildTIV(group, opts) {
     buildTIV2Roof(ctx);
     buildTIV2Turret(ctx);
     buildTIV2Underbody(ctx);
-
+    buildTIV2Extras(ctx);
     for (const p of Object.values(parts)) p.batcher.flush();
 
     const wheelY = o.ground + TIV2_TIRE_RADIUS;
@@ -790,7 +793,7 @@ function buildTIV2Nose(ctx) {
     // ---- fog / driving lamps flanking the chin, with dark steel bezels ----
     for (const s of [-1, 1]) {
         P.cyl(0.07, 0.07, 0.05, 12, L.head,
-            [s * 0.80, 0.30, -4.60], { x: Math.PI / 2 });
+            [s * 0.80, 0.30, -4.60], [Math.PI / 2, 0, 0]);
         P.rbox(0.13, 0.13, 0.04, M.darkSteel,
             [s * 0.80, 0.30, -4.63], [0, 0, 0], 0.015);
     }
@@ -1227,7 +1230,7 @@ function tiv2BuildFlap(s, cfg, M, hull, fixedTools, hydGroup, parent) {
     tools.rbox(0.05, HORN_R + 0.02, 0.05, M.darkSteel, [0, -HORN_R / 2, cfg.hornZ], [0, 0, 0], 0.012);
     tools.cyl(0.06, 0.06, 0.07, 10, M.darkSteel, [0, 0, cfg.hornZ], [Math.PI / 2, 0, 0]);
     fb.flush();
-
+    if (cfg.key === 'Mid') tiv2AddSkirtDecal(pivot, s);
     // fixed anchor bracket on the hull
     const anchor = new THREE.Vector3(s * 1.62, 1.3, cfg.hornZ);
     const hx = hull.at(cfg.hornZ, 'wl');
@@ -1571,3 +1574,96 @@ export {
     tiv2Tools,
     tiv2Patch
 };
+// ===== TIV-2 upgrade block: paste anywhere in the TIV file =====
+
+let _tiv2Extra = null;
+
+function tiv2ExtraMaterials() {
+    if (_tiv2Extra) return _tiv2Extra;
+    let stormTex = null;
+    if (typeof document !== 'undefined') {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 128;
+        const g = c.getContext('2d');
+        g.clearRect(0, 0, 512, 128);
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillStyle = '#e9e6dc';
+        g.font = 'bold 80px Arial Black, Arial, sans-serif';
+        g.fillText('STORM CHASERS', 256, 52);
+        g.fillStyle = '#c4202a';
+        g.font = 'bold 30px Arial, sans-serif';
+        g.fillText('LIVE  TIV 2', 256, 108);
+        stormTex = new THREE.CanvasTexture(c);
+        stormTex.colorSpace = THREE.SRGBColorSpace;
+        stormTex.anisotropy = 4;
+    }
+    _tiv2Extra = {
+        patchA: new THREE.MeshStandardMaterial({ color: 0x8f99a2, metalness: 0.3, roughness: 0.7 }),
+        patchB: new THREE.MeshStandardMaterial({ color: 0x8f99a2, metalness: 0.3, roughness: 0.75 }),
+        storm: stormTex ? new THREE.MeshStandardMaterial({
+            map: stormTex, transparent: true, roughness: 0.6, depthWrite: false,
+            polygonOffset: true, polygonOffsetFactor: -2
+        }) : null
+    };
+    return _tiv2Extra;
+}
+
+function tiv2AddSkirtDecal(pivot, s) {
+    const X = tiv2ExtraMaterials();
+    if (!X.storm) return;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.375), X.storm);
+    m.position.set(s * 0.074, -0.3, -0.5);
+    m.rotation.y = s * Math.PI / 2;   // reads front-to-back correctly on both sides
+    pivot.add(m);
+}
+
+function buildTIV2Extras(ctx) {
+    const { PI, V, hull, M, parts } = ctx;
+    const X = tiv2ExtraMaterials();
+    const R = hull.R;
+
+    for (const s of [-1, 1]) {
+        // white / grey patch panels under the door windows (photo 3)
+        tiv2Patch(parts.sides, hull, 3, -1.8, -0.58, 0.03, 0.27, 0.03, X.patchA, V(s, 0, 0), s);
+        tiv2Patch(parts.sides, hull, 3, -0.48, 0.72, 0.03, 0.27, 0.03, X.patchB, V(s, 0, 0), s);
+
+        // red diagonal ram on the front door edge (photos 2 and 3)
+        const top = R(3, -1.9, 0.98, s);
+        const bot = R(3, -1.62, 0.05, s);
+        const a = V(top.x + s * 0.1, top.y, top.z);
+        const b = V(bot.x + s * 0.1, bot.y, bot.z);
+        parts.cab.rod(a, b, 0.028, M.hydBarrel, 8);
+        parts.cab.cyl(0.04, 0.04, 0.06, 8, M.darkSteel, [a.x, a.y, a.z]);
+        parts.cab.cyl(0.04, 0.04, 0.06, 8, M.darkSteel, [b.x, b.y, b.z]);
+
+        // louvered vent panel on the nose side (photo 3)
+        const zc = -3.45;
+        const mid = R(3, zc, 0.5, s);
+        parts.cab.rbox(0.04, 0.3, 0.62, M.darkSteel, [mid.x + s * 0.02, mid.y, zc], [0, 0, 0], 0.01);
+        for (let i = 0; i < 5; i++) {
+            const p = R(3, zc, 0.22 + i * 0.14, s);
+            parts.cab.box(0.03, 0.025, 0.52, M.mesh, [p.x + s * 0.045, p.y, zc]);
+        }
+    }
+
+    // roof cage around the dome with a camera on top (photo 3)
+    const P = parts.turret;
+    const tz = 0.45;
+    const lo = [];
+    const hi = [];
+    for (let i = 0; i < 8; i++) {
+        const ang = i * PI / 4;
+        const sn = Math.sin(ang);
+        const cs = Math.cos(ang);
+        lo.push(V(sn * 0.92, 2.64, tz + cs * 0.92));
+        hi.push(V(sn * 0.66, 3.18, tz + cs * 0.66));
+    }
+    for (let i = 0; i < 8; i++) {
+        P.rod(lo[i], hi[i], 0.02, M.darkSteel, 6);
+        P.rod(hi[i], hi[(i + 1) % 8], 0.018, M.darkSteel, 6);
+    }
+    P.box(0.14, 0.1, 0.18, M.darkSteel, [0, 3.36, tz + 0.1]);
+    P.cyl(0.04, 0.04, 0.08, 10, M.chrome, [0, 3.36, tz + 0.02], [PI / 2, 0, 0]);
+}
