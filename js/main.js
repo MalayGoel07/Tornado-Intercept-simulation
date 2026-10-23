@@ -5685,7 +5685,7 @@ function createTornadoSubVortices(tornadoClass, parentGroup, appearanceType = 'c
     const funnelMaterial = buildFunnelMaterial({colorTop: 0x707477, colorBottom: 0x64686b,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
     funnel.position.y = 41.5;
-    funnel.castShadow = false;
+    funnel.castShadow = true;
     funnel.receiveShadow = false;
     parentGroup.add(funnel);
     const dustMaterial = new THREE.MeshBasicMaterial({ color: 0x9299a0, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
@@ -5743,10 +5743,10 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
  
   // ---- funnel: trumpet lathe + translucent striated shader (85 m tall, 10 -> 35 radius, so applyTornadoEvolution still fits) ----
-  const outerFunnelMaterial = buildFunnelMaterial({ colorTop: 0x707477, colorBottom: 0x64686b, turbulence: 0.42, twist: 3.2, seed, opacity: 1 });
+  const outerFunnelMaterial = buildFunnelMaterial({ colorTop: 0x707477, colorBottom: 0x64686b, turbulence: 0.42, twist: 3.2, seed, opacity: 1, opaque: true });
   const funnel = new THREE.Mesh(createFunnelGeometry({ bottom: overrides?.isDevEvent ? 26.25 : 10 }), outerFunnelMaterial);
   funnel.position.y = 42.5;
-  funnel.castShadow = false;
+  funnel.castShadow = true;
   funnel.receiveShadow = false;
   funnel.renderOrder = 5;
   group.add(funnel);

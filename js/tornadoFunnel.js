@@ -56,7 +56,7 @@ void main(){
 
 const FUNNEL_FRAG = `
 uniform vec3 uColorTop, uColorBottom, uSunDir, uSunColor, uFogColor;
-uniform float uTime, uSeed, uSpinDir, uBottomFrac, uOpacity, uDensity, uDebris, uLight, uFogAmt, uFogNear, uFogFar;
+uniform float uTime, uSeed, uSpinDir, uBottomFrac, uOpacity, uDensity, uDebris, uLight, uFogAmt, uFogNear, uFogFar, uOpaque;
 varying float vH, vDist; varying vec2 vDir; varying vec3 vNW, vVW;
 ${CLOUD_NOISE_GLSL}
 void main(){
@@ -68,7 +68,7 @@ void main(){
   float ndv = abs(dot(N, V));
   float core = pow(ndv, 0.7);
   float body = smoothstep(0.20, 0.62, dens * 0.85 + core * 0.38);
-  float a = min(body * 2.2, 1.0) * mix(0.8, 1.0, core) * uOpacity;                                    // soft, wispy silhouette
+  float a = uOpaque > 0.5 ? 1.0 : min(body * 2.2, 1.0) * mix(0.8, 1.0, core) * uOpacity; // solid when opaque, else soft silhouette
   a *= smoothstep(uBottomFrac, uBottomFrac + 0.10, h);                                 // condensation retreats upward as it lifts
   a *= mix(0.6, 1.0, uDensity);
   vec3 base = mix(uColorBottom, uColorTop, h);
@@ -99,6 +99,7 @@ export function buildFunnelMaterial(opts) {
       uSeed: { value: opts.seed },
       uBottomFrac: { value: 0 },
       uOpacity: { value: opts.opacity },
+      uOpaque: { value: opts.opaque ? 1 : 0 },
       uDensity: { value: 1 },
       uSpinDir: { value: 1 },
       uRope: { value: 0 },
@@ -107,7 +108,7 @@ export function buildFunnelMaterial(opts) {
       uFogColor: tornadoFog.uFogColor, uFogAmt: tornadoFog.uFogAmt,
       uFogNear: tornadoFog.uFogNear, uFogFar: tornadoFog.uFogFar
     },
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    transparent: !opts.opaque, depthWrite: opts.opaque, side: THREE.DoubleSide, fog: false,
     vertexShader: FUNNEL_VERT, fragmentShader: FUNNEL_FRAG
   });
 }
