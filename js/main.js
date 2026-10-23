@@ -40,7 +40,7 @@ import { createWindowDrops } from './windowDrops.js';
 import { createWindDust } from './windDust.js';
 import { rollEvolutionParams, stepEvolution, sizeAtLevel, heightAtLevel, widthAtLevel, windAtSize } from './tornadoEvolution.js';
 import { createTornadoVehiclePhysics } from './tornadoPhysics.js';
-
+import { tornadoFog, buildFunnelMaterial, createFunnelGeometry, createDebrisCloud, driveFunnel } from './tornadoFunnel.js';
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
 const gameLoadingScreen = document.getElementById('gameLoadingScreen');
@@ -270,7 +270,7 @@ const RAIN_START_CLOUD_LEVEL=0.55; // rain begins once clouds are this thick
 const RAIN_RAMP_UP=10;             // seconds rain takes to reach full
 const RAIN_RAMP_DOWN=6;
 
-const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
+const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.2, 5000);
 const SCREEN_SHAKE_STRENGTH = 1;
 const SCREEN_SHAKE_CORE_BOOST = 5;
 const SCREEN_SHAKE_BY_CLASS = {EF1: 0.5,EF2: 0.75,EF3: 1,EF4: 1.25,EF5: 1.5, EF6:3};
@@ -5551,162 +5551,6 @@ vec3 twCurl(vec3 p){
   return vec3(dy - dz, dz - dx, dx - dy);
 }
 `;
-const tornadoFog = {
-  uFogColor: { value: new THREE.Color(0x6d767d) },
-  uFogAmt:   { value: 0 },      // 0..1 supercell fog
-  uFogNear:  { value: 250 },
-  uFogFar:   { value: 1500 }
-};
-function buildFunnelMaterial(opts) {
-  const uniforms = {
-    uTime: { value: 0 },
-    uColorTop: { value: new THREE.Color(opts.colorTop) },
-    uColorBottom: { value: new THREE.Color(opts.colorBottom) },
-    uSunDir: { value: new THREE.Vector3(0.4, 0.85, 0.3) },
-    uSunColor: { value: new THREE.Color(0xe4e9ee) },
-    uTurbulence: { value: opts.turbulence },
-    uTwist: { value: opts.twist },
-    uSeed: { value: opts.seed },
-    uBottomFrac: { value: 0 },
-    uOpacity: { value: opts.opacity },
-    uDensity: { value: 1 },
-    uSpinDir: { value: 1 },
-    uFogColor: tornadoFog.uFogColor,
-    uFogAmt: tornadoFog.uFogAmt,
-    uFogNear: tornadoFog.uFogNear,
-    uFogFar: tornadoFog.uFogFar
-  };
-  return new THREE.ShaderMaterial({
-    uniforms,
-    transparent: false,
-    depthWrite: true,
-    side: THREE.DoubleSide,
-    fog: false,
-    vertexShader: `
-      uniform float uTime;
-      uniform float uTurbulence;
-      uniform float uTwist;
-      uniform float uSeed;
-      uniform float uSpinDir;
-      varying float vHeight;
-      varying float vNoise;
-      varying vec3 vNormalW;
-      varying vec3 vViewDir;
-      varying float vDist;
-      ${TORNADO_NOISE_GLSL}
-      void main(){
-        vHeight = uv.y;
-        float angle = atan(position.z, position.x);
-        float radius = length(position.xz);
-        float twistAngle = angle + uTwist * uSpinDir * (1.0 - vHeight) + uTime * 0.6 * uSpinDir;
-        vec3 samplePos = vec3(cos(twistAngle) * 2.0, position.y * 0.12 + uTime * 0.35, sin(twistAngle) * 2.0) + uSeed;
-        float largeN = twFbm(samplePos * 0.5, 3);
-        float medN = twFbm(samplePos * 1.6 + vec3(4.1,0.0,1.7), 3);
-        float smallN = twFbm(samplePos * 4.2 + vec3(9.3,2.2,0.0), 2);
-        float turb = largeN * 0.55 + medN * 0.32 + smallN * 0.18;
-        vNoise = turb * 0.5 + 0.5;
-        float newRadius = max(radius * (1.0 + turb * uTurbulence), 0.05);
-        vec3 displaced = vec3(cos(angle) * newRadius, position.y + largeN * 1.1, sin(angle) * newRadius);
-        vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
-        vDist = length(cameraPosition - worldPos.xyz);
-        vNormalW = normalize(mat3(modelMatrix) * normal);
-        vViewDir = normalize(cameraPosition - worldPos.xyz);
-        gl_Position = projectionMatrix * viewMatrix * worldPos;
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uColorTop;
-      uniform vec3 uColorBottom;
-      uniform vec3 uSunDir;
-      uniform vec3 uSunColor;
-      uniform float uBottomFrac;
-      uniform float uOpacity;
-      uniform float uDensity;
-      uniform vec3 uFogColor;
-      uniform float uFogAmt, uFogNear, uFogFar;
-      varying float vHeight;
-      varying float vNoise;
-      varying vec3 vNormalW;
-      varying vec3 vViewDir;
-      varying float vDist;
-      void main(){
-      if (vHeight < uBottomFrac) discard;
-      float heightMask = smoothstep(uBottomFrac, uBottomFrac + 0.13, vHeight);
-      float edgeBreak = mix(1.0, vNoise, 0.6);
-      if (edgeBreak < 0.3) discard;
-      float diffuse = max(dot(vNormalW, normalize(uSunDir)), 0.0) * 0.4 + 0.6;
-      float fresnel = pow(1.0 - max(dot(vNormalW, vViewDir), 0.0), 2.0);
-      vec3 base = mix(uColorBottom, uColorTop, vHeight);
-      vec3 lit = base * diffuse * uSunColor;
-      lit += fresnel * base * 0.15;
-
-      float fogF = uFogAmt * smoothstep(uFogNear, uFogFar, vDist);
-      lit = mix(lit, uFogColor, fogF * 0.9);   // 0.9 cap: never fully gone, stays faintly visible
-
-      float formationAlpha = mix(0.15, 1.0, uDensity);
-        gl_FragColor = vec4(lit, 1.0);
-    }
-    `
-  });
-}
-function buildDustMaterial(seed) {
-  const uniforms = {
-    uTime: { value: 0 },
-    uColor: { value: new THREE.Color(0x9aa0a6) },
-    uSeed: { value: seed },
-    uRadiusScale: { value: 0.2 },
-    uOpacity: { value: 0.55 },
-    uSpinDir: { value: 1 },
-    uVortexCount: { value: 0 },
-    uVortexData: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }
-  };
-  return new THREE.ShaderMaterial({
-    uniforms,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    fog: false,
-    vertexShader: `
-      varying vec2 vUv;
-      varying vec3 vLocalPos;
-      void main(){
-        vUv = uv;
-        vLocalPos = position;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform float uTime;
-      uniform vec3 uColor;
-      uniform float uSeed;
-      uniform float uOpacity;
-      uniform float uSpinDir;
-      uniform int uVortexCount;
-      uniform vec3 uVortexData[3];
-      varying vec2 vUv;
-      varying vec3 vLocalPos;
-      ${TORNADO_NOISE_GLSL}
-      void main(){
-        float radius = length(vLocalPos.xz);
-        float angle = atan(vLocalPos.z, vLocalPos.x);
-        float swirl = angle * 2.5 + radius * 0.3 - uTime * 1.4 * uSpinDir;
-        vec3 samplePos = vec3(cos(swirl) * radius * 0.3, radius * 0.15, sin(swirl) * radius * 0.3) + uSeed;
-        float n = twFbm(samplePos, 4);
-        float bulge = 0.0;
-        for(int i = 0; i < 3; i++){
-          if(i >= uVortexCount) break;
-          vec2 vp = uVortexData[i].xy;
-          float d = distance(vLocalPos.xz, vp);
-          bulge += smoothstep(uVortexData[i].z, 0.0, d) * 0.4;
-        }
-        float edgeFalloff = smoothstep(1.0, 0.55, vUv.y);
-        float alpha = uOpacity * edgeFalloff * (0.45 + 0.55 * (n * 0.5 + 0.5)) + bulge;
-        if(alpha < 0.015) discard;
-        gl_FragColor = vec4(uColor * (0.8 + 0.4 * n), clamp(alpha, 0.0, 1.0));
-      }
-    `
-  });
-}
 function buildWallCloudMaterial(seed) {
   const uniforms = {
     uTime: { value: 0 },
@@ -5826,7 +5670,7 @@ function createTornadoSubVortices(tornadoClass, parentGroup, appearanceType = 'c
     : 0;
   const list = [];
   if (!parentGroup || count === 0) return list;
-  const subFunnelGeometry = new THREE.CylinderGeometry(5.1, 1.4, 83, 28, 28, true);
+  const subFunnelGeometry = createFunnelGeometry({ top: 5.1, bottom: 1.4, height: 83, segments: 36 });
   for (let i = 0; i < count; i++) {
     const seed = Math.random() * 500;
     const funnelMaterial = buildFunnelMaterial({colorTop: 0x707477, colorBottom: 0x64686b,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});
@@ -5870,43 +5714,47 @@ function getTornadoWind(tornado, position, out) {
   result.set(radialX * radialMag + tangX * tangentialMag + turb * radialX, updraft, radialZ * radialMag + tangZ * tangentialMag + turb * radialZ);
   return result;
 }
-function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=null,overrides=null){
-  const tornadoClass=forcedClass||chooseTornadoClass();
+function createTornado(nearPosition = vehicle.position, forcedClass = null, parent = null, overrides = null) {
+  const tornadoClass = forcedClass || chooseTornadoClass();
   const appearanceType = overrides?.appearanceType
     ? (TORNADO_APPEARANCE_TYPES.includes(overrides.appearanceType) ? overrides.appearanceType : 'cone')
     : TORNADO_APPEARANCE_TYPES[Math.floor(Math.random() * TORNADO_APPEARANCE_TYPES.length)];
-  if(!parent && audioUnlocked && !overrides?.isDevEvent){
-    playTornadoSpawnAlert();
-  }
-
-  const group=new THREE.Group();
-  const orbitAngle=Math.random()*Math.PI*2;
-  const orbitRadius=parent?parent.dangerRadius*THREE.MathUtils.randFloat(0.55,0.85):0;
+  if (!parent && audioUnlocked && !overrides?.isDevEvent) playTornadoSpawnAlert();
+ 
+  const group = new THREE.Group();
+  const orbitAngle = Math.random() * Math.PI * 2;
+  const orbitRadius = parent ? parent.dangerRadius * THREE.MathUtils.randFloat(0.55, 0.85) : 0;
   const path = !parent ? getTornadoSpawnAndDirection() : null;
-  if(parent)group.position.set(parent.group.position.x+Math.cos(orbitAngle)*orbitRadius,0,parent.group.position.z+Math.sin(orbitAngle)*orbitRadius);
+  if (parent) group.position.set(parent.group.position.x + Math.cos(orbitAngle) * orbitRadius, 0, parent.group.position.z + Math.sin(orbitAngle) * orbitRadius);
   else group.position.set(path.spawn.x, 0, path.spawn.y);
-  group.scale.set(3*tornadoClass.size, tornadoClass.size, 3*tornadoClass.size);
+  group.scale.set(3 * tornadoClass.size, tornadoClass.size, 3 * tornadoClass.size);
   scene.add(group);
+ 
   const seed = Math.random() * 500;
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
+ 
+  // ---- funnel: trumpet lathe + translucent striated shader (85 m tall, 10 -> 35 radius, so applyTornadoEvolution still fits) ----
   const outerFunnelMaterial = buildFunnelMaterial({ colorTop: 0x707477, colorBottom: 0x64686b, turbulence: 0.42, twist: 3.2, seed, opacity: 1 });
-  const funnelGeometry = new THREE.CylinderGeometry(35, overrides?.isDevEvent ? 26.25 : 10, 85, 44, 36, true);
-  const funnel = new THREE.Mesh(funnelGeometry, outerFunnelMaterial);
+  const funnel = new THREE.Mesh(createFunnelGeometry({ bottom: overrides?.isDevEvent ? 26.25 : 10 }), outerFunnelMaterial);
   funnel.position.y = 42.5;
   funnel.castShadow = false;
   funnel.receiveShadow = false;
+  funnel.renderOrder = 5;
   group.add(funnel);
-  const dustMaterial = buildDustMaterial(seed + 71);
-  const tornadoDust = new THREE.Mesh(new THREE.CylinderGeometry(22.2, 4.0, 2.2, 48, 4, true), dustMaterial);
-  tornadoDust.position.y = 1.1;
+ 
+  // ---- ground debris cloud: churning dome sitting on the ground (replaces the thin ring) ----
+  const tornadoDust = createDebrisCloud(seed + 71);
   group.add(tornadoDust);
+ 
   const hazeMaterial = new THREE.MeshBasicMaterial({ color: 0xcdd6e0, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false });
   const haze = new THREE.Mesh(new THREE.CircleGeometry(34.7, 32), hazeMaterial);
   haze.rotation.x = -Math.PI / 2;
   haze.position.y = 0.4;
   group.add(haze);
+ 
   const debrisSystem = createTornadoDebrisSystem(tornadoClass, group);
   const subVortices = createTornadoSubVortices(tornadoClass, group, appearanceType, overrides?.subVortices);
+ 
   if (appearanceType === 'wedge') {
     funnel.scale.set(1.7, 1, 1.7);
     tornadoDust.scale.set(1.45, 1, 1.45);
@@ -5922,99 +5770,11 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
     hpShroud.renderOrder = 4;
     group.add(hpShroud);
   }
-  const cloudCluster = new THREE.Group();
-  const tornadoCloudGeometry = new THREE.SphereGeometry(5, 16, 10);
-  const isTinySubtornado = parent && tornadoClass.name === 'EF0.5';
-
-  const shellColors = [0x6e7378, 0x787c81, 0x828588, 0x8a8d8f, 0x929294];
-  const shellOpacity = [0.85, 0.7, 0.55, 0.4, 0.25];
-  const cloudShellMaterials = shellColors.map((c, i) => new THREE.MeshStandardMaterial({
-    color: c, emissive: c, emissiveIntensity: 0.35,
-    roughness: 1, metalness: 0, transparent: true, opacity: shellOpacity[i], depthWrite: false
-  }));
-  const shellCount = cloudShellMaterials.length;
-
-  // FIXED constant, no tornadoClass.size multiplier here â€” the group's own
-  // scale (3*size, size, 3*size) already grows this with class, same as the funnel.
-  const baseRadius = isTinySubtornado ? 54 : 82.7;
-  const cloudShells = [];
-
-  for (let s = 0; s < shellCount; s++) {
-    const shellGroup = new THREE.Group();
-    const radiusMin = baseRadius * (0.22 + s * 0.19);
-    const radiusMax = baseRadius * (0.42 + s * 0.22);
-    const puffsInShell = isTinySubtornado
-      ? Math.round(16 + s * 5)
-      : Math.round(50 + s * 18);
-    const puffInstances = new THREE.InstancedMesh(tornadoCloudGeometry, cloudShellMaterials[s], puffsInShell);
-    puffInstances.castShadow = false;
-    puffInstances.receiveShadow = false;
-    const puffMatrix = new THREE.Matrix4();
-    const puffQuaternion = new THREE.Quaternion();
-    const puffPosition = new THREE.Vector3();
-    const puffScaleVector = new THREE.Vector3();
-    for (let i = 0; i < puffsInShell; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const radius = THREE.MathUtils.randFloat(radiusMin, radiusMax);
-      const heightJitter = THREE.MathUtils.randFloat(-8, 10) * (isTinySubtornado ? 0.6 : 1) - s * 1.3;
-      puffPosition.set(Math.cos(angle) * radius, heightJitter, Math.sin(angle) * radius);
-      const puffScale = THREE.MathUtils.randFloat(1.2, 2.6) * (1 + s * 0.16);
-      puffScaleVector.set(puffScale, puffScale * THREE.MathUtils.randFloat(0.55, 0.85), puffScale * THREE.MathUtils.randFloat(0.85, 1.15));
-      puffQuaternion.setFromEuler(new THREE.Euler(THREE.MathUtils.randFloatSpread(0.4), Math.random() * Math.PI * 2, THREE.MathUtils.randFloatSpread(0.4)));
-      puffMatrix.compose(puffPosition, puffQuaternion, puffScaleVector);
-      puffInstances.setMatrixAt(i, puffMatrix);
-    }
-    puffInstances.instanceMatrix.needsUpdate = true;
-    shellGroup.add(puffInstances);
-    shellGroup.position.y = 38;
-    shellGroup.userData.rotationSpeed = (0.9 - s * 0.15) * (isTinySubtornado ? 0.7 : 1);
-    shellGroup.userData.revealIndex = s;
-    shellGroup.userData.baseScale = shellGroup.scale.clone();
-    shellGroup.userData.material = cloudShellMaterials[s];
-    cloudCluster.add(shellGroup);
-    cloudShells.push(shellGroup);
-  }
-
-  const topShellGroup = new THREE.Group();
-  const topPuffCount = isTinySubtornado ? 10 : 22;
-  const topPuffInstances = new THREE.InstancedMesh(tornadoCloudGeometry, cloudShellMaterials[0], topPuffCount);
-  topPuffInstances.castShadow = false;
-  topPuffInstances.receiveShadow = false;
-  const topPuffMatrix = new THREE.Matrix4();
-  const topPuffPosition = new THREE.Vector3();
-  const topPuffScale = new THREE.Vector3();
-  const topPuffQuaternion = new THREE.Quaternion();
-  for (let i = 0; i < topPuffCount; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const radius = THREE.MathUtils.randFloat(2, 11);
-    topPuffPosition.set(Math.cos(angle) * radius, THREE.MathUtils.randFloat(2, 9), Math.sin(angle) * radius);
-    topPuffScale.set(THREE.MathUtils.randFloat(1.3, 2.2), THREE.MathUtils.randFloat(1.0, 1.7), THREE.MathUtils.randFloat(1.3, 2.2));
-    topPuffQuaternion.setFromEuler(new THREE.Euler(0, Math.random() * Math.PI * 2, 0));
-    topPuffMatrix.compose(topPuffPosition, topPuffQuaternion, topPuffScale);
-    topPuffInstances.setMatrixAt(i, topPuffMatrix);
-  }
-  topPuffInstances.instanceMatrix.needsUpdate = true;
-  topShellGroup.add(topPuffInstances);
-  topShellGroup.position.y = 44;
-  topShellGroup.userData.rotationSpeed = 1.1;
-  topShellGroup.userData.revealIndex = 0;
-  topShellGroup.userData.baseScale = topShellGroup.scale.clone();
-  topShellGroup.userData.material = cloudShellMaterials[0];
-  cloudCluster.add(topShellGroup);
-  cloudShells.push(topShellGroup);
-
-  if (!parent) {
-    cloudCluster.position.y = 67;
-    if (tornadoClass.size < 1) cloudCluster.scale.y /= tornadoClass.size;
-    cloudCluster.rotation.y = Math.random() * Math.PI * 2;
-    group.add(cloudCluster);
-  }
-
-  const wallCloudMaterial = buildWallCloudMaterial(seed + 12);
-  const wallCloud = new THREE.Mesh(new THREE.CircleGeometry(14.7, 40), wallCloudMaterial);
-  wallCloud.rotation.x = Math.PI / 2;
-  wallCloud.position.y = cloudCluster.position.y - 3;
-  group.add(wallCloud);
+ 
+  // The parent cloud (shelf, wall cloud, inflow tail, scud) now belongs to the storm cell, see cellcloudrig.js.
+  // These stay null; every consumer (applyTornadoEvolution, updateTornadoVisuals) already null-checks them.
+  const cloudCluster = null, cloudShells = null, wallCloud = null;
+ 
   const dangerRing = new THREE.Mesh(new THREE.RingGeometry(TORNADO_DANGER_RADIUS, TORNADO_DANGER_RADIUS + 0.5, 64), new THREE.MeshBasicMaterial({ color: 0xff4d4d, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }));
   dangerRing.rotation.x = -Math.PI / 2;
   dangerRing.scale.set(1 / 3, 1 / 3, 1 / 3);
@@ -6025,8 +5785,9 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   probeZone.scale.set(1 / 3, 1 / 3, 1 / 3);
   probeZone.position.y = 0.06;
   group.add(probeZone);
+ 
   group.traverse(object => {
-    object.castShadow = true;
+    object.castShadow = false;            // translucent shader volumes shouldn't cast shadows
     object.receiveShadow = false;
     if (object.material && object.material.userData) {
       const materials = Array.isArray(object.material) ? object.material : [object.material];
@@ -6036,32 +5797,37 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
       });
     }
   });
+ 
   const formDuration = THREE.MathUtils.randFloat(10, 16) * (tornadoClass.size < 1 ? 0.6 : 1);
   const touchdownDuration = THREE.MathUtils.randFloat(5, 8);
   const matureDuration = THREE.MathUtils.randFloat(300, 420);
   const weakenDuration = THREE.MathUtils.randFloat(3, 6);
   const liftDuration = THREE.MathUtils.randFloat(4, 7);
   const dissipateDuration = THREE.MathUtils.randFloat(2, 4);
-  const tornado={
-    class:tornadoClass, group, baseScale:group.scale.clone(), funnel, baseFunnelOpacity: outerFunnelMaterial.uniforms.uOpacity.value, tornadoDust, haze, debrisSystem, subVortices, hpShroud,
+ 
+  const tornado = {
+    class: tornadoClass, group, baseScale: group.scale.clone(), funnel,
+    baseFunnelOpacity: outerFunnelMaterial.uniforms.uOpacity.value,
+    tornadoDust, haze, debrisSystem, subVortices, hpShroud,
     appearanceType,
     isDevEvent: !!overrides?.isDevEvent,
     debris: { rotation: { y: 0 }, position: { y: 0 } },
     cloudCluster, cloudShells, wallCloud, dangerRing, probeZone,
-    age:0, state: 'forming', stateTimer: 0,
+    age: 0, state: 'forming', stateTimer: 0,
     formDuration, touchdownDuration, matureDuration, weakenDuration, liftDuration, dissipateDuration,
     touchdownProgress: 0, liftProgress: 0, lifecycleStrength: 0,
-    directionTimer:0, speedTimer:0, damageTimer:0,intercepted:false,
-    speed:THREE.MathUtils.randFloat(TORNADO_SPEED_MIN,TORNADO_SPEED_MAX),
-    dangerRadius:TORNADO_DANGER_RADIUS*tornadoClass.size,
-    probeRadius:TORNADO_PROBE_RADIUS*tornadoClass.size,
-    outerRadius: TORNADO_DANGER_RADIUS*tornadoClass.size + TORNADO_OUTER_ZONE_WIDTH*tornadoClass.size,
-    coreRadius: TORNADO_PROBE_RADIUS*tornadoClass.size*0.45,
-    direction: path ? path.direction : new THREE.Vector2(Math.cos(Math.random()*Math.PI*2), Math.sin(Math.random()*Math.PI*2)),
+    directionTimer: 0, speedTimer: 0, damageTimer: 0, intercepted: false,
+    speed: THREE.MathUtils.randFloat(TORNADO_SPEED_MIN, TORNADO_SPEED_MAX),
+    dangerRadius: TORNADO_DANGER_RADIUS * tornadoClass.size,
+    probeRadius: TORNADO_PROBE_RADIUS * tornadoClass.size,
+    outerRadius: TORNADO_DANGER_RADIUS * tornadoClass.size + TORNADO_OUTER_ZONE_WIDTH * tornadoClass.size,
+    coreRadius: TORNADO_PROBE_RADIUS * tornadoClass.size * 0.45,
+    direction: path ? path.direction : new THREE.Vector2(Math.cos(Math.random() * Math.PI * 2), Math.sin(Math.random() * Math.PI * 2)),
     parent, orbitAngle, orbitRadius,
-    orbitSpeed:THREE.MathUtils.randFloat(0.5,1.2),
+    orbitSpeed: THREE.MathUtils.randFloat(0.5, 1.2),
     spinDirection
   };
+ 
   tornado.evolve = tornadoClass.size > 1;
   tornado.peakLevel = Math.min(5, Math.max(1, Math.round(tornadoClass.size)));
   tornado.classNum = tornado.evolve ? 1 : tornado.peakLevel;
@@ -6071,17 +5837,17 @@ function createTornado(nearPosition=vehicle.position,forcedClass=null,parent=nul
   tornado.evolutionTrend = 0;
   if (tornado.evolve) Object.assign(tornado, rollEvolutionParams(tornado.peakLevel));
   applyTornadoEvolution(tornado, tornado.evolutionLevel, tornado.classNum, 0);
-    if (overrides) {
-      tornado.serverId = overrides.id;
-      tornado.serverManaged = true;
-      tornado.direction = new THREE.Vector2(overrides.dirX, overrides.dirZ);
-      tornado.spinDirection = overrides.spinDirection;
-      tornado.speed = overrides.speed;
-      group.position.set(overrides.x, 0, overrides.z);
-    }
-    tornadoes.push(tornado);
-    return tornado;
-
+ 
+  if (overrides) {
+    tornado.serverId = overrides.id;
+    tornado.serverManaged = true;
+    tornado.direction = new THREE.Vector2(overrides.dirX, overrides.dirZ);
+    tornado.spinDirection = overrides.spinDirection;
+    tornado.speed = overrides.speed;
+    group.position.set(overrides.x, 0, overrides.z);
+  }
+  tornadoes.push(tornado);
+  return tornado;
 }
 const TREE_CAP = 420;
 const VEGETATION_RESPAWN_INTERVAL = 120;
@@ -7317,6 +7083,7 @@ function updateTornadoVisuals(tornado, dt) {
   outerU.uSpinDir.value = tornado.spinDirection;
   outerU.uDensity.value = tornado.lifecycleStrength;
   outerU.uOpacity.value = tornado.baseFunnelOpacity * (0.12 + tornado.lifecycleStrength * 0.88);
+  driveFunnel(tornado, dt, THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8);
   const dustStrength = THREE.MathUtils.smoothstep(tornado.touchdownProgress, 0.45, 1) * Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
   const rotationSpeed = 0.6 + tornado.lifecycleStrength * 1.9 + tornado.class.size * 0.15;
   tornado.funnel.rotation.y += dt * rotationSpeed * tornado.spinDirection;
@@ -7352,7 +7119,7 @@ function updateTornadoVisuals(tornado, dt) {
     const dustUniforms = tornado.tornadoDust.material.uniforms;
     dustUniforms.uTime.value = tornado.age;
     dustUniforms.uSpinDir.value = tornado.spinDirection;
-    dustUniforms.uOpacity.value = dustStrength * 0.55;
+    dustUniforms.uOpacity.value = dustStrength * 0.85;
     const dustRadiusScale = THREE.MathUtils.lerp(0.35, 1, dustStrength) * (tornado.dustFootprint ?? 1);
     tornado.tornadoDust.scale.set(dustRadiusScale, 1, dustRadiusScale);
   }

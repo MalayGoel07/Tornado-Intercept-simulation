@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildTIV, createTIVDeploymentArmor, deployTIVArmor, tiv2LampMaterials } from './vehicles/TIV2.js';
+import { createCellCloudRig } from './cellcloudrig.js';
+import { buildFunnelMaterial, createFunnelGeometry, createDebrisCloud, driveFunnel, tornadoFog } from './tornadoFunnel.js';
 import { loginPlayer, claimUsername } from './api.js';
 
 const $ = id => document.getElementById(id), PI = Math.PI, rf = THREE.MathUtils.randFloat;
@@ -122,42 +124,65 @@ const strike = () => {
   p.needsUpdate = true; flash = 1; dbl = Math.random() < .5; lightning.position.set(x, 30, -60);
 };
 
-// ---------------------------------------------------------------- tornado (funnel shader, cloud shells, debris, dust)
-const NOISE = `float twHash3(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
-float twValueNoise(vec3 p){vec3 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);
-float a=twHash3(i),b=twHash3(i+vec3(1,0,0)),c=twHash3(i+vec3(0,1,0)),d=twHash3(i+vec3(1,1,0)),e=twHash3(i+vec3(0,0,1)),f1=twHash3(i+vec3(1,0,1)),g=twHash3(i+vec3(0,1,1)),h=twHash3(i+vec3(1,1,1));
-return mix(mix(mix(a,b,u.x),mix(c,d,u.x),u.y),mix(mix(e,f1,u.x),mix(g,h,u.x),u.y),u.z)*2.-1.;}
-float twFbm(vec3 p,int o){float a=.5,fr=1.,s=0.,n=0.;for(int i=0;i<6;i++){if(i>=o)break;s+=twValueNoise(p*fr)*a;n+=a;a*=.5;fr*=2.07;}return s/max(n,.0001);}`;
-const funnelMat = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
-  uniforms: { uTime: { value: 0 }, uColorTop: { value: new THREE.Color(0x778492) }, uColorBottom: { value: new THREE.Color(0x969fa7) }, uSunDir: { value: new THREE.Vector3(.4, .85, .3) }, uSunColor: { value: new THREE.Color(0xfff1d8) },
-    uTurbulence: { value: .42 }, uTwist: { value: 3.2 }, uSeed: { value: Math.random() * 500 }, uOpacity: { value: .82 }, uDensity: { value: 1 }, uSpinDir: { value: 1 } },
-  vertexShader: `uniform float uTime,uTurbulence,uTwist,uSeed,uSpinDir;varying float vHeight,vNoise;varying vec3 vNormalW,vViewDir;${NOISE}
-void main(){vHeight=uv.y;float an=atan(position.z,position.x),rad=length(position.xz),ta=an+uTwist*uSpinDir*(1.-vHeight)+uTime*.6*uSpinDir;
-vec3 sp=vec3(cos(ta)*2.,position.y*.12+uTime*.35,sin(ta)*2.)+uSeed;
-float l=twFbm(sp*.5,3),m=twFbm(sp*1.6+vec3(4.1,0.,1.7),3),s=twFbm(sp*4.2+vec3(9.3,2.2,0.),2),t=l*.55+m*.32+s*.18;vNoise=t*.5+.5;
-float nr=max(rad*(1.+t*uTurbulence),.05);vec4 wp=modelMatrix*vec4(cos(an)*nr,position.y+l*1.1,sin(an)*nr,1.);
-vNormalW=normalize(mat3(modelMatrix)*normal);vViewDir=normalize(cameraPosition-wp.xyz);gl_Position=projectionMatrix*viewMatrix*wp;}`,
-  fragmentShader: `uniform vec3 uColorTop,uColorBottom,uSunDir,uSunColor;uniform float uOpacity,uDensity;varying float vHeight,vNoise;varying vec3 vNormalW,vViewDir;
-void main(){float eb=mix(1.,vNoise,.6),df=max(dot(vNormalW,normalize(uSunDir)),0.)*.55+.45,fr=pow(1.-max(dot(vNormalW,vViewDir),0.),2.);
-vec3 lit=mix(uColorBottom,uColorTop,vHeight)*df*uSunColor+fr*.25;float al=uOpacity*uDensity*eb*(.5+.5*fr);if(al<.01)discard;gl_FragColor=vec4(lit,al);}`
-});
-const tornado = new THREE.Group(); tornado.position.set(16, 0, -72); scene.add(tornado);
-const tGlow = new THREE.PointLight(0x9db5c7, 4, 45); tGlow.position.y = 16; tornado.add(tGlow);
-const funnel = new THREE.Mesh(new THREE.CylinderGeometry(50, 10, 82, 56, 48, true), funnelMat); funnel.position.y = 41; tornado.add(funnel);
-const cloudG = new THREE.Group(), shells = [], _o = new THREE.Object3D(); tornado.add(cloudG);
-[0x8a9096, 0x969ba1, 0xa2a6aa, 0xadb0b3, 0xb6b7b9].forEach((c, s) => {
-  const n = 50 + s * 18, im = new THREE.InstancedMesh(new THREE.SphereGeometry(5, 16, 10), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: 1, transparent: true, opacity: .85 - s * .15, depthWrite: false }), n);
-  for (let i = 0; i < n; i++) {
-    const a = Math.random() * PI * 2, rad = rf(62 * (.22 + s * .19), 62 * (.42 + s * .22)), sc = rf(1.2, 2.6) * (1 + s * .16);
-    _o.position.set(Math.cos(a) * rad, rf(-8, 10) - s * 1.3, Math.sin(a) * rad); _o.scale.set(sc, sc * rf(.55, .85), sc * rf(.85, 1.15)); _o.rotation.set(rf(-.2, .2), Math.random() * PI * 2, rf(-.2, .2)); _o.updateMatrix(); im.setMatrixAt(i, _o.matrix);
-  }
-  im.position.y = 38; im.userData.sp = .9 - s * .15; cloudG.add(im); shells.push(im);
-});
+// ---------------------------------------------------------------- full-sky storm cloud layer (same shader as main.js)
+const stormSkyUniforms = { uTime: { value: 0 }, uAmount: { value: 1 }, uFlash: { value: 0 }, uCam: { value: new THREE.Vector3() }, uCloudH: { value: 700 } };
+const stormSky = new THREE.Mesh(new THREE.SphereGeometry(380, 64, 32), new THREE.ShaderMaterial({
+  uniforms: stormSkyUniforms, side: THREE.BackSide, transparent: true, depthWrite: false, depthTest: true, fog: false,
+  vertexShader: `varying vec3 vDir;
+void main(){vec4 wp=modelMatrix*vec4(position,1.0);vDir=normalize(wp.xyz-cameraPosition);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+  fragmentShader: `uniform float uTime,uAmount,uFlash,uCloudH;uniform vec3 uCam;varying vec3 vDir;
+float hash(vec3 p){p=fract(p*0.3183099+.1);p*=17.0;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
+return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fbm(vec3 p){float n=0.0,a=0.5;for(int i=0;i<5;i++){n+=noise(p)*a;p=p*2.0+17.0;a*=0.5;}return n;}
+void main(){
+  vec3 d=normalize(vDir);
+  float hy=max(d.y,0.22);
+  vec2 plane=uCam.xz+d.xz*(uCloudH/hy);
+  float n=fbm(vec3(plane*0.0020,uTime*0.012));
+  float detail=fbm(vec3(plane*0.0055+vec2(uTime*0.02,uTime*0.015),3.0));
+  float field=n*0.78+detail*0.22;
+  float lo=mix(0.80,0.42,uAmount);
+  float cloud=smoothstep(lo,lo+0.26,field);
+  float overhead=smoothstep(-0.15,0.75,d.y);
+  float horizonFade=smoothstep(-0.02,0.24,d.y);
+  float alpha=cloud*(0.35+overhead*0.65)*horizonFade*smoothstep(0.0,0.25,uAmount)*0.88;
+  vec3 col=mix(vec3(0.18,0.22,0.27),vec3(0.055,0.075,0.095),cloud);
+  float lit=uFlash*(0.25+0.75*cloud)*(0.4+overhead*0.6);
+  col+=vec3(0.55,0.68,1.0)*lit*1.6;
+  alpha=clamp(alpha+lit*0.5*smoothstep(0.0,0.25,uAmount),0.0,1.0);
+  gl_FragColor=vec4(col,alpha);
+}`
+}));
+stormSky.frustumCulled = false; stormSky.renderOrder = -999; scene.add(stormSky);
+
+// ---------------------------------------------------------------- tornado: same funnel, debris cloud and supercell cloud rig as main.js
+// The whole storm lives in one scaled group so the game-scale cloud rig (base ~114 m, 100+ m wide deck)
+// fits the title-screen camera. Everything inside uses the exact game dimensions.
+const STORM_SCALE = .55, FUNNEL_H = 82, TORNADO_SIZE = 2.5;
+const tornado = new THREE.Group(); tornado.position.set(16, 0, -72); tornado.scale.setScalar(STORM_SCALE); scene.add(tornado);
+const tGlow = new THREE.PointLight(0x9db5c7, 4, 45); tGlow.position.y = 40; tornado.add(tGlow);
+
+const funnelSeed = Math.random() * 500;
+const funnel = new THREE.Mesh(
+  createFunnelGeometry({ top: 50, bottom: 10, height: FUNNEL_H }),
+  buildFunnelMaterial({ colorTop: 0xa4abb0, colorBottom: 0x8d959b, turbulence: .42, twist: 3.2, seed: funnelSeed, opacity: 1 })
+);
+funnel.position.y = FUNNEL_H / 2; funnel.renderOrder = 5; funnel.castShadow = funnel.receiveShadow = false; tornado.add(funnel);
+
+const tornadoDust = createDebrisCloud(funnelSeed + 71); tornadoDust.scale.set(1.6, 1, 1.6); tornado.add(tornadoDust);
+const tor = { funnel, tornadoDust, evolutionSize: TORNADO_SIZE, class: { size: TORNADO_SIZE }, liftProgress: 0, lifecycleStrength: 1 };
+
+// supercell: rotating cloud deck + wall cloud that the funnel hangs from (cellcloudrig.js)
+const cloudRoot = { add: o => tornado.add(o), remove: o => tornado.remove(o) };
+const cellRig = createCellCloudRig({ scene: cloudRoot, getTornadoSize: () => TORNADO_SIZE, getTornadoHeight: () => FUNNEL_H });
+const motion = new THREE.Vector2(.35, .94).normalize();
+const cell = { id: 'title-supercell', x: 0, z: 0, ax: 0, az: 0, radius: 120, intensity: .9, wall: 1, hasTornado: true, tornadoId: 'title', tornadoSize: TORNADO_SIZE, dirX: motion.x, dirZ: motion.y, spinDirection: 1 };
+
+const _o = new THREE.Object3D();
 const NDB = 45, debris = new THREE.InstancedMesh(new THREE.BoxGeometry(.3, .3, .5), new THREE.MeshStandardMaterial({ color: 0x81735f, roughness: .85, emissive: 0x17130e, emissiveIntensity: .4 }), NDB);
 const dbd = Array.from({ length: NDB }, () => ({ a: Math.random() * PI * 2, r: rf(3, 12), h: rf(2, 28), s: rf(.8, 2), k: rf(.5, 1.6) })); tornado.add(debris);
-const dp = new Float32Array(1500); for (let i = 0; i < 500; i++) { const a = Math.random() * PI * 2, r = rf(1, 8); dp.set([Math.cos(a) * r, rf(0, 10), Math.sin(a) * r], i * 3); }
-const dust = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(dp, 3)), new THREE.PointsMaterial({ color: 0xb09d7e, size: .18, transparent: true, opacity: .7 })); tornado.add(dust);
 
 // ---------------------------------------------------------------- storm-chaser TIV (js/vehicles/TIV2.JS)
 const car = new THREE.Group();
@@ -181,17 +206,42 @@ addEventListener('pointermove', e => { mouse.x = e.clientX / innerWidth - .5; mo
   car.position.y = Math.sin(el * 5) * .03; car.rotation.z = Math.sin(el * 2.5) * .008; car.rotation.y = Math.sin(el * .6) * .01;
   wheels.forEach(w => w.rotation.x -= 20 * dt);
   const on = Math.floor(el * 4) % 2; lamps.redBeacon.emissiveIntensity = on ? 4 : .3; lamps.amberBeacon.emissiveIntensity = on ? .3 : 3;
-  funnelMat.uniforms.uTime.value += dt; funnel.rotation.y += .03 * dt; cloudG.rotation.y -= .12 * dt; shells.forEach(s => s.rotation.y -= s.userData.sp * .35 * dt); dust.rotation.y += .9 * dt;
-  dbd.forEach((d, i) => { d.a += d.s * dt; _o.position.set(Math.cos(d.a) * d.r, d.h, Math.sin(d.a) * d.r); _o.rotation.set(el * 2 * d.k, el * 3 * d.k, 0); _o.scale.setScalar(d.k); _o.updateMatrix(); debris.setMatrixAt(i, _o.matrix); }); debris.instanceMatrix.needsUpdate = true;
-  for (let i = 0; i < RN; i++) { const j = i * 6; rp[j] -= 6 * dt; rp[j + 3] -= 6 * dt; rp[j + 1] -= 55 * dt; rp[j + 4] -= 55 * dt; if (rp[j + 1] < 0) { rp[j + 1] += 40; rp[j + 4] += 40; } if (rp[j] < -40) { rp[j] += 80; rp[j + 3] += 80; } }
-  rainGeo.attributes.position.needsUpdate = true;
+
+  // lightning (updated first so the clouds and funnel can light up with it)
   if ((nextStrike -= dt) <= 0) { strike(); nextStrike = rf(3, 7); }
   flash = Math.max(0, flash - dt * 4); if (flash < .3 && dbl) { dbl = false; flash = .9; }
   bolt.visible = flash > .25; lightning.intensity = flash * 2500; hemi.intensity = 1.1 + flash * 2.5;
   scene.background.copy(BG).lerp(BGF, flash * .8); scene.fog.color.copy(scene.background);
+
+  // sky cloud layer follows the camera, like main.js
+  stormSky.position.copy(camera.position);
+  stormSkyUniforms.uCam.value.copy(camera.position);
+  stormSkyUniforms.uTime.value += dt;
+  stormSkyUniforms.uFlash.value = flash;
+
+  // funnel: same uniform drive as updateTornadoVisuals() in main.js
+  const cloudLight = .3 + flash * 1.2;
+  const funnelLight = .8 + flash * 1.2;   // funnel sits at the brightness of the supercell deck, not the dark scene
+  const fu = funnel.material.uniforms;
+  fu.uTime.value = el; fu.uBottomFrac.value = 0; fu.uSpinDir.value = 1; fu.uDensity.value = 1; fu.uOpacity.value = 1;
+  tornadoFog.uFogColor.value.copy(scene.fog.color); tornadoFog.uFogAmt.value = .2; tornadoFog.uFogNear.value = 40; tornadoFog.uFogFar.value = 300;
+  driveFunnel(tor, dt, funnelLight);
+  fu.uDebris.value = .1;   // driveFunnel's brown base tint is what made it muddy; keep only a hint
+  const spinRate = .6 + 1.9 + TORNADO_SIZE * .15;
+  funnel.rotation.y += dt * spinRate; tornadoDust.rotation.y += dt * spinRate * .8;
+  funnel.position.x = Math.sin(el * .9) * 1.6 + Math.sin(el * 2.3) * .6;
+  funnel.position.z = Math.cos(el * .75) * 1.6 + Math.cos(el * 2.1) * .6;
+  const du = tornadoDust.material.uniforms; du.uTime.value = el; du.uSpinDir.value = 1; du.uOpacity.value = .6;
+
+  // supercell deck + wall cloud
+  cellRig.update(dt, [cell], cloudLight);
+
+  dbd.forEach((d, i) => { d.a += d.s * dt; _o.position.set(Math.cos(d.a) * d.r, d.h, Math.sin(d.a) * d.r); _o.rotation.set(el * 2 * d.k, el * 3 * d.k, 0); _o.scale.setScalar(d.k * 2.2); _o.updateMatrix(); debris.setMatrixAt(i, _o.matrix); }); debris.instanceMatrix.needsUpdate = true;
+  for (let i = 0; i < RN; i++) { const j = i * 6; rp[j] -= 6 * dt; rp[j + 3] -= 6 * dt; rp[j + 1] -= 55 * dt; rp[j + 4] -= 55 * dt; if (rp[j + 1] < 0) { rp[j + 1] += 40; rp[j + 4] += 40; } if (rp[j] < -40) { rp[j] += 80; rp[j + 3] += 80; } }
+  rainGeo.attributes.position.needsUpdate = true;
   const shake = flash * .03;
   camera.position.set(-2.5 + mouse.x * 1.2 + Math.sin(el * 2.5) * .1 + (Math.random() - .5) * shake, 5 - mouse.y * .6 + Math.sin(el * 1.5) * .06 + (Math.random() - .5) * shake, 24);
-  camera.lookAt(-1 + mouse.x * 2, 7, -40);
+  camera.lookAt(-1 + mouse.x * 2, 16, -40);   // tilted up a little so the cloud deck stays in frame
   if ((tmT += dt) > .25) { tmT = 0; const w = 215 + Math.sin(el * .7) * 28 + Math.random() * 6; tm[0].textContent = w | 0; tm[1].textContent = 'EF-' + (w > 260 ? 4 : w > 210 ? 3 : 2); tm[2].textContent = (1.4 + Math.sin(el * .2) * .2).toFixed(2); }
   renderer.render(scene, camera);
 })();
