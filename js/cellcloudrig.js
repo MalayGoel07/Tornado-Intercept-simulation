@@ -1,31 +1,29 @@
-// cellcloudrig.js - realistic supercell, same public API as before:
+// cellcloudrig.js - supercell cloud rig, same public API as before:
 //   createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) -> { update(dt, cells, light), dispose, tune }
 //
-// Per storm cell (modelled on the reference photo + structure diagram):
+// Per storm cell:
 //   shelf   : 3 stepped, smooth, spiral-striated lowered bases (the "mesocyclone shelf"), innermost lowest
 //   tower   : striated, cauliflower-edged updraft column rising from the shelf
-//   anvil   : wide flat anvil spread downwind, with mammatus pouches hanging under it
 //   precip  : curtain of rain/hail (rear-flank downdraft) beside the updraft - the rain-free base stays clear
 //   wall    : ragged, rotating wall cloud lowering from the shelf at the tornado; bottom lands on the funnel top
-//   tail    : inflow ("beaver") tail streaming into the wall cloud from the storm's front
-//   scud    : small fragments sucked up into the wall cloud
-// Everything is shader-driven (noise striations, soft silhouettes) - no puff spheres except mammatus/scud.
+// Everything is shader-driven (noise striations, soft silhouettes).
 //
-// NOTE: the tower and anvil are tall. Raise camera far to ~5000 (near 0.2) or they get clipped.
+// Removed on purpose: anvil + mammatus, scud platelets, inflow tail, debug hide flags.
+//
+// NOTE: the tower is tall. Keep camera far at ~5000 (near 0.2) or it gets clipped.
 
 import * as THREE from 'three';
 import { CLOUD_NOISE_GLSL } from './cloudNoise.js';
 
 const TUNE = {
-  funnelHeight: 85, minBase: 110,
+  funnelHeight: 85, minBase: 110, shelfClear: 110,   // shelfClear: min height of the lowest shelf bottom above ground
   alongRadiusScale: 1.3, crossRadiusScale: 0.85,
   wallRadiusFrac: 0.20,
   spin: 0.10, follow: 1.2,
   mergeDuration: 12, mergeContactMargin: 60,
-  radiusScale: 3,                      // multiplies the cell footprint (shelf, tower, anvil, precip); wall cloud stays tied to the tornado
+  radiusScale: 3,                      // multiplies the cell footprint (shelf, tower, precip); wall cloud stays tied to the tornado
   towerBase: 260, towerPerR: 0.55,     // tower height (m) = towerBase + towerPerR * radius
-  anvilThick: 80, precipFrac: 0.34,
-  mammatus: 80, scud: 36
+  precipFrac: 0.34
 };
 
 // stepped shelf: outer big/high -> inner small/low. r in deck radii, y/d in metres (before deck y-scale)
@@ -43,7 +41,7 @@ function lensGeometry(rings = 14, seg = 56) {
   return new THREE.LatheGeometry(pts, seg);
 }
 function towerGeometry() {
-  const pts = [], n = 36;
+  const pts = [], n = 120;
   for (let i = 0; i <= n; i++) {
     const t = i / n;
     let r = 0.42 * (1 - 0.30 * t) + 0.05 * Math.sin(t * 11);
@@ -51,23 +49,15 @@ function towerGeometry() {
     r *= Math.sqrt(Math.max(0, 1 - cap * cap));
     pts.push(new THREE.Vector2(Math.max(r, 1e-4), t));
   }
-  return new THREE.LatheGeometry(pts, 48);
+  return new THREE.LatheGeometry(pts, 96);
 }
 function wallGeometry() {
   const p = [[1e-4, -1], [0.3, -0.99], [0.5, -0.9], [0.72, -0.62], [0.9, -0.3], [1.0, 0], [1.22, 0.1], [1.5, 0.16]];
   return new THREE.LatheGeometry(p.map(([r, y]) => new THREE.Vector2(r, y)), 40);
 }
 function shaftGeometry() { const g = new THREE.CylinderGeometry(1, 1, 1, 40, 1, true); g.translate(0, 0.5, 0); return g; }
-function tailGeometry() {
-  const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.3, 0.03, 0.12),
-    new THREE.Vector3(0.7, 0.08, 0.2), new THREE.Vector3(1.15, 0.14, 0.1)
-  ]);
-  return new THREE.TubeGeometry(curve, 40, 0.05, 8, false);
-}
 const GEO = {
-  lens: lensGeometry(), tower: towerGeometry(), wall: wallGeometry(),
-  shaft: shaftGeometry(), tail: tailGeometry(), sphere: new THREE.SphereGeometry(1, 10, 8)
+  lens: lensGeometry(), tower: towerGeometry(), wall: wallGeometry(), shaft: shaftGeometry()
 };
 
 // ---------------------------------------------------------------- shaders
@@ -87,9 +77,9 @@ ${CLOUD_NOISE_GLSL}
 void main(){
   vec3 pos = position;
   vec3 nl = normalize(vec3(position.x, 0.0, position.z) + 1e-4);
-  float b  = cnFbm(vec2((position.x + position.z * 0.7) * 5.0, position.y * 9.0) + uSeed) - 0.5;
-  float b2 = cnFbm(vec2(position.x * 14.0 - position.z * 9.0, position.y * 22.0)) - 0.5;
-  pos.xz += nl.xz * (b * 0.16 + b2 * 0.05) * (0.3 + smoothstep(0.0, 0.6, position.y));   // cauliflower bulges
+  float b  = cnFbm(vec2((position.x + position.z * 0.7) * 4.0, position.y * 7.0) + uSeed) - 0.5;
+  float b2 = cnFbm(vec2(position.x * 7.0 - position.z * 5.0, position.y * 11.0)) - 0.5;
+  pos.xz += nl.xz * (b * 0.16 + b2 * 0.04) * (0.3 + smoothstep(0.0, 0.6, position.y));
   vLocal = pos; vUv = uv;
   vec4 wp = modelMatrix * vec4(pos, 1.0);
   vNW = normalize(transpose(inverse(mat3(modelMatrix))) * normal);
@@ -97,32 +87,33 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 const HEAD = `
-uniform float uTime, uOpacity, uSeed, uLight, uFade, uSpin;
+uniform float uTime, uOpacity, uSeed, uLight, uFade, uSpin, uStri;
 uniform vec3 uColor;
 varying vec3 vLocal, vNW, vVW; varying vec2 vUv;
 ${CLOUD_NOISE_GLSL}
 vec3 faceN(){ vec3 n = normalize(vNW); return dot(n, normalize(vVW)) < 0.0 ? -n : n; }
 `;
 const FRAG = {
+  // uStri = 1 -> spiral-twisted shelf (default). Lower values straighten/soften it.
   lens: HEAD + `
 void main(){
   float r = length(vLocal.xz);
   vec3 N = faceN();
   float ndv = clamp(dot(N, normalize(vVW)), 0.0, 1.0);
-  float th = r * 2.8 - uTime * uSpin * 3.0;
+  float th = (r * 2.8 - uTime * uSpin * 3.0) * uStri;
   float c = cos(th), s = sin(th);
-  vec2 p = mat2(c, -s, s, c) * vLocal.xz;                       // spiral-sheared coordinates -> striations
+  vec2 p = mat2(c, -s, s, c) * vLocal.xz;                       // spiral-sheared coordinates -> soft striations
   float warp = cnFbm(vLocal.xz * 1.7 + uSeed + uTime * 0.01);
-  float str  = cnFbm(vec2(p.x * 1.4, p.y * 8.0) + warp * 1.6 + uSeed);
-  float fine = cnFbm(vec2(p.x * 3.0, p.y * 30.0) + warp * 3.0);
-  float dens = str * 0.65 + fine * 0.35;
+  float str  = cnFbm(vec2(p.x * 1.4, p.y * mix(2.0, 3.2, uStri)) + warp * 1.6 + uSeed);   // fat, soft bands (no thin spikes)
+  float fine = cnFbm(vec2(p.x * 2.4, p.y * mix(4.0, 8.0, uStri)) + warp * 3.0);
+  float dens = str * 0.82 + fine * 0.18;
   float rim = 1.0 - smoothstep(0.62 + (warp - 0.5) * 0.28, 1.0, r);
-  float a = rim * smoothstep(0.16, 0.58, dens + 0.30 * (1.0 - r));
+  float a = rim * smoothstep(0.10, 0.78, dens + 0.30 * (1.0 - r));
   a *= mix(0.5, 1.0, ndv);
   vec3 deep = uColor * 0.55, lite = uColor * 1.45 + vec3(0.03, 0.04, 0.045);
   vec3 col = mix(deep, lite, clamp(smoothstep(0.3, 0.95, r) * 0.65 + str * 0.45, 0.0, 1.0));
   col *= mix(0.8, 1.1, 0.5 + 0.5 * N.y) * vec3(0.92, 1.02, 1.0) * uLight;
-  a *= uOpacity * uFade;
+  a = min(a * 2.6, 1.0) * uOpacity * uFade;
   if (a < 0.008) discard;
   gl_FragColor = linearToOutputTexel(vec4(col, a));
 }`,
@@ -132,13 +123,13 @@ void main(){
   float ndv = clamp(dot(N, normalize(vVW)), 0.0, 1.0);
   float t = vLocal.y;
   float n   = cnFbm(vec2((vLocal.x + vLocal.z * 0.6) * 4.5, t * 11.0 + uTime * 0.015) + uSeed);
-  float cau = cnFbm(vec2(vLocal.x * 11.0 - vLocal.z * 7.0, t * 26.0));
+  float cau = cnFbm(vec2(vLocal.x * 7.0 - vLocal.z * 5.0, t * 14.0));
   float dens = n * 0.6 + cau * 0.4;
   vec3 base = mix(vec3(0.33, 0.37, 0.41), vec3(0.97, 0.98, 1.0), smoothstep(0.08, 0.9, t));   // dark base, sunlit top
   float lit = clamp(0.35 + 0.65 * (N.y * 0.5 + 0.5), 0.0, 1.0);
   vec3 col = base * (0.62 + 0.55 * dens) * lit * uLight;
   float a = mix(0.5, 1.0, ndv) * smoothstep(0.0, 0.08, t) * smoothstep(0.22, 0.52, dens + 0.3);
-  a *= uOpacity * uFade;
+  a = min(a * 2.6, 1.0) * uOpacity * uFade;
   if (a < 0.008) discard;
   gl_FragColor = linearToOutputTexel(vec4(col, a));
 }`,
@@ -157,20 +148,7 @@ void main(){
   float bottom = smoothstep(0.02, 0.14 + 0.28 * rag, edge);      // ragged, shredded underside
   float a = bottom * smoothstep(0.18, 0.55, dens + 0.2) * mix(0.55, 1.0, ndv);
   vec3 col = uColor * (0.55 + 0.7 * str) * mix(0.85, 1.1, 0.5 + 0.5 * N.y) * uLight;
-  a *= uOpacity * uFade;
-  if (a < 0.01) discard;
-  gl_FragColor = linearToOutputTexel(vec4(col, a));
-}`,
-  tail: HEAD + `
-void main(){
-  vec3 N = faceN();
-  float ndv = clamp(dot(N, normalize(vVW)), 0.0, 1.0);
-  float t = vUv.x;
-  float taper = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.55, 1.0, t));
-  float n = cnFbm(vec2(t * 14.0 - uTime * 0.4, (vLocal.z + vLocal.y) * 20.0) + uSeed);
-  float a = taper * smoothstep(0.25, 0.6, n + 0.25) * mix(0.35, 1.0, ndv);
-  vec3 col = uColor * (0.8 + 0.5 * n) * uLight;
-  a *= uOpacity * uFade;
+  a = min(a * 2.6, 1.0) * uOpacity * uFade;
   if (a < 0.01) discard;
   gl_FragColor = linearToOutputTexel(vec4(col, a));
 }`,
@@ -191,9 +169,6 @@ void main(){
 };
 
 // ---------------------------------------------------------------- rig
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
-const rnd = THREE.MathUtils.randFloat;
-
 export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) {
   const rigs = new Map();
 
@@ -201,12 +176,16 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
     const u = { uTime: { value: Math.random() * 100 }, uLight: { value: 1 }, uFade: { value: 1 } };
     const mats = [];
     const mk = (type, color, base, order, extra = {}, vert = VERT) => {
+      const closed = type === 'lens' || type === 'tower';   // closed shapes: front faces only, depth-written
       const m = new THREE.ShaderMaterial({
-        uniforms: { ...u, uOpacity: { value: 0 }, uSeed: { value: Math.random() * 50 }, uSpin: { value: 0 }, uColor: { value: new THREE.Color(color) }, ...extra },
+        uniforms: { ...u, uOpacity: { value: 0 }, uSeed: { value: Math.random() * 50 }, uSpin: { value: 0 }, uStri: { value: 1 }, uColor: { value: new THREE.Color(color) }, ...extra },
         vertexShader: vert, fragmentShader: FRAG[type],
-        transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false
+        transparent: true,
+        depthWrite: closed,                                  // wall cloud and rain shaft stay see-through
+        side: closed ? THREE.FrontSide : THREE.DoubleSide,   // DoubleSide + depthWrite is what cut the rays and shards
+        fog: false
       });
-      mats.push({ m, base, wallDep: type === 'wall' || type === 'tail', spin: extra.__spin || 0 });
+      mats.push({ m, base, wallDep: type === 'wall' });
       return { m, order };
     };
     const mesh = (geo, { m, order }) => {
@@ -219,89 +198,33 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
     const deck = new THREE.Group();             // lifted to cloud-base height, scaled to the cell footprint
     frame.add(deck);
 
-    const tiers = TIERS.map((t, i) => {
-      const o = mesh(GEO.lens, mk('lens', t.color, 0.80 - i * 0.04, t.order));
+    const tiers = TIERS.map((t) => {
+      const o = mesh(GEO.lens, mk('lens', t.color, 1.0, t.order));
       o.position.y = t.y; o.scale.set(t.r, t.d, t.r);
       o.rotation.y = Math.random() * 6.28;
       deck.add(o);
       return o;
     });
-    const tower = mesh(GEO.tower, mk('tower', 0xffffff, 0.92, 3, {}, TOWER_VERT));
+    const tower = mesh(GEO.tower, mk('tower', 0xffffff, 1.0, 3, {}, TOWER_VERT));
     deck.add(tower);
-
-    const anvilGroup = new THREE.Group();
-    const anvil = mesh(GEO.lens, mk('lens', 0xaeb6bd, 0.70, 2));
-    anvil.scale.set(1.8, TUNE.anvilThick, 2.0);
-    anvilGroup.add(anvil);
-    // mammatus pouches under the anvil
-    const mamMat = new THREE.MeshBasicMaterial({ color: 0x9aa2a8, transparent: true, opacity: 0, depthWrite: false });
-    const mam = new THREE.InstancedMesh(GEO.sphere, mamMat, TUNE.mammatus);
-    mam.frustumCulled = false; mam.renderOrder = 2;
-    for (let i = 0; i < TUNE.mammatus; i++) {
-      const a = Math.random() * 6.283, rn = Math.sqrt(Math.random()) * 0.85, sy = rnd(22, 48);
-      _p.set(Math.cos(a) * rn * 1.8, -TUNE.anvilThick * Math.pow(1 - rn * rn, 0.65) - sy * 0.3, Math.sin(a) * rn * 2.0);
-      _s.set(rnd(0.028, 0.042), sy, rnd(0.028, 0.042));
-      mam.setMatrixAt(i, _m.compose(_p, _q.identity(), _s));
-    }
-    mam.instanceMatrix.needsUpdate = true;
-    anvilGroup.add(mam);
-    deck.add(anvilGroup);
 
     const shaft = mesh(GEO.shaft, mk('shaft', 0x7d8a90, 0.55, 1));
     frame.add(shaft);
 
     const wallGroup = new THREE.Group();
-    const wallMesh = mesh(GEO.wall, mk('wall', 0x4f5a5f, 0.88, 7));
-    wallGroup.add(wallMesh);
+    wallGroup.add(mesh(GEO.wall, mk('wall', 0x4f5a5f, 1.0, 7)));
 
-    const tailGroup = new THREE.Group();
-    tailGroup.add(mesh(GEO.tail, mk('tail', 0x69757b, 0.6, 8)));
-
-    // scud: small fragments sucked up into the wall cloud
-    const scudMat = new THREE.MeshBasicMaterial({ color: 0x6c767b, transparent: true, opacity: 0.5, depthWrite: false });
-    const scud = new THREE.InstancedMesh(GEO.sphere, scudMat, TUNE.scud);
-    scud.frustumCulled = false; scud.renderOrder = 8;
-    const scudData = Array.from({ length: TUNE.scud }, () => ({
-      a: Math.random() * 6.283, r: rnd(0.5, 1.6), phase: Math.random(), speed: rnd(0.04, 0.1), size: rnd(0.6, 1.4), orbit: rnd(0.3, 0.9)
-    }));
-
-    scene.add(frame); scene.add(wallGroup); scene.add(tailGroup); scene.add(scud);
-    return {
-      u, mats, frame, deck, tiers, tower, anvilGroup, mam, mamMat, shaft, wallGroup, tailGroup, scud, scudMat, scudData,
-      scudBase: new THREE.Color(0x6c767b), base: 0, R: 0, fresh: true, merge: null, lastCell: null
-    };
+    scene.add(frame); scene.add(wallGroup);
+    return { u, mats, frame, deck, tiers, tower, shaft, wallGroup, base: 0, R: 0, fresh: true, merge: null, lastCell: null };
   }
 
   function dispose(rig) {
-    scene.remove(rig.frame); scene.remove(rig.wallGroup); scene.remove(rig.tailGroup); scene.remove(rig.scud);
+    scene.remove(rig.frame); scene.remove(rig.wallGroup);
     for (const { m } of rig.mats) m.dispose();
-    rig.mamMat.dispose(); rig.scudMat.dispose();
-    rig.mam.dispose(); rig.scud.dispose();
   }
 
   function setOpacities(rig, k, wall) {
     for (const e of rig.mats) e.m.uniforms.uOpacity.value = e.base * k * (e.wallDep ? wall : 1);
-    rig.mamMat.opacity = 0.55 * k;
-  }
-
-  function updateScud(rig, dt, light, wall, drop, Rw, c) {
-    const on = wall > 0.1;
-    rig.scud.visible = on;
-    if (!on) return;
-    rig.scudMat.color.copy(rig.scudBase).multiplyScalar(light);
-    rig.scudMat.opacity = 0.5 * Math.min(1, wall) * c.intensity;
-    const spin = (c.spinDirection ?? 1);
-    for (let i = 0; i < rig.scudData.length; i++) {
-      const d = rig.scudData[i];
-      d.phase = (d.phase + dt * d.speed) % 1;
-      d.a += dt * d.orbit * spin;
-      const rad = Rw * (1.6 - 0.9 * d.phase) * d.r;
-      const sz = Math.sin(Math.PI * d.phase) * (10 + Rw * 0.12) * d.size;
-      _p.set(c.ax + Math.cos(d.a) * rad, rig.base - 25 - (1 - d.phase) * Math.min(drop, 90), c.az + Math.sin(d.a) * rad);
-      _s.set(sz * 1.7, sz * 0.55, sz);
-      rig.scud.setMatrixAt(i, _m.compose(_p, _q.identity(), _s));
-    }
-    rig.scud.instanceMatrix.needsUpdate = true;
   }
 
   function update(dt, cells, light = 1) {
@@ -318,7 +241,7 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
       const growth = THREE.MathUtils.smoothstep(c.intensity, 0.02, 0.58);   // developing -> mature envelope
       const s = c.hasTornado ? Math.max(1, getTornadoSize(c)) : 1 + 0.8 * wall;
       const funnelTop = c.hasTornado && getTornadoHeight ? getTornadoHeight(c) : TUNE.funnelHeight * s;
-      const matureBase = Math.max(TUNE.minBase, funnelTop * 1.15 + 20);
+      const matureBase = Math.max(TUNE.minBase, funnelTop * 1.15 + 20, TUNE.shelfClear + 115);
       const targetBase = THREE.MathUtils.lerp(TUNE.minBase * 0.72, matureBase, growth);
       const targetR = Math.max(1, c.radius) * TUNE.radiusScale * growth;
       if (rig.fresh) { rig.base = targetBase; rig.R = targetR; rig.fresh = false; }
@@ -338,7 +261,6 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
 
       const TH = TUNE.towerBase + TUNE.towerPerR * Math.max(1, c.radius) * TUNE.radiusScale;
       rig.tower.scale.set(1, TH, 1);
-      rig.anvilGroup.position.set(0.9, TH + 60, 0);
 
       // precip core: rear-flank curtain beside the updraft, rain-free base left clear
       const Rs = TUNE.precipFrac * rig.R;
@@ -351,18 +273,12 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
       rig.wallGroup.position.set(c.ax, rig.base, c.az);
       rig.wallGroup.scale.set(Rw, drop, Rw);
       rig.wallGroup.visible = wall > 0.02;
-      rig.tailGroup.position.set(c.ax, rig.base - 20, c.az);
-      rig.tailGroup.rotation.y = heading;
-      rig.tailGroup.scale.set(rig.R * 0.8, rig.R * 0.25, rig.R * 0.8);
-      rig.tailGroup.visible = wall > 0.3;
 
       // rotation sense per layer
       for (let i = 0; i < rig.tiers.length; i++) rig.tiers[i].material.uniforms.uSpin.value = TIERS[i].spin * spinDir;
       for (const e of rig.mats) if (e.wallDep) e.m.uniforms.uSpin.value = TUNE.spin * 2.5 * spinDir;
 
       setOpacities(rig, c.intensity * growth, wall);
-      updateScud(rig, dt, light, wall, drop, Rw, c);
-      rig.mamMat.color.setHex(0x9aa2a8).multiplyScalar(light);
 
       rig.lastCell = { x: c.x, z: c.z, radius: c.radius, intensity: c.intensity, ax: c.ax ?? c.x, az: c.az ?? c.z };
     }
@@ -406,8 +322,6 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
       rig.deck.scale.copy(merge.fromScale).multiplyScalar(fade);
       rig.wallGroup.position.set(L(merge.fromWallX, target.ax ?? target.x, progress), L(merge.fromWallY, targetY, progress), L(merge.fromWallZ, target.az ?? target.z, progress));
       rig.wallGroup.scale.copy(merge.fromWallScale).multiplyScalar(fade);
-      rig.tailGroup.position.set(rig.wallGroup.position.x, rig.wallGroup.position.y - 20, rig.wallGroup.position.z);
-      rig.scud.visible = false;
       setOpacities(rig, merge.intensity, 1);
       if (progress >= 1) { dispose(rig); rigs.delete(id); }
     }

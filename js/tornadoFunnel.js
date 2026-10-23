@@ -68,9 +68,9 @@ void main(){
   float ndv = abs(dot(N, V));
   float core = pow(ndv, 0.7);
   float body = smoothstep(0.20, 0.62, dens * 0.85 + core * 0.38);
-  float a = body * mix(0.30, 1.0, core) * uOpacity;                                    // soft, wispy silhouette
+  float a = min(body * 2.2, 1.0) * mix(0.8, 1.0, core) * uOpacity;                                    // soft, wispy silhouette
   a *= smoothstep(uBottomFrac, uBottomFrac + 0.10, h);                                 // condensation retreats upward as it lifts
-  a *= mix(0.25, 1.0, uDensity);
+  a *= mix(0.6, 1.0, uDensity);
   vec3 base = mix(uColorBottom, uColorTop, h);
   float diff = max(dot(N, normalize(uSunDir)), 0.0) * 0.45 + 0.55;
   vec3 col = base * diff * uSunColor;

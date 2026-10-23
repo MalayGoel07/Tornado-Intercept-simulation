@@ -13,7 +13,7 @@ const M = (x, y, z, rx = 0, ry = 0, rz = 0) => new THREE.Matrix4().compose(new T
 // ---------------------------------------------------------------- scene / renderer
 const host = $('startCanvas'), scene = new THREE.Scene(), BG = new THREE.Color(0x101923), BGF = new THREE.Color(0x4a5f7a);
 scene.background = BG.clone(); scene.fog = new THREE.FogExp2(0x101923, 0.012);
-const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 400);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 1200);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; host.appendChild(renderer.domElement);
@@ -177,6 +177,7 @@ const tor = { funnel, tornadoDust, evolutionSize: TORNADO_SIZE, class: { size: T
 // supercell: rotating cloud deck + wall cloud that the funnel hangs from (cellcloudrig.js)
 const cloudRoot = { add: o => tornado.add(o), remove: o => tornado.remove(o) };
 const cellRig = createCellCloudRig({ scene: cloudRoot, getTornadoSize: () => TORNADO_SIZE, getTornadoHeight: () => FUNNEL_H });
+cellRig.tune.shelfClear = 75;
 const motion = new THREE.Vector2(.35, .94).normalize();
 const cell = { id: 'title-supercell', x: 0, z: 0, ax: 0, az: 0, radius: 120, intensity: .9, wall: 1, hasTornado: true, tornadoId: 'title', tornadoSize: TORNADO_SIZE, dirX: motion.x, dirZ: motion.y, spinDirection: 1 };
 

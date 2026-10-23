@@ -230,10 +230,11 @@ const rainStormCloudMaterial=new THREE.ShaderMaterial({
       // Keep the cloud-layer projection bounded near the horizon. A tiny
       // denominator sends sample coordinates thousands of metres away and
       // creates stretched, curtain-like streaks along the dome's horizon.
-      float hy=max(d.y,0.22);
-      vec2 plane=uCam.xz + d.xz*(uCloudH/hy);          // world-space hit point on cloud layer
-      float n=fbm(vec3(plane*0.0020, uTime*0.012));
-      float detail=fbm(vec3(plane*0.0055+vec2(uTime*0.02,uTime*0.015), 3.0));
+      // bounded dome mapping: no 1/d.y blow-up, so no stretched streaks at the horizon
+      vec2 uv=d.xz/(d.y+0.6)*1.6;
+      vec2 base=uCam.xz*0.0020 + uv*1.4;                 // keeps driving parallax
+      float n=fbm(vec3(base, uTime*0.012));
+      float detail=fbm(vec3(uCam.xz*0.0055 + uv*3.85 + vec2(uTime*0.02,uTime*0.015), 3.0));
       float field=n*0.78+detail*0.22;
 
       // clouds grow out of patches: threshold drops as uAmount rises
@@ -314,6 +315,8 @@ function updateSunsetSky(dt) {
   rainStormCloudSky.position.copy(camera.position);   // <-- the key fix
   sunsetSkyUniforms.uStorm.value=Math.max(rainAmount,rainStormAmount*0.85);
   rainStormUniforms.uCam.value.copy(camera.position);
+  rainStormCloudSky.visible = false;
+  
 }
 function createSurfaceTexture(baseColor, fleckColors, repeatX, repeatY) {
   const canvas = document.createElement('canvas');
@@ -5024,6 +5027,12 @@ const cellCloudRig = createCellCloudRig({
   }
 });
 
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Digit1') rainStormCloudSky.visible = !rainStormCloudSky.visible;   // full-sky dome
+  if (e.code === 'Digit2') cellCloudRig.tune.hideTiers = !cellCloudRig.tune.hideTiers; // shelf layers
+  if (e.code === 'Digit3') cellCloudRig.tune.hideTower = !cellCloudRig.tune.hideTower; // updraft tower
+});
+
 const cellMergeTracker = createCellMergeTracker();
 
 const fuelSystem = createFuelSystem({
@@ -7082,7 +7091,7 @@ function updateTornadoVisuals(tornado, dt) {
   outerU.uBottomFrac.value = bottomFrac;
   outerU.uSpinDir.value = tornado.spinDirection;
   outerU.uDensity.value = tornado.lifecycleStrength;
-  outerU.uOpacity.value = tornado.baseFunnelOpacity * (0.12 + tornado.lifecycleStrength * 0.88);
+  outerU.uOpacity.value = tornado.baseFunnelOpacity * (0.4 + tornado.lifecycleStrength * 0.6);
   driveFunnel(tornado, dt, THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8);
   const dustStrength = THREE.MathUtils.smoothstep(tornado.touchdownProgress, 0.45, 1) * Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
   const rotationSpeed = 0.6 + tornado.lifecycleStrength * 1.9 + tornado.class.size * 0.15;
