@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { setDevVehicleAccess as updateDevVehicleAccess } from './api.js';
-import { addDevTag, applyDevInterceptorRainbow, buildDevInterceptor, deployDevArmor, getDevColorTime, updateDevInterceptorRainbow } from './vehicles/Div.js';
+import { addDevTag, applyDevInterceptorRainbow, buildDevInterceptor, deployDevArmor, getDevColorTime, updateDevInterceptorRainbow } from './supercell/vehicles/Div.js';
 export { addDevTag, applyDevInterceptorRainbow, buildDevInterceptor, deployDevArmor, getDevColorTime, updateDevInterceptorRainbow };
 
 export const DEV_UID_ALLOWLIST = ['MG-DEV-07'];
