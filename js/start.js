@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildTIV, createTIVDeploymentArmor, deployTIVArmor, tiv2LampMaterials } from './vehicles/TIV2.js';
-import { createCellCloudRig } from './cellcloudrig.js';
-import { buildFunnelMaterial, createFunnelGeometry, createDebrisCloud, driveFunnel, tornadoFog } from './tornadoFunnel.js';
+import { createCellCloudRig } from './supercell/cellcloudrig.js';
+import { buildFunnelMaterial, createFunnelGeometry, createDebrisCloud, driveFunnel, tornadoFog } from './supercell/tornadoFunnel.js';
 import { loginPlayer, claimUsername } from './api.js';
 
 const $ = id => document.getElementById(id), PI = Math.PI, rf = THREE.MathUtils.randFloat;
