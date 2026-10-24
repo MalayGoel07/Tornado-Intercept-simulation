@@ -42,7 +42,7 @@ import { rollEvolutionParams, stepEvolution, sizeAtLevel, heightAtLevel, widthAt
 import { createTornadoVehiclePhysics } from './supercell/tornadoPhysics.js';
 import { tornadoFog, buildFunnelMaterial, createFunnelGeometry, createDebrisCloud, driveFunnel } from './supercell/tornadoFunnel.js';
 import {buildDow6} from './vehicles/Dow6.js';
-import { createTerrain } from './terrain.js';
+import { createTerrain } from './terrain_slight.js';
 import { createVegetation } from './vegetation.js';
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
