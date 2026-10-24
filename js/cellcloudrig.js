@@ -176,13 +176,13 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
     const u = { uTime: { value: Math.random() * 100 }, uLight: { value: 1 }, uFade: { value: 1 } };
     const mats = [];
     const mk = (type, color, base, order, extra = {}, vert = VERT) => {
-      const closed = type === 'lens' || type === 'tower';   // closed shapes: front faces only, depth-written
+      const closed = type === 'lens' || type === 'tower';
       const m = new THREE.ShaderMaterial({
         uniforms: { ...u, uOpacity: { value: 0 }, uSeed: { value: Math.random() * 50 }, uSpin: { value: 0 }, uStri: { value: 1 }, uColor: { value: new THREE.Color(color) }, ...extra },
         vertexShader: vert, fragmentShader: FRAG[type],
         transparent: true,
-        depthWrite: closed,                                  // wall cloud and rain shaft stay see-through
-        side: closed ? THREE.FrontSide : THREE.DoubleSide,   // DoubleSide + depthWrite is what cut the rays and shards
+        depthWrite: false,                                   // was: closed
+        side: closed ? THREE.FrontSide : THREE.DoubleSide,
         fog: false
       });
       mats.push({ m, base, wallDep: type === 'wall' });
@@ -190,7 +190,8 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
     };
     const mesh = (geo, { m, order }) => {
       const o = new THREE.Mesh(geo, m);
-      o.frustumCulled = false; o.renderOrder = order;
+      o.frustumCulled = false;
+      o.renderOrder = order - 500;   // clouds: -499..-493, after sky domes (-1000/-999), before rain, wires, glass (0)
       return o;
     };
 

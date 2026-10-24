@@ -118,7 +118,7 @@ function stepAnchor(S, P, c) {
     S.spikes = Array.from({ length: spec.n }, () => ({ st: 0, k: 1, t: 0 }));
     S.spikesTier = c.tier;
   }
-  if (!c.grounded || c.grip < 0.05 || S.ripT > 0) { for (const s of S.spikes) s.st = 0; return o; }
+  if (!c.grounded || c.grip < 0.05 || S.ripT > 0 || S.settleT > 0) { for (const s of S.spikes) s.st = 0; return o; }
   const Snom = spec.hold * c.mass * G / spec.n * c.grip;
   const Unom = spec.pull * c.mass * G / spec.n * c.grip;
   const baseS = 0.30 * c.mu * c.N * c.grip, baseK = 0.25 * c.mu * c.N * c.grip;   // skirts / tyres on the ground
@@ -128,7 +128,7 @@ function stepAnchor(S, P, c) {
   const fs = spec.failScale ?? 1, dt = c.dt;
   for (const s of S.spikes) {
     if (s.st === 0) {                                  // bites faster when the vehicle is not racing along
-      if (rnd() < 1 - Math.exp(-(c.speed < 5 ? 3 : 0.6) * dt)) { s.st = 1; s.k = clamp(Math.exp(spec.spread * randn()), 0.45, 1.7); }
+      if (rnd() < 1 - Math.exp(-(c.speed < 5 ? 3 : 0.6) * dt)) { s.st = 1; s.k = clamp(Math.exp(spec.spread * randn()) * S.rebiteMul, 0.35, 1.7); }
     } else if (s.st === 1) {                           // random tear-out: soil crumble below capacity, certain above
       const over = Math.max(0, u - 0.55);
       const rate = fs * (0.02 + 2.4 * over * over) + (u > 1 ? 7 : 0);
@@ -145,6 +145,7 @@ function stepAnchor(S, P, c) {
     else if (s.st === 2) { o.Rs += spec.slipFrac * Snom; o.Rk += spec.slipFrac * Snom * 0.9; }
   }
   o.Rs += baseS; o.Rk += baseK; o.active = true;
+  if (o.Rs > baseS + 1) S.rebiteMul = Math.min(1, S.rebiteMul + 0.12 * dt);
   return o;
 }
 
@@ -195,19 +196,33 @@ export function impactDamage(tier, speed, deployed) {
   return Math.max(0, e - P.impact.e0) / (P.impact.perHP * (deployed ? 1.25 : 1));
 }
 
+function proximityShake(t, d) {
+  const danger = t.dangerRadius || 63.5;
+  const core = Math.max(t.coreRadius || 10, 8);
+  const reach = (t.outerRadius || danger * 1.25) * 1.8;
+  if (d >= reach) return 0;
+  const approach = 1 - sstep(d, danger, reach);   // faint rumble before the red ring
+  const red = 1 - sstep(d, core, danger);         // builds through the red zone
+  const inner = 1 - sstep(d, 0, core);            // peaks at the core
+  const strength = clamp(t.lifecycleStrength ?? 1, 0, 1);
+  const size = clamp(0.5 + (t.evolutionSize ?? t.class?.size ?? 1) * 0.1, 0.5, 1);
+  return clamp(0.08 * approach + 0.42 * red + 0.5 * inner * inner, 0, 1) * strength * size;
+}
+
 // ---------------------------------------------------------------------------------------------
 export function createTornadoVehiclePhysics({ vehicle, getTornadoes, getTornadoRepel = () => 0, applyDamage, shake }) {
   const ext = vehicle.externalVelocity;
   const wind = { x: 0, y: 0, z: 0 };
   const dom = { t: null, vt: 0, rho: 99, omega: 0, rx: 1, rz: 0 };
-  const out = { roll: 0, pitch: 0, offset: { x: 0, y: 0, z: 0 }, windSpeed: 0, free: false, anchored: false };
+  const out = { roll: 0, pitch: 0, offset: { x: 0, y: 0, z: 0 }, shake: { roll: 0, pitch: 0, x: 0, y: 0, z: 0 }, windSpeed: 0, free: false, anchored: false };
   const fresh = () => ({
-    roll: 0, rollV: 0, pitch: 0, pitchV: 0, yawV: 0,
-    gx: 0, gy: 0, gz: 0, gr: 0, gp: 0, gyaw: 0,
-    airTime: 0, wasFree: false, tilted: false, rightTimer: 0, coreDwell: 0, ripT: 0,
-    spikes: null, spikesTier: -1, anchorOut: { Rs: 0, Rk: 0, pull: 0, active: false },
-    traction: 1, windSpeed: 0
-  });
+  roll: 0, rollV: 0, pitch: 0, pitchV: 0, yawV: 0,
+  gx: 0, gy: 0, gz: 0, gr: 0, gp: 0, gyaw: 0,
+  airTime: 0, wasFree: false, tilted: false, rightTimer: 0, coreDwell: 0, ripT: 0, settleT: 0,
+  shakeK: 0, shakePh: 0,            // <-- add these
+  spikes: null, spikesTier: -1, anchorOut: { Rs: 0, Rk: 0, pull: 0, active: false },
+  traction: 1, windSpeed: 0, rebiteMul: 1
+});
   let S = fresh();
 
   function step(c) {
@@ -222,6 +237,9 @@ export function createTornadoVehiclePhysics({ vehicle, getTornadoes, getTornadoR
     const free = S.airTime > 0.12;                                   // wheels off the ground
     const tilted = Math.abs(S.roll) > 0.6 || Math.abs(S.pitch) > 0.6;
     const landed = S.wasFree && !free;
+    S.settleT = Math.max(0, S.settleT - dt);
+    if (landed) { S.settleT = 0.6; S.rebiteMul = 0.7; }
+    if (S.ripT > 0) S.rebiteMul = 0.7;
     S.wasFree = free; S.tilted = tilted;
     if ((free || tilted) && vehicle.velocity !== 0) {                 // wheels no longer drive: keep momentum
       ext.x += fx * vehicle.velocity; ext.z += fz * vehicle.velocity; vehicle.velocity = 0;
@@ -230,9 +248,10 @@ export function createTornadoVehiclePhysics({ vehicle, getTornadoes, getTornadoR
     // ---- wind at the vehicle --------------------------------------------------------------
     wind.x = wind.y = wind.z = 0; dom.t = null; dom.vt = 0; dom.rho = 99;
     let vortexAccelX = 0, vortexAccelZ = 0;
+    let shakeTarget = 0;
     for (const t of getTornadoes()) {
       addVortexWind(t, pos.x, pos.y, pos.z, wind, dom);
-
+      shakeTarget = Math.max(shakeTarget, proximityShake(t, Math.hypot(pos.x - t.group.position.x, pos.z - t.group.position.z)));
       // Retain the game's tier-aware suction and orbiting pull. The old values
       // were applied outside the physics module and stacked without a bound.
       const dx = pos.x - t.group.position.x, dz = pos.z - t.group.position.z;
@@ -252,6 +271,7 @@ export function createTornadoVehiclePhysics({ vehicle, getTornadoes, getTornadoR
       vortexAccelX += -nx * inward - nz * tangent;
       vortexAccelZ += -nz * inward + nx * tangent;
     }
+    S.shakeK += (shakeTarget - S.shakeK) * (1 - Math.exp(-3 * dt));
     const vortexAccel = Math.hypot(vortexAccelX, vortexAccelZ);
     if (vortexAccel > 18) {
       const scale = 18 / vortexAccel;
@@ -263,7 +283,8 @@ export function createTornadoVehiclePhysics({ vehicle, getTornadoes, getTornadoR
     S.gx = S.gx * kG + randn() * sG; S.gy = S.gy * kG + randn() * sG; S.gz = S.gz * kG + randn() * sG;
     S.gr = S.gr * kG + randn() * sG; S.gp = S.gp * kG + randn() * sG; S.gyaw = S.gyaw * kG + randn() * sG;
     if (W0 > 1) {
-      const amp = (0.12 + 0.10 * clamp(Math.hypot(wind.x, wind.z) / 70, 0, 1)) * W0;
+      const nearCore = 1 + 0.9 * (1 - sstep(dom.rho, 1, 4));
+      const amp = (0.12 + 0.10 * clamp(Math.hypot(wind.x, wind.z) / 70, 0, 1)) * W0 * nearCore;
       wind.x += S.gx * amp; wind.z += S.gz * amp; wind.y += S.gy * amp * 0.6;
     }
     S.windSpeed = Math.hypot(wind.x, wind.z);
@@ -293,7 +314,7 @@ export function createTornadoVehiclePhysics({ vehicle, getTornadoes, getTornadoR
     }
     Ff = clamp(Ff + m * (vortexAccelX * fx + vortexAccelZ * fz), -m * AMAX, m * AMAX);
     Fl = clamp(Fl + m * (vortexAccelX * lx + vortexAccelZ * lz), -m * AMAX, m * AMAX);
-    const deployedWindScale = c.deployed ? 0.75 : 1;
+    const deployedWindScale = (c.deployed && !free) ? 0.75 : 1;
     Ff *= deployedWindScale;
     Fl *= deployedWindScale;
     Fv *= deployedWindScale;
@@ -405,16 +426,30 @@ export function createTornadoVehiclePhysics({ vehicle, getTornadoes, getTornadoR
     // ---- outputs ----------------------------------------------------------------------------
     S.traction = free || tilted ? 0 : clamp(1 - Fv / (m * G), 0, 1);
     pivotOffset(P, S.roll, S.pitch, free, out.offset);
+    const shk = out.shake;
+    if (S.shakeK < 0.01) { shk.roll = shk.pitch = shk.x = shk.y = shk.z = 0; }
+    else {
+      const a = S.shakeK * clamp(Math.sqrt(3500 / m), 0.35, 1.2) * (c.deployed ? 0.6 : 1) * (free ? 0.25 : 1);
+      S.shakePh += dt * (5 + S.shakeK * 24);
+      const ph = S.shakePh;
+      const n = (f, o) => (Math.sin(ph * f + o) + 0.6 * Math.sin(ph * f * 2.37 + o * 1.7) + 0.35 * Math.sin(ph * f * 4.11 + o * 2.9)) / 1.95;
+      shk.roll = n(1.0, 0) * 0.03 * a;
+      shk.pitch = n(1.3, 2) * 0.02 * a;
+      shk.x = n(1.7, 4) * 0.04 * a;
+      shk.z = n(1.9, 5) * 0.04 * a;
+      shk.y = (0.5 + 0.5 * n(2.1, 1)) * 0.05 * a;   // only lifts, never sinks into the ground
+    }
     out.roll = S.roll; out.pitch = S.pitch; out.windSpeed = S.windSpeed; out.free = free; out.anchored = anchored;
     return out;
   }
 
   return {
     step,
-    reset() { S = fresh(); out.roll = out.pitch = 0; out.offset.x = out.offset.y = out.offset.z = 0; },
+    reset() { S = fresh(); out.roll = out.pitch = 0; out.offset.x = out.offset.y = out.offset.z = 0; Object.assign(out.shake, { roll: 0, pitch: 0, x: 0, y: 0, z: 0 }); },
     canDrive: () => !(S.airTime > 0.12) && !S.tilted,
     getTraction: () => S.traction,
     isWindy: () => S.windSpeed > 8,
+    isDisturbed: () => S.airTime > 0.05 || S.tilted || Math.hypot(ext.x, ext.z) > 1.5 || Math.abs(ext.y) > 1,
     impactDamage,
     onLanding() {
       S.rollV *= 0.3; S.pitchV *= 0.3;

@@ -167,7 +167,7 @@ const tGlow = new THREE.PointLight(0x9db5c7, 4, 45); tGlow.position.y = 40; torn
 const funnelSeed = Math.random() * 500;
 const funnel = new THREE.Mesh(
   createFunnelGeometry({ top: 50, bottom: 10, height: FUNNEL_H }),
-  buildFunnelMaterial({ colorTop: 0xa4abb0, colorBottom: 0x8d959b, turbulence: .42, twist: 3.2, seed: funnelSeed, opacity: 1 })
+  buildFunnelMaterial({ colorTop: 0x5a5a5a, colorBottom: 0x444444, turbulence: .42, twist: 3.2, seed: funnelSeed, opacity: 1 })
 );
 funnel.position.y = FUNNEL_H / 2; funnel.renderOrder = 5; funnel.castShadow = funnel.receiveShadow = false; tornado.add(funnel);
 
