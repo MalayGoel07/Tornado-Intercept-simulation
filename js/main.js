@@ -42,6 +42,7 @@ import { rollEvolutionParams, stepEvolution, sizeAtLevel, heightAtLevel, widthAt
 import { createTornadoVehiclePhysics } from './supercell/tornadoPhysics.js';
 import { tornadoFog, buildFunnelMaterial, createFunnelGeometry, createDebrisCloud, driveFunnel } from './supercell/tornadoFunnel.js';
 import {buildDow6} from './vehicles/Dow6.js';
+import { createTerrain } from './Terrain.js';
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
 const gameLoadingScreen = document.getElementById('gameLoadingScreen');
@@ -651,7 +652,6 @@ const WINDMILL_CLUSTER_ANCHORS = [
 ];
 // Keep the land flat for now; raised terrain was interfering with bypass
 // surface selection and could lift the vehicle onto the elevated roadway.
-const TERRAIN_HILLS = [];
 const RIVER_CENTERLINE = [
   { x: 2050, z: -1050 },
   { x: 1920, z: -400 },
@@ -687,27 +687,19 @@ function terrainDistanceToRiver(x, z) {
   }
   return Math.sqrt(minDistanceSq);
 }
+
+const terrain = createTerrain({
+  renderer,
+  WORLD_BOUNDS,
+  LAKE,
+  RIVER_HALF_WIDTH,
+  RIVER_BANK_OFFSET,
+  terrainDistanceToRiver,
+  cityCenters: [REGIONS.mainCity, REGIONS.northCity]
+});
+
 function terrainHeightAt(x, z) {
-  const lakeRadius = Math.hypot((x - LAKE.centerX) / LAKE.radiusX, (z - LAKE.centerZ) / LAKE.radiusZ);
-  if (lakeRadius < 0.82) return -4.5;
-  if (lakeRadius < 1.12) {
-    const t = THREE.MathUtils.clamp((lakeRadius - 0.82) / 0.3, 0, 1);
-    return -4.5 * (1 - t * t * (3 - 2 * t));
-  }
-  const riverDistance = terrainDistanceToRiver(x, z);
-  if (riverDistance < RIVER_HALF_WIDTH - 8) return -4.5;
-  if (riverDistance < RIVER_BANK_OFFSET + 8) {
-    const t = (riverDistance - (RIVER_HALF_WIDTH - 8)) / (RIVER_BANK_OFFSET + 8 - (RIVER_HALF_WIDTH - 8));
-    return -4.5 * (1 - t * t * (3 - 2 * t));
-  }
-  let height = 0;
-  for (const hill of TERRAIN_HILLS) {
-    const distance = Math.hypot(x - hill.x, z - hill.z) / hill.radius;
-    if (distance >= 1) continue;
-    const falloff = 1 - distance * distance;
-    height += hill.height * falloff * falloff;
-  }
-  return height;
+  return terrain.heightAt(x, z);
 }
 function isRiverOrLakeAt(x, z) {
   const lakeRadius = Math.hypot((x - LAKE.centerX) / LAKE.radiusX, (z - LAKE.centerZ) / LAKE.radiusZ);
@@ -5426,6 +5418,7 @@ function applyTornadoEvolution(tornado, level, classNum, trend) {
       tornado.visualHeight / baseFunnelHeight,
       tornado.visualWidth / baseFunnelWidth
     );
+    tornado.baseFunnelScale = tornado.funnel.scale.clone();
     tornado.funnel.position.y = tornado.visualHeight / (2 * size);
     if (tornado.cloudCluster) {
       tornado.cloudCluster.position.y = tornado.visualHeight / size;
@@ -7118,14 +7111,17 @@ function updateTornadoVisuals(tornado, dt) {
   outerU.uBottomFrac.value = bottomFrac;
   outerU.uSpinDir.value = tornado.spinDirection;
   outerU.uDensity.value = tornado.lifecycleStrength;
-  outerU.uOpacity.value = tornado.baseFunnelOpacity * (0.4 + tornado.lifecycleStrength * 0.6);
+  const cloudStrength = THREE.MathUtils.clamp(tornado.touchdownProgress, 0, 1) *
+    Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
+  outerU.uOpacity.value = tornado.baseFunnelOpacity * cloudStrength * (0.4 + tornado.lifecycleStrength * 0.6);
   driveFunnel(tornado, dt, THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8);
   const dustStrength = THREE.MathUtils.smoothstep(tornado.touchdownProgress, 0.45, 1) * Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
   const rotationSpeed = 0.6 + tornado.lifecycleStrength * 1.9 + tornado.class.size * 0.15;
   tornado.funnel.rotation.y += dt * rotationSpeed * tornado.spinDirection;
   if (tornado.tornadoDust) tornado.tornadoDust.rotation.y += dt * rotationSpeed * 0.8 * tornado.spinDirection;
-  const cloudStrength = THREE.MathUtils.clamp(tornado.touchdownProgress, 0, 1) *
-    Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
+  const spawnScale = (tornado.state === 'forming' || tornado.state === 'touchdown') ? cloudStrength : 1;
+  const bfs = tornado.baseFunnelScale ?? tornado.funnel.scale;
+  tornado.funnel.scale.set(bfs.x * spawnScale, bfs.y * spawnScale, bfs.z * spawnScale);
   if (tornado.cloudShells) {
     const spinScale = 0.3 + tornado.class.size * 0.15;
     const shellCount = tornado.cloudShells.length - 1;

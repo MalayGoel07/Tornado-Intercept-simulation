@@ -23,7 +23,8 @@ const TUNE = {
   mergeDuration: 12, mergeContactMargin: 60,
   radiusScale: 3,                      // multiplies the cell footprint (shelf, tower, precip); wall cloud stays tied to the tornado
   towerBase: 260, towerPerR: 0.55,     // tower height (m) = towerBase + towerPerR * radius
-  precipFrac: 0.34
+  precipFrac: 0.34,
+  disableWall: true        // set false to re-enable the supercell wall cloud
 };
 
 // stepped shelf: outer big/high -> inner small/low. r in deck radii, y/d in metres (before deck y-scale)
@@ -273,7 +274,7 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
       const Rw = Math.max(0.1, TUNE.wallRadiusFrac * c.radius * growth);
       rig.wallGroup.position.set(c.ax, rig.base, c.az);
       rig.wallGroup.scale.set(Rw, drop, Rw);
-      rig.wallGroup.visible = wall > 0.02;
+      rig.wallGroup.visible = !TUNE.disableWall && wall > 0.02;
 
       // rotation sense per layer
       for (let i = 0; i < rig.tiers.length; i++) rig.tiers[i].material.uniforms.uSpin.value = TIERS[i].spin * spinDir;
