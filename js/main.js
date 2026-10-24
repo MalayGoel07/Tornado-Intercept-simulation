@@ -42,7 +42,8 @@ import { rollEvolutionParams, stepEvolution, sizeAtLevel, heightAtLevel, widthAt
 import { createTornadoVehiclePhysics } from './supercell/tornadoPhysics.js';
 import { tornadoFog, buildFunnelMaterial, createFunnelGeometry, createDebrisCloud, driveFunnel } from './supercell/tornadoFunnel.js';
 import {buildDow6} from './vehicles/Dow6.js';
-import { createTerrain } from './Terrain.js';
+import { createTerrain } from './terrain.js';
+import { createVegetation } from './vegetation.js';
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
 const gameLoadingScreen = document.getElementById('gameLoadingScreen');
@@ -615,6 +616,7 @@ starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3
 starGeometry.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
 const starMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 1.4, transparent: true, opacity: 0, depthWrite: false, vertexColors: true });
 const stars = new THREE.Points(starGeometry, starMaterial);
+stars.renderOrder = -900;
 scene.add(stars);
 function updateStarTwinkle(time) {
   for (const star of twinklingStars) {
@@ -808,99 +810,7 @@ function createRiverBankRails() {
   addRailInstances(bars.concat(lakeBars), posts.concat(lakePosts));
 }
 const groundSize = 2200;
-const GROUND_TEXTURE_TILE_M = 28;
-function createGroundTexture() {
-  const S = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = S;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#6f7f4a';
-  ctx.fillRect(0, 0, S, S);
-  const patchColors = ['#665d43', '#897653', '#5c6042', '#687d45', '#7f914e', '#526d3e', '#8a9853', '#5e7542', '#74834b'];
-  for (let i = 0; i < 520; i++) {
-    const x = Math.random() * S, y = Math.random() * S, rot = Math.random() * Math.PI;
-    const rx = 10 + Math.random() * 46, ry = 6 + Math.random() * 26;
-    ctx.globalAlpha = 0.06 + Math.random() * 0.12;
-    ctx.fillStyle = patchColors[Math.floor(Math.random() * patchColors.length)];
-    for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
-      ctx.beginPath();
-      ctx.ellipse(x + ox, y + oy, rx, ry, rot, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  for (let i = 0; i < 14000; i++) {
-    ctx.globalAlpha = Math.random() * 0.2;
-    ctx.fillStyle = patchColors[Math.floor(Math.random() * patchColors.length)];
-    const size = Math.random() < 0.94 ? 1 : THREE.MathUtils.randInt(2, 4);
-    ctx.fillRect(Math.random() * S, Math.random() * S, size, size);
-  }
-  const blades = ['#4f6d33', '#7a9446', '#8c9a52', '#5b7a3a', '#9a8c55'];
-  ctx.lineCap = 'round';
-  ctx.lineWidth = 1;
-  for (let i = 0; i < 6000; i++) {
-    const x = Math.random() * S, y = Math.random() * S;
-    const len = 3 + Math.random() * 6, a = -Math.PI / 2 + (Math.random() - 0.5) * 1.2;
-    ctx.globalAlpha = 0.15 + Math.random() * 0.3;
-    ctx.strokeStyle = blades[Math.floor(Math.random() * blades.length)];
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(1, 1);
-  texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  return texture;
-}
-const groundTexture = createGroundTexture();
-const groundMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, map: groundTexture, vertexColors: true, roughness: 0.92, metalness: 0.02 });
-function groundTint(x, z, height) {
-  const n = 0.5 + 0.5 * (
-    Math.sin(x * 0.0031 + 1.7) * Math.sin(z * 0.0027 + 0.4) * 0.55 +
-    Math.sin(x * 0.011 + z * 0.008) * 0.3 +
-    Math.sin(x * 0.027 - z * 0.021 + 2.1) * 0.15
-  );
-  let r = 0.84 + 0.26 * n, g = 1.05 - 0.09 * n, b = 0.82 + 0.05 * n;
-  const city = Math.min(Math.hypot(x - REGIONS.mainCity.centerX, z - REGIONS.mainCity.centerZ),
-    Math.hypot(x - REGIONS.northCity.centerX, z - REGIONS.northCity.centerZ));
-  const lawn = (1 - THREE.MathUtils.smoothstep(city, 380, 620)) * 0.7;
-  r = THREE.MathUtils.lerp(r, 0.88, lawn);
-  g = THREE.MathUtils.lerp(g, 1.08, lawn);
-  b = THREE.MathUtils.lerp(b, 0.84, lawn);
-  if (height < -0.3) { r *= 0.82; g *= 0.82; b *= 0.82; }
-  const hash = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
-  const j = 0.97 + 0.06 * Math.abs(hash - Math.floor(hash));
-  return [r * j, g * j, b * j];
-}
-function addGroundTile(minX, maxX, minZ, maxZ, material = groundMaterial) {
-  const width = maxX - minX, depth = maxZ - minZ;
-  const centerX = (minX + maxX) / 2, centerZ = (minZ + maxZ) / 2;
-  const geometry = new THREE.PlaneGeometry(width, depth, Math.ceil(width / 34), Math.ceil(depth / 34));
-  const uv = geometry.attributes.uv, positions = geometry.attributes.position;
-  const colors = new Float32Array(positions.count * 3);
-  for (let i = 0; i < uv.count; i++) {
-    const worldX = centerX + positions.getX(i), worldZ = centerZ - positions.getY(i);
-    const height = terrainHeightAt(worldX, worldZ);
-    uv.setXY(i, worldX / GROUND_TEXTURE_TILE_M, worldZ / GROUND_TEXTURE_TILE_M);
-    positions.setZ(i, height);
-    const tint = groundTint(worldX, worldZ, height);
-    colors[i * 3] = tint[0]; colors[i * 3 + 1] = tint[1]; colors[i * 3 + 2] = tint[2];
-  }
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(centerX, 0, centerZ);
-  mesh.receiveShadow = true;
-  scene.add(mesh);
-  freezeStaticTransforms(mesh);
-  return mesh;
-}
-addGroundTile(WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX, WORLD_BOUNDS.minZ, 1100);
-addGroundTile(WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX, 1100, WORLD_BOUNDS.maxZ);
+const groundMaterial = terrain.groundMaterial;
 function createRiverWater() {
   const waterMaterial = new THREE.MeshStandardMaterial({ color: 0x2f8297, roughness: 0.24, metalness: 0.08, transparent: true, opacity: 0.86, side: THREE.DoubleSide });
   const samples = sampleRiverCenterline();
@@ -2463,7 +2373,47 @@ createIndustrialArea(INDUSTRIAL_CENTER, { scene, structures, RIVER_BRIDGE, creat
 farmKit.generateFarmRows();
 addRoadsideStructures();
 Math.random = _originalMathRandom;
-
+function registerTerrainFeatures() {
+  const T = terrain;
+  for (const region of CITY_ROAD_REGIONS) {
+    T.addRect(region.centerX, region.centerZ, ROAD_LAYOUT.length / 2 + 20, ROAD_LAYOUT.length / 2 + 20, 0, { flat: 30, grass: null });
+    const hw = ROAD_LAYOUT.halfWidth + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH;
+    for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
+      const o = i * ROAD_LAYOUT.spacing, half = cityRoadHalfLength(o);
+      T.addSegment(region.centerX - half, region.centerZ + o, region.centerX + half, region.centerZ + o, hw, { flat: 30, grass: 0.8 });
+      T.addSegment(region.centerX + o, region.centerZ - half, region.centerX + o, region.centerZ + half, hw, { flat: 30, grass: 0.8 });
+    }
+  }
+  for (const s of RING_ROAD_SEGMENTS) T.addSegment(s.ax, s.az, s.bx, s.bz, s.halfWidth + 1.6, { flat: 30, grass: 1.5 });
+  for (const s of EXPRESSWAY_SEGMENTS) T.addSegment(s.a.x, s.a.y, s.b.x, s.b.y, s.halfWidth + 1.6, { flat: 30, grass: 1.5 });
+  for (const route of VILLAGE_CONNECTOR_ROUTES) for (let i = 0; i < route.length - 1; i++)
+    T.addSegment(route[i].x, route[i].y, route[i + 1].x, route[i + 1].y, 5.6, { flat: 30, grass: 1.5 });
+  for (const z of OFFROAD_ZONES) T.addSegment(z.a.x, z.a.y, z.b.x, z.b.y, z.halfWidth + 1.1, { flat: 12, grass: 0.5 });
+  for (const side of BYPASS_SIDES) {
+    const a = bWorld(side, BYPASS.uMin, 0), b = bWorld(side, BYPASS.uMax, 0);
+    T.addSegment(a.x, a.z, b.x, b.z, BYPASS.width / 2 + 3, { flat: 25, grass: 1 });
+    for (const ru of BYPASS.rampUs) {
+      const r0 = bWorld(side, ru, 0), r1 = bWorld(side, ru, -BYPASS.rampDepth);
+      T.addSegment(r0.x, r0.z, r1.x, r1.z, BYPASS.width / 2 + 3, { flat: 25, grass: 1 });
+    }
+  }
+  for (const f of FARM_PLOTS) T.addRect(f.center.x, f.center.y, f.width / 2, f.depth / 2, f.rotation, { flat: 14, grass: 1 });
+  for (const f of FARMSTEADS) T.addCircle(f.x, f.z, f.radius * 0.85, { flat: 20, grass: 0 });
+  for (const t of WATER_TANKS) if (t.group) T.addCircle(t.group.position.x, t.group.position.z, 4, { flat: 10, grass: 1 });
+  for (const t of SIGNAL_TOWERS) T.addCircle(t.group.position.x, t.group.position.z, 5, { flat: 10, grass: 1 });
+  for (const s of structures) {
+    if (s.type !== 'building' && s.type !== 'laboratory') continue;
+    const o = s.object, u = o.userData;
+    T.addRect(o.position.x + (u.collisionCenterOffsetX || 0), o.position.z + (u.collisionCenterOffsetZ || 0),
+      u.collisionHalfWidth || 6, u.collisionHalfDepth || 6, o.rotation.y, { flat: 16, grass: 2 });
+  }
+  T.addCircle(LAB_POSITION.x, LAB_POSITION.z, 110, { flat: 30, grass: 0 });
+  T.addRect(INDUSTRIAL_CENTER.x, INDUSTRIAL_CENTER.z, 125, 105, 0, { flat: 40, grass: 0 });
+  for (const c of VILLAGE_CENTERS) T.addCircle(c.x, c.z, 150, { flat: 20, grass: null });
+}
+registerTerrainFeatures();
+terrain.bake(WORLD_SEED);
+freezeStaticTransforms(terrain.buildGround(scene));
 function poleSpotClear(x, z, allowCity = false) {
   if (x < WORLD_BOUNDS.minX + 50 || x > WORLD_BOUNDS.maxX - 50 || z < WORLD_BOUNDS.minZ + 50 || z > WORLD_BOUNDS.maxZ - 50) return false;
   const h = terrainHeightAt(x, z);
@@ -3094,7 +3044,7 @@ function updateDayNightCycle(dt){
   sunsetSkyUniforms.uNight.value=1-THREE.MathUtils.clamp(sunHeight*3+0.5,0,1);
   daySkyColor.copy(skyHorizon);
   stars.position.copy(vehicle.position);
-  stars.material.opacity=THREE.MathUtils.clamp(1-dayFactor*1.5,0,1);
+  stars.material.opacity = THREE.MathUtils.clamp(1 - dayFactor * 1.5, 0, 1) * (1 - supCover);
 
   // same direction the sky shader uses for its sun glow, so they line up
   _celestialDir.set(Math.cos(angle), sunHeight*0.8, 0.1).normalize();
@@ -3149,6 +3099,7 @@ metalnessFactor = mix(metalnessFactor, ${metal}, wetPud);`);
 }
 applyWetShader(roadMaterial, { darken: 0.3, rough: 0.05, metal: 0.55, scale: 0.06 });
 applyWetShader(groundMaterial, { darken: 0.22, rough: 0.16, metal: 0.15, scale: 0.02 });
+terrain.installGroundShader();
 
 const wetEnvScene = new THREE.Scene();
 const wetEnvSky = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 12), sunsetSkyMaterial); // shares the live sky uniforms
@@ -3192,15 +3143,33 @@ function updateWetGround(dt) {
   wetEnvTarget = next;
 }
 let supFog = 0;
+let supCover = 0;
 let hpRain = 0;
 let hpTornadoFog = 0;
 const HP_TORNADO_FOG_RADIUS = 1800;
 const _supFogGrey = new THREE.Color(0x6d767d);
+// ===== NIGHT / MORNING FOG CYCLE =====
+const NIGHT_FOG_STRENGTH = 0.6;       // 0..1 peak density
+const NIGHT_FOG_OVERLAY_MAX = 0.2;    // peak opacity of the on-screen haze
+const nightFogWhite = new THREE.Color(0xc9d1d8);
+const nightFogDim   = new THREE.Color(0x8a949e);   // slightly dimmer white at deep night
+const nightFogOverlay = document.createElement('div');
+nightFogOverlay.setAttribute('aria-hidden', 'true');
+nightFogOverlay.style.cssText =
+  'position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;' +
+  'background:radial-gradient(ellipse at 50% 60%, rgba(226,232,238,.55) 0%, rgba(210,218,226,.8) 55%, rgba(196,205,214,.95) 100%);';
+document.body.appendChild(nightFogOverlay);
+let nightFog = 0, lastNightFogOpacity = -1;
+function nightFogTarget(h) {
+  if (h >= 12) return THREE.MathUtils.smoothstep(h, 17, 23);          // building up into night
+  return 1 - THREE.MathUtils.smoothstep(h, 7, 13);                    // burning off after dawn
+}
 function updateWeather(dt) {
   if(!networkSystem.isConnected()&&rainStormAmount>0.5)
     {thunderTimer-=dt;if(thunderTimer<=0)triggerThunder();}  
   updateTornadoAudio(dt);
-  const vis = 1 - Math.max(rainStormAmount * 0.45, supFog * 0.65);
+  nightFog = nightFogTarget(dayTimeHours) * NIGHT_FOG_STRENGTH;
+  const vis = 1 - Math.max(rainStormAmount * 0.45, supFog * 0.65, supCover * 0.9);
   sunMesh.material.transparent = moonMesh.material.transparent = true;
   sunMesh.material.opacity = moonMesh.material.opacity = vis;
   updateSunsetSky(dt);  
@@ -3208,13 +3177,14 @@ function updateWeather(dt) {
   scene.fog.color.lerpColors(daySkyColor,stormSkyColor,stormBlend);
   scene.fog.near = THREE.MathUtils.lerp(140, 80, stormBlend);
   scene.fog.far  = THREE.MathUtils.lerp(700, 360, stormBlend);
-  let supTarget = 0, hpTarget = 0, hpFogTarget = 0;
+  let supTarget = 0, hpTarget = 0, hpFogTarget = 0, supCoverTarget = 0;
   const px = vehicle.position.x, pz = vehicle.position.z;
   for (const c of localStorm.getCells()) {
     const d = Math.hypot(px - c.x, pz - c.z);
     const R = c.radius;
     // full fog from the cell centre out to ~0.5R, fading to nothing by ~1.7R
     const k = 1 - THREE.MathUtils.smoothstep(d, R * 0.5, R * 1.7);
+    supCoverTarget = Math.max(supCoverTarget, (1 - THREE.MathUtils.smoothstep(d, R * 1.6, R * 3.2)) * Math.min(1, c.intensity * 2));
     supTarget = Math.max(supTarget, k * c.intensity * (c.hasTornado ? 1 : 0.5));
 
     const t = c.tornadoId && tornadoes.find(t => t.serverId === c.tornadoId);
@@ -3230,6 +3200,7 @@ function updateWeather(dt) {
   hpRain += (hpTarget - hpRain) * (1 - Math.exp(-0.3 * dt));
   hpTornadoFog += (hpFogTarget - hpTornadoFog) * (1 - Math.exp(-(hpFogTarget > hpTornadoFog ? 0.7 : 0.35) * dt));
   supFog += (supTarget - supFog) * (1 - Math.exp(-(supTarget > supFog ? 0.25 : 0.15) * dt));
+  supCover += (supCoverTarget - supCover) * (1 - Math.exp(-0.5 * dt));
   sunsetSkyUniforms.uSup.value = supFog;
 
   // darker grey so fog matches the dim storm lighting, and a longer, softer ramp
@@ -3246,6 +3217,13 @@ function updateWeather(dt) {
   tornadoFog.uFogAmt.value = sceneFogAmount;
   tornadoFog.uFogNear.value = THREE.MathUtils.lerp(350, 80, sceneFogAmount);
   tornadoFog.uFogFar.value  = THREE.MathUtils.lerp(1800, 500, sceneFogAmount);
+
+  // screen-space haze only (no effect on world fog)
+  const overlayOpacity = +(nightFog / NIGHT_FOG_STRENGTH * NIGHT_FOG_OVERLAY_MAX * (1 - nightFactor * 0.35)).toFixed(3);
+  if (overlayOpacity !== lastNightFogOpacity) {
+    lastNightFogOpacity = overlayOpacity;
+    nightFogOverlay.style.opacity = overlayOpacity;
+  }
   updateWetGround(dt);
   roofMaterial.roughness = THREE.MathUtils.lerp(1, 0.55, rainAmount);
   bodyMat.roughness = THREE.MathUtils.lerp(0.38, 0.2, rainAmount);
@@ -5860,23 +5838,6 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   tornadoes.push(tornado);
   return tornado;
 }
-const TREE_CAP = 420;
-const VEGETATION_RESPAWN_INTERVAL = 120;
-const vegetationGroup = new THREE.Group();
-scene.add(vegetationGroup);
-const treeTrunkGeometry=new THREE.CylinderGeometry(0.22,0.34,3.5,6,1);
-const treeCrownGeometry=new THREE.ConeGeometry(1.7,4.2,8,2);
-const treeUpperCrownGeometry=new THREE.ConeGeometry(1.25,3.2,8,1);
-const roundTreeCrownGeometry=new THREE.SphereGeometry(2.1,8,5);
-const treeTrunkMaterials = [0x4a2c1b, 0x5a3822, 0x68432a].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.95 }));
-const treeCrownMaterials = [0x244b25, 0x315c2b, 0x3a6730].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
-const treeAutumnMaterials = [0x6b7f31, 0x8a7530, 0x7b4f2a].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.92 }));
-const trees = [];
-const TREE_FLIGHT_SPEED_BY_CLASS = {EF1: 0,EF2: 2,EF3: 10,EF4: 50,EF5: 100,EF6: 140};
-const TREE_FLIGHT_LIFT_BY_CLASS = {EF1: 20,EF2: 30,EF3: 40,EF4: 60,EF5: 80,EF6: 115};
-const TREE_FLIGHT_DURATION = 6;
-let vegetationRespawnTimer = 0;
-let vegetationRespawnPending = false;
 function isVegetationPositionClear(position) {
   if (serviceLayout.isInLot(position.x, position.z, 6)) return false;
   if (isRiverOrLakeAt(position.x, position.z)) return false;
@@ -5890,68 +5851,20 @@ function isVegetationPositionClear(position) {
   if (structures.some((structure) => (structure.type === 'building' && !structure.destroyed && structure.object.position.distanceTo(position) < Math.max(10, (structure.object.userData.collisionHalfWidth || 5) + (structure.object.userData.collisionHalfDepth || 5))))) return false;
   return !tornadoes.some((tornado) => position.distanceTo(tornado.group.position) <= tornado.dangerRadius);
 }
-function randomVegetationPosition() {
-  const position = new THREE.Vector3();
-  for (let attempt = 0; attempt < 120; attempt++) {
-    position.set(
-      THREE.MathUtils.randFloat(WORLD_BOUNDS.minX + 154, WORLD_BOUNDS.maxX - 154),
-      0,
-      THREE.MathUtils.randFloat(WORLD_BOUNDS.minZ + 154, WORLD_BOUNDS.maxZ - 154)
-    );
-    position.y = terrainHeightAt(position.x, position.z);
-    if (isVegetationPositionClear(position)) return position.clone();
-  }
-  return null;
-}
-function addTree(fixedPosition = null, opts = {}) {
-  const position = fixedPosition ? fixedPosition.clone() : randomVegetationPosition();
-  if (!position) return false;
-  const tree = new THREE.Group();
-  tree.position.copy(position);
-  const scale = opts.scale ?? THREE.MathUtils.randFloat(0.78, 1.32);
-  const trunkScale = THREE.MathUtils.randFloat(0.82, 1.3);
-  const canopyScale = THREE.MathUtils.randFloat(0.8, 1.28);
-  const materialIndex = THREE.MathUtils.randInt(0, treeCrownMaterials.length - 1);
-  tree.scale.setScalar(scale);
-  tree.rotation.y = Math.random() * Math.PI * 2;
-  tree.userData.trunkRadius = 0.34 * trunkScale * scale;
-  function addTrunk(height = 3.5, radiusScale = 1) {
-    const trunk = new THREE.Mesh(treeTrunkGeometry, treeTrunkMaterials[materialIndex]);
-    trunk.position.y = height / 2;
-    trunk.scale.set(trunkScale * radiusScale, height / 3.5, trunkScale * radiusScale);
-    tree.add(trunk);
-    return trunk;
-  }
-  function addPine() {
-    addTrunk(3.5);
-    const crown = new THREE.Mesh(treeCrownGeometry, treeCrownMaterials[materialIndex]);
-    crown.position.y = 4.7;
-    crown.scale.set(canopyScale, THREE.MathUtils.randFloat(0.9, 1.2), canopyScale);
-    crown.rotation.y = THREE.MathUtils.randFloatSpread(0.3);
-    tree.add(crown);
-    const upperCrown = new THREE.Mesh(treeUpperCrownGeometry, treeCrownMaterials[materialIndex]);
-    upperCrown.position.y = 6.25;
-    upperCrown.scale.set(canopyScale * 0.9, THREE.MathUtils.randFloat(0.85, 1.15), canopyScale * 0.9);
-    upperCrown.rotation.y = Math.PI / 12;
-    tree.add(upperCrown);
-  }
-  function addRoundTree() {
-    addTrunk(3.2, 1.08);
-    const crownMaterial = Math.random() < 0.3 ? treeAutumnMaterials[materialIndex] : treeCrownMaterials[materialIndex];
-    for (let i = 0; i < 4; i++) {
-      const crown = new THREE.Mesh(roundTreeCrownGeometry, crownMaterial);
-      const angle = i / 4 * Math.PI * 2 + THREE.MathUtils.randFloatSpread(0.35);
-      crown.position.set(Math.cos(angle) * THREE.MathUtils.randFloat(0.35, 0.85), THREE.MathUtils.randFloat(4.15, 4.9), Math.sin(angle) * THREE.MathUtils.randFloat(0.35, 0.85));
-      crown.scale.set(canopyScale * THREE.MathUtils.randFloat(0.78, 1.05), canopyScale * THREE.MathUtils.randFloat(0.62, 0.9), canopyScale * THREE.MathUtils.randFloat(0.78, 1.05));
-      tree.add(crown);
-    }
-  }
-  const round = opts.round ?? Math.random() >= 0.6;
-  if (round) addRoundTree(); else addPine();
-  vegetationGroup.add(tree);
-  trees.push(tree);
-  return true;
-}
+const TREE_CAP = 1500;
+const vegetation = createVegetation({
+  scene, renderer, terrain, terrainHeightAt,
+  isPositionClear: isVegetationPositionClear,
+  getTornadoes: () => tornadoes,
+  getCamera: () => camera,
+  getVehicle: () => vehicle,
+  getLights: () => ({ sun, hemi: hemiLight, ambient: ambientLight }),
+  getRain: () => groundWetness,
+  getDistanceScale: () => renderDistanceMultiplier * ({ low: 0.5, mid: 0.8, high: 1 })[graphicsQuality],
+  worldBounds: WORLD_BOUNDS, maxTrees: TREE_CAP
+});
+const trees = vegetation.trees;
+const addTree = vegetation.addTree;
 function addStreetTrees(limit = 150) {
   const rnd = createSeededRandom(WORLD_SEED + 909);
   const off = ROAD_LAYOUT.halfWidth + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH + 1.4;
@@ -5986,78 +5899,6 @@ function addStreetTrees(limit = 150) {
     }
   }
   return placed;
-}
-function removeVegetation(list, index) {
-  const vegetation = list[index];
-  vegetationGroup.remove(vegetation);
-  list.splice(index, 1);
-}
-let windTime = 0;
-function swayTree(tree) {
-  const ud = tree.userData;
-  if (ud.baseYaw === undefined) { ud.baseYaw = tree.rotation.y; tree.rotation.order = 'XZY'; }
-  const px = tree.position.x, pz = tree.position.z;
-  const ph = px * 0.11 + pz * 0.07;
-  const amp = 0.010 + rainAmount * 0.012;
-  let lx = (Math.sin(windTime * 1.15 + ph) + 0.6 * Math.sin(windTime * 2.7 + ph * 1.9)) * amp;
-  let lz = (Math.cos(windTime * 0.95 + ph * 1.3) + 0.5 * Math.sin(windTime * 2.3 + ph)) * amp * 0.8;
-  for (const t of tornadoes) {
-    const dx = t.group.position.x - px, dz = t.group.position.z - pz, d = Math.hypot(dx, dz);
-    const range = t.outerRadius * 2.2;
-    if (d >= range || d < 0.01) continue;
-    const k = Math.pow(1 - d / range, 1.6) * t.lifecycleStrength * Math.min(1.5, 0.3 + t.class.size * 0.35);
-    const lean = Math.min(0.6, 0.5 * k * (0.7 + 0.3 * Math.sin(windTime * 7 + ph * 3)));
-    lx += (dx / d) * lean - (dz / d) * t.spinDirection * lean * 0.3;
-    lz += (dz / d) * lean + (dx / d) * t.spinDirection * lean * 0.3;
-  }
-  tree.rotation.set(lz, ud.baseYaw, -lx);
-}
-function updateVegetation(dt){
-  windTime += dt;
-  const playerPosition=vehicleGroup.position;
-  for(let i=trees.length-1;i>=0;i--){
-    const tree=trees[i];
-    if(!tree.userData.flight){
-      const dx=tree.position.x-playerPosition.x;
-      const dz=tree.position.z-playerPosition.z;
-      tree.visible=dx*dx+dz*dz<=(TREE_RENDER_DISTANCE*renderDistanceMultiplier)**2;
-    }
-    if(tree.userData.flight){
-      const flight=tree.userData.flight;
-      flight.life-=dt;
-      tree.position.addScaledVector(flight.velocity,dt);
-      flight.velocity.y-=8*dt;
-      tree.rotation.x+=flight.spin.x*dt;
-      tree.rotation.y+=flight.spin.y*dt;
-      tree.rotation.z+=flight.spin.z*dt;
-      if(flight.life<=0)removeVegetation(trees,i);
-      continue;
-    }
-    if(tree.visible)swayTree(tree);
-    const tornado=tornadoHitting(tree.position.x,tree.position.z);
-    if(tornado){
-      const offset=tree.position.clone().sub(tornado.group.position);
-      offset.y=0;
-      const radialDirection=offset.lengthSq()>0?offset.normalize():new THREE.Vector3(1,0,0);
-      const tangentialDirection=new THREE.Vector3(-radialDirection.z,0,radialDirection.x).multiplyScalar(tornado.spinDirection);
-      const flightSpeed=TREE_FLIGHT_SPEED_BY_CLASS[tornado.class.name]||0;
-      const liftSpeed=TREE_FLIGHT_LIFT_BY_CLASS[tornado.class.name]||18;
-      tree.userData.flight={
-        life:TREE_FLIGHT_DURATION,
-        velocity:radialDirection.clone().multiplyScalar(flightSpeed).addScaledVector(tangentialDirection,flightSpeed*0.25).add(new THREE.Vector3(0,liftSpeed,0)),
-        spin:new THREE.Vector3(THREE.MathUtils.randFloatSpread(8),THREE.MathUtils.randFloatSpread(8),THREE.MathUtils.randFloatSpread(8))
-      };
-    }
-  }
-  vegetationRespawnTimer+=dt;
-  if(vegetationRespawnTimer>=VEGETATION_RESPAWN_INTERVAL){
-    vegetationRespawnTimer=0;
-    vegetationRespawnPending=true;
-  }
-  if(vegetationRespawnPending){
-    const added=trees.length<TREE_CAP&&addTree();
-    if(!added||trees.length>=TREE_CAP)vegetationRespawnPending=false;
-  }
 }
 const WINDMILL_CAP = 24, WINDMILL_RESPAWN_INTERVAL = 120;
 const windmills = [];
@@ -6150,7 +5991,7 @@ while (windmills.length < WINDMILL_CAP && addWindmill()) {}
 Math.random = _originalMathRandom;
 Math.random = createSeededRandom(WORLD_SEED + 1);
 addStreetTrees(150);
-while(trees.length<TREE_CAP&&addTree()){}
+vegetation.populate();
 Math.random = _originalMathRandom;
 
 let probeCooldown = 0;
@@ -6720,7 +6561,10 @@ function resolveBuildingCollision(){
     );
   }
 }
-function resolveTreeCollision(){for(const t of trees){if(t.userData.flight)continue;resolveVehicleCircle(vehicle,t.position.x,t.position.z,(t.userData.trunkRadius||0.35)+0.12,bumpVehicle);}}
+function resolveTreeCollision() {
+  vegetation.forEachNear(vehicle.position.x, vehicle.position.z, 8, t =>
+    resolveVehicleCircle(vehicle, t.position.x, t.position.z, (t.userData.trunkRadius || 0.35) + 0.12, bumpVehicle));
+}
 function resolveStreetLampCollision(){for(const l of streetLamps){if(!l.userData.active||!l.visible)continue;const lp=l.getWorldPosition(scratchLampWorldPos);resolveVehicleCircle(vehicle,lp.x,lp.z,l.userData.collisionRadius+0.12,bumpVehicle);}}
 function resolveBypassCurveWall(p){
   const c=nearestBypassCurve(p.x,p.z);
@@ -8257,7 +8101,6 @@ function animate() {
   updateStreetLamps(dt);
   updateStreetLampGroundLighting(dt);
   updateLargeDebris(dt);
-  updateVegetation(dt);
   syncServerWeather();
   updateRain(dt);
   updateSplashes(dt);
@@ -8267,6 +8110,7 @@ function animate() {
   updateDayNightCycle(dt);
   updateStarTwinkle(clock.elapsedTime);
   updateWeather(dt);
+  vegetation.update(dt);
   updateProbes(dt);
   syncServerTornadoes(dt);
   const activeStormCells = localStorm.getCells();

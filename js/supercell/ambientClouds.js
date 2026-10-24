@@ -35,7 +35,7 @@ export function createAmbientClouds(scene) {
   const puffCount = CLOUD_COUNT * CLOUDS_PER_CLUSTER;
   const mesh = new THREE.InstancedMesh(geometry, material, puffCount);
   mesh.frustumCulled = false;
-  mesh.renderOrder = 1;
+  mesh.renderOrder = -600;
   scene.add(mesh);
 
   const clusters = [];

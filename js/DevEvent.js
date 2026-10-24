@@ -21,7 +21,7 @@ export const DEV_VEHICLE_TIER = {
   acceleration: 50,
   coast: 10,        // explicit, because weight below no longer feeds the coast fallback
   maxHealth: 200,
-  weight: 15,       // twice the TIV's mass, with matching plated armor
+  weight: 20,       // twice the TIV's mass, with matching plated armor
   resistance: 400,  // twice the TIV's tornado resistance
   turn: 2.5,
   radarRange: 2500,
