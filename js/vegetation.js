@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { GRASS_NOISE_GLSL } from './terrain.js';
+import { GRASS_NOISE_GLSL } from './terrain_slight.js';
 
 const PI = Math.PI;
 const sstep = (x, a, b) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
