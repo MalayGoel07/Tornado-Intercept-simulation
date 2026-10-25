@@ -321,7 +321,7 @@ ${GRASS_NOISE_GLSL}`)
     const gBin = new Uint8Array(MW * MH);
     for (const s of shapes) if (s.grass !== null) stampShape(gBin, MW, MH, MCELL, s, s.grass);
     const gDist = distanceField(gBin, MW, MH, MCELL);
-    const mask = new Uint8Array(MW * MH);
+    const mask = new Uint8Array(MW * MH * 2);
     for (let j = 0; j < MH; j++) {
       const z = minZ + j * MCELL;
       for (let i = 0; i < MW; i++) {
@@ -331,10 +331,11 @@ ${GRASS_NOISE_GLSL}`)
           const lr = Math.hypot((x - LAKE.centerX) / LAKE.radiusX, (z - LAKE.centerZ) / LAKE.radiusZ);
           if (lr < 1.5 || terrainDistanceToRiver(x, z) < RIVER_BANK_OFFSET + 30) m *= sstep(heightAt(x, z), -1.0, -0.3);
         }
-        mask[idx] = Math.round(m * 255);
+        mask[idx * 2] = Math.round(m * 255);
+        mask[idx * 2 + 1] = Math.round(clamp(gDist[idx] / 40, 0, 1) * 255);
       }
     }
-    maskTex = new THREE.DataTexture(mask, MW, MH, THREE.RedFormat, THREE.UnsignedByteType);
+    maskTex = new THREE.DataTexture(mask, MW, MH, THREE.RGFormat, THREE.UnsignedByteType);
     maskTex.unpackAlignment = 1;
     maskTex.minFilter = maskTex.magFilter = THREE.LinearFilter;
     maskTex.wrapS = maskTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -391,7 +392,8 @@ ${GRASS_NOISE_GLSL}`)
       hInfo: new THREE.Vector4(minX, minZ, 1 / (HW * HCELL), 1 / (HH * HCELL)),
       hHalf: new THREE.Vector2(0.5 / HW, 0.5 / HH),
       mInfo: new THREE.Vector4(minX, minZ, 1 / (MW * MCELL), 1 / (MH * MCELL)),
-      mHalf: new THREE.Vector2(0.5 / MW, 0.5 / MH)
+      mHalf: new THREE.Vector2(0.5 / MW, 0.5 / MH),
+      groundTex: groundTexture,
     };
   }
 

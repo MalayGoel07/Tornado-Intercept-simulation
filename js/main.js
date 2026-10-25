@@ -4,6 +4,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FilmPass } from 'three/addons/postprocessing/FilmPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { toCreasedNormals, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildTIV, createTIVDeploymentArmor, deployTIVArmor } from './vehicles/TIV2.js';
@@ -292,7 +296,8 @@ document.body.style.position = 'relative';
 document.body.appendChild(renderer.domElement);
 const windowDrops = createWindowDrops(renderer.domElement.parentElement);
 const windDust = createWindDust(renderer.domElement.parentElement);
-const composer = new EffectComposer(renderer);
+const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+const composer = new EffectComposer(renderer, composerTarget);
 const renderPass = new RenderPass(scene, camera);
 const ssaoPass = new SSAOPass(scene,camera,Math.floor(window.innerWidth * 0.3),Math.floor(window.innerHeight * 0.3));
 ssaoPass.kernelRadius = 2;
@@ -307,10 +312,51 @@ function resizeSSAOPass() {
 }
 // Keep bloom focused on emissive lights and the brightest highlights, with minimal scene-wide lift.
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.32, 0.42, 1.2);
-ssaoPass.enabled = false;
+const vignettePass = new ShaderPass(VignetteShader);
+vignettePass.uniforms['offset'].value = 1.0;   // bigger = vignette starts further out
+vignettePass.uniforms['darkness'].value = 1.1; // bigger = darker edges
+
+// Simple color grade (replace ColorGradePass)
+const ColorGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    saturation: { value: 1.1 },
+    contrast: { value: 1.05 },
+    tint: { value: new THREE.Vector3(1.0, 1.0, 1.0) }
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float saturation, contrast;
+    uniform vec3 tint;
+    varying vec2 vUv;
+    void main(){
+      vec4 c = texture2D(tDiffuse, vUv);
+      float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+      c.rgb = mix(vec3(l), c.rgb, saturation);
+      c.rgb = (c.rgb - 0.5) * contrast + 0.5;
+      c.rgb *= tint;
+      gl_FragColor = c;
+    }
+  `
+};
+const colorGradePass = new ShaderPass(ColorGradeShader);
+const filmPass = new FilmPass(0.1, false); // (intensity, grayscale)
+ssaoPass.enabled = true;
+vignettePass.enabled = false;
+filmPass.enabled = true;
+colorGradePass.enabled = false;
 composer.addPass(renderPass);
 composer.addPass(ssaoPass);
 composer.addPass(bloomPass);
+composer.addPass(colorGradePass);
+composer.addPass(vignettePass);
+composer.addPass(filmPass);
+composer.addPass(new OutputPass()); // applies your ACES tone mapping + sRGB
+
 
 function updateSunsetSky(dt) {
   sunsetSkyUniforms.uTime.value += dt;
@@ -3148,27 +3194,12 @@ let hpRain = 0;
 let hpTornadoFog = 0;
 const HP_TORNADO_FOG_RADIUS = 1800;
 const _supFogGrey = new THREE.Color(0x6d767d);
-// ===== NIGHT / MORNING FOG CYCLE =====
-const NIGHT_FOG_STRENGTH = 0.6;       // 0..1 peak density
-const NIGHT_FOG_OVERLAY_MAX = 0.2;    // peak opacity of the on-screen haze
-const nightFogWhite = new THREE.Color(0xc9d1d8);
-const nightFogDim   = new THREE.Color(0x8a949e);   // slightly dimmer white at deep night
-const nightFogOverlay = document.createElement('div');
-nightFogOverlay.setAttribute('aria-hidden', 'true');
-nightFogOverlay.style.cssText =
-  'position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;' +
-  'background:radial-gradient(ellipse at 50% 60%, rgba(226,232,238,.55) 0%, rgba(210,218,226,.8) 55%, rgba(196,205,214,.95) 100%);';
-document.body.appendChild(nightFogOverlay);
-let nightFog = 0, lastNightFogOpacity = -1;
-function nightFogTarget(h) {
-  if (h >= 12) return THREE.MathUtils.smoothstep(h, 17, 23);          // building up into night
-  return 1 - THREE.MathUtils.smoothstep(h, 7, 13);                    // burning off after dawn
-}
+const NO_FOG_FAR = 1e6;
 function updateWeather(dt) {
   if(!networkSystem.isConnected()&&rainStormAmount>0.5)
     {thunderTimer-=dt;if(thunderTimer<=0)triggerThunder();}  
   updateTornadoAudio(dt);
-  nightFog = nightFogTarget(dayTimeHours) * NIGHT_FOG_STRENGTH;
+  
   const vis = 1 - Math.max(rainStormAmount * 0.45, supFog * 0.65, supCover * 0.9);
   sunMesh.material.transparent = moonMesh.material.transparent = true;
   sunMesh.material.opacity = moonMesh.material.opacity = vis;
@@ -3205,10 +3236,14 @@ function updateWeather(dt) {
 
   // darker grey so fog matches the dim storm lighting, and a longer, softer ramp
   _supFogGrey.setHex(0x454d53).multiplyScalar(THREE.MathUtils.lerp(1, 0.15, nightFactor));
-  const sceneFogAmount = Math.max(supFog, hpTornadoFog * 0.9);
+  const sceneFogAmount = hpTornadoFog * 0.9;   // HP tornado fog only
   scene.fog.color.lerp(_supFogGrey, sceneFogAmount * 0.55);
-  scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, 30, sceneFogAmount);
-  scene.fog.far  = THREE.MathUtils.lerp(scene.fog.far, 140, sceneFogAmount);
+  const hpFogNear = THREE.MathUtils.lerp(scene.fog.near, 30, sceneFogAmount);
+  const hpFogFar  = THREE.MathUtils.lerp(scene.fog.far, 140, sceneFogAmount);
+  const hpFogMix  = THREE.MathUtils.smoothstep(sceneFogAmount, 0, 0.4);
+  scene.fog.near = hpFogNear;
+  // blend in 1/far space so fog fades in smoothly from "none" to the HP look
+  scene.fog.far = 1 / THREE.MathUtils.lerp(1 / NO_FOG_FAR, 1 / hpFogFar, hpFogMix);
 
   sun.intensity *= 1 - supFog * 0.4;        // gentler light dimming through supercell fog
   hemiTargetIntensity *= 1 - supFog * 0.15;
@@ -3218,12 +3253,6 @@ function updateWeather(dt) {
   tornadoFog.uFogNear.value = THREE.MathUtils.lerp(350, 80, sceneFogAmount);
   tornadoFog.uFogFar.value  = THREE.MathUtils.lerp(1800, 500, sceneFogAmount);
 
-  // screen-space haze only (no effect on world fog)
-  const overlayOpacity = +(nightFog / NIGHT_FOG_STRENGTH * NIGHT_FOG_OVERLAY_MAX * (1 - nightFactor * 0.35)).toFixed(3);
-  if (overlayOpacity !== lastNightFogOpacity) {
-    lastNightFogOpacity = overlayOpacity;
-    nightFogOverlay.style.opacity = overlayOpacity;
-  }
   updateWetGround(dt);
   roofMaterial.roughness = THREE.MathUtils.lerp(1, 0.55, rainAmount);
   bodyMat.roughness = THREE.MathUtils.lerp(0.38, 0.2, rainAmount);
@@ -5861,6 +5890,10 @@ const vegetation = createVegetation({
   getLights: () => ({ sun, hemi: hemiLight, ambient: ambientLight }),
   getRain: () => groundWetness,
   getDistanceScale: () => renderDistanceMultiplier * ({ low: 0.5, mid: 0.8, high: 1 })[graphicsQuality],
+  lawnZones: [
+    ...CITY_ROAD_REGIONS.map(r => ({ x: r.centerX, z: r.centerZ, inner: 360, outer: 520 })),
+    ...VILLAGE_CENTERS.map(c => ({ x: c.x, z: c.z, inner: 80, outer: 180 }))
+  ],
   worldBounds: WORLD_BOUNDS, maxTrees: TREE_CAP
 });
 const trees = vegetation.trees;

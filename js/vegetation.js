@@ -179,6 +179,7 @@ uniform vec3 uCam;
 uniform vec3 uVeh;
 uniform sampler2D uHeightTex;
 uniform sampler2D uMaskTex;
+uniform sampler2D uGroundMap;
 uniform vec4 uHInfo;
 uniform vec2 uHHalf;
 uniform vec4 uMInfo;
@@ -188,6 +189,7 @@ uniform vec2 uFadeIn;
 uniform vec4 uSize;
 uniform vec3 uColRoot;
 uniform vec3 uColTip;
+uniform vec4 uLawn[5];
 uniform vec4 uTornA[3];
 uniform float uTornS[3];
 varying vec3 vCol;
@@ -195,33 +197,48 @@ varying vec2 vUv;
 #include <fog_pars_vertex>
 ${GRASS_NOISE_GLSL}
 void main() {
-    vec4 aRand = fract(aRandIn + vec4(1.0, 1.7, 2.3, 3.1) * gHash21(modelMatrix[3].xz * 0.0137));
+  vec4 aRand = fract(aRandIn + vec4(1.0, 1.7, 2.3, 3.1) * gHash21(modelMatrix[3].xz * 0.0137));
   vec4 mvPosition = vec4(0.0);
   vCol = vec3(0.0);
   vUv = vec2(0.0);
   vec4 wb = modelMatrix * vec4(aOffset.x, 0.0, aOffset.y, 1.0);
-  float dist = distance(wb.xz, uCam.xz);
-  float keep = (1.0 - smoothstep(uFade.x, uFade.y, dist)) * smoothstep(uFadeIn.x, uFadeIn.y, dist);
-  if (aRand.x > keep) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
 
   vec2 qH = (wb.xz - uHInfo.xy) * uHInfo.zw + uHHalf;
-  vec2 qM = (wb.xz - uHInfo.xy) * uMInfo.zw + uMHalf;
-  float mask = texture2D(uMaskTex, qM).r;
-  float r2 = fract(aRand.x * 91.7 + 0.37);
-  if (r2 > mask) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec2 qM = (wb.xz - uMInfo.xy) * uMInfo.zw + uMHalf;
   vec4 hd = texture2D(uHeightTex, qH);
   float gy = hd.r;
 
+  // 3D distance (camera height counts) so a high camera sees less blade grass
+  vec3 dv = vec3(wb.x - uCam.x, (gy - uCam.y) * 0.6, wb.z - uCam.z);
+  float dist = length(dv);
+  float keep = (1.0 - smoothstep(uFade.x, uFade.y, dist)) * smoothstep(uFadeIn.x, uFadeIn.y, dist);
+  if (aRand.x > keep) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+
+  vec2 mk = texture2D(uMaskTex, qM).rg;
+  float fd = mk.g * 40.0;
+
+  float lawn = 1.0;
+  for (int i = 0; i < 5; i++) lawn = min(lawn, smoothstep(uLawn[i].z, uLawn[i].w, distance(wb.xz, uLawn[i].xy)));
+
+  float region = smoothstep(0.38, 0.62, gNoise(wb.xz * 0.0035 + 11.3) * 0.65 + gNoise(wb.xz * 0.011) * 0.35);
+  float clump = smoothstep(0.2, 0.6, gNoise(wb.xz * 0.8 + 3.7) + 0.25 * region);
+  region = mix(1.0, region, lawn);
+  clump = mix(1.0, clump, lawn);
+  float verge = smoothstep(2.0, 14.0, fd);
+  float density = mk.r * mix(0.06, 1.0, region) * clump * mix(0.5, 1.0, verge);
+  if (fract(aRand.x * 91.7 + 0.37) > density) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+
   float macro = gNoise(wb.xz * 0.006);
   float tall = gNoise(wb.xz * 0.02);
-  float h = uSize.y * (0.6 + 0.8 * aRand.z) * (0.7 + 0.6 * tall);
+  float h = uSize.y * (0.55 + 0.9 * aRand.z) * (0.6 + 0.8 * tall)
+          * mix(0.45, 1.0, verge) * mix(0.75, 1.15, region) * mix(0.3, 1.0, lawn);
   float w = uSize.x * (0.8 + 0.4 * aRand.w) * (1.0 + dist * uSize.z);
 
   float t = position.y;
   float yaw = aRand.y * 6.2831853;
   float cy = cos(yaw), sy = sin(yaw);
   vec3 loc = vec3(position.x * w, t * h, position.z * h);
-  loc.z += t * t * h * uSize.w * (0.6 + 0.8 * aRand.w);
+  loc.z += t * t * h * uSize.w * (0.4 + 1.2 * aRand.w);
   vec3 off = vec3(loc.x * cy + loc.z * sy, loc.y, -loc.x * sy + loc.z * cy);
 
   vec2 wd = vec2(0.94, 0.34);
@@ -258,12 +275,15 @@ void main() {
   mvPosition = viewMatrix * vec4(wp, 1.0);
   gl_Position = projectionMatrix * mvPosition;
 
+  // colour comes from the ground itself so blades blend in instead of reading as black specks
+  vec3 gc = texture2D(uGroundMap, wb.xz / 28.0).rgb * hd.gba;
   float dry = smoothstep(0.55, 0.85, macro);
-  vec3 c = mix(uColRoot, uColTip, smoothstep(0.0, 1.0, t));
-  c *= hd.gba;
-  c = mix(c, c * vec3(1.18, 1.04, 0.72), dry * 0.6);
-  c *= 0.78 + 0.44 * aRand.w;
-  c *= mix(0.55, 1.0, smoothstep(0.0, 0.5, t));
+  vec3 hue = mix(uColRoot, uColTip, t) * hd.gba;
+  vec3 c = mix(gc * 0.85, gc * 1.2 + vec3(0.015, 0.03, 0.0), t);
+  c = mix(c, hue, 0.3);
+  c = mix(c, c * vec3(1.2, 1.05, 0.75), dry * 0.6);
+  c *= 0.85 + 0.3 * aRand.w;
+  c *= mix(0.78, 1.0, smoothstep(0.0, 0.5, t));
   c *= 1.0 - 0.28 * uWet;
   c *= 1.0 - 0.45 * blob * (1.0 - 0.5 * t);
   vCol = c;
@@ -366,7 +386,7 @@ function makeTuftTexture() {
 export function createVegetation(deps) {
   const {
     scene, renderer, terrain, terrainHeightAt, isPositionClear, getTornadoes, getCamera, getVehicle, getLights,
-    getRain = () => 0, getDistanceScale = () => 1, worldBounds,
+    lawnZones = [], getRain = () => 0, getDistanceScale = () => 1, worldBounds,
     maxTrees = 1500, respawnMinDistance = 700, respawnInterval = 120
   } = deps;
 
@@ -597,15 +617,16 @@ export function createVegetation(deps) {
     uHemiS: { value: new THREE.Color() }, uHemiG: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }
   };
     const TIER_DEFS = [
-    { name: 'blades', chunk: 32, density: 6.5, fade: [30, 50], fadeIn: [-2, -1], size: [0.05, 0.5, 0.0035, 0.25], geo: () => bladeBaseGeometry(), root: '#2c3b1a', tip: '#74874a' },
-    { name: 'tufts', chunk: 64, density: 0.4, fade: [120, 185], fadeIn: [30, 50], size: [1.0, 0.62, 0.0025, 0.0], geo: () => tuftBaseGeometry(3, 0.62), root: '#2c3b1a', tip: '#74874a' },
-    { name: 'cards', chunk: 128, density: 0.07, fade: [250, 330], fadeIn: [120, 185], size: [1.0, 0.9, 0.0015, 0.0], geo: () => cardBaseGeometry(2, 1.5, 0.9), root: '#3a4a22', tip: '#7f9150', card: true }
+    { name: 'blades', chunk: 32, density: 6.5, fade: [30, 50], fadeIn: [-2, -1], size: [0.06, 0.30, 0.006, 0.55], geo: () => bladeBaseGeometry(), root: '#34471f', tip: '#8a9c55' },
+    { name: 'tufts', chunk: 64, density: 0.4, fade: [120, 185], fadeIn: [30, 50], size: [1.0, 0.45, 0.004, 0.0], geo: () => tuftBaseGeometry(3, 0.62), root: '#34471f', tip: '#8a9c55' },
+    { name: 'cards', chunk: 128, density: 0.07, fade: [250, 330], fadeIn: [120, 185], size: [1.0, 0.6, 0.0015, 0.0], geo: () => cardBaseGeometry(2, 1.5, 0.9), root: '#3a4a22', tip: '#7f9150', card: true }
   ];
 
-  const gTerrain = {
-    uHeightTex: { value: null }, uMaskTex: { value: null },
+    const gTerrain = {
+    uHeightTex: { value: null }, uMaskTex: { value: null }, uGroundMap: { value: null },
     uHInfo: { value: new THREE.Vector4() }, uHHalf: { value: new THREE.Vector2() },
-    uMInfo: { value: new THREE.Vector4() }, uMHalf: { value: new THREE.Vector2() }
+    uMInfo: { value: new THREE.Vector4() }, uMHalf: { value: new THREE.Vector2() },
+    uLawn: { value: Array.from({ length: 5 }, () => new THREE.Vector4(0, 0, 0, 1)) }
   };
   const grassGroup = new THREE.Group();
   grassGroup.name = 'grass';
@@ -664,6 +685,8 @@ export function createVegetation(deps) {
     const d = terrain.getGrassData();
     gTerrain.uHeightTex.value = d.heightTex;
     gTerrain.uMaskTex.value = d.maskTex;
+    gTerrain.uGroundMap.value = d.groundTex;
+    lawnZones.slice(0, 5).forEach((z, i) => gTerrain.uLawn.value[i].set(z.x, z.z, z.inner, z.outer));
     gTerrain.uHInfo.value.copy(d.hInfo); gTerrain.uHHalf.value.copy(d.hHalf);
     gTerrain.uMInfo.value.copy(d.mInfo); gTerrain.uMHalf.value.copy(d.mHalf);
     for (const def of TIER_DEFS) grass.tiers.push({ def, geo: buildTierGeometry(def), mat: makeTierMaterial(def), chunks: new Map(), timer: 99 });
