@@ -307,7 +307,7 @@ function mivMaterials() {
     amber,
     grille: new THREE.MeshStandardMaterial({ map: mivGrilleTex(), roughness: 0.5, metalness: 0.5 }),
     plateTag: mivPlateMaterial(),
-    decal: mivDecalMaterial('MIV-01', 'STORM INTERCEPT'),
+    decal: mivDecalMaterial('TIV-1', 'STORM INTERCEPT'),
     tire: std(0x0c0d0e, 0.1, 0.95),
     tread: std(0x1a1c1e, 0.1, 1),
     rim: std(0x6d7276, 0.9, 0.3, { side: THREE.DoubleSide }),

@@ -4,7 +4,7 @@ const lerp=(a,b,t)=>a+(b-a)*t;
 export const PROBE_SPECS={
   dot1:{dataValue:0.90,life:100,label:'Dot-1'},
   dot5:{dataValue:1.00,life:125,label:'Dot-5'},
-  twistX:{dataValue:1.10,life:250,label:'Twist-X'},
+  twistX:{dataValue:1.10,life:200,label:'Twist-X'},
   radar:{dataValue:2,life:120,label:'Radar',remote:true}
 };
 const RADAR_PROBE_RANGE=1200;
@@ -16,8 +16,8 @@ const OVERLAP_PENALTY=0.3;
 const IDLE_END_SECONDS=10;
 const RETRIEVE_RANGE=15;
 const RADAR_REWARDS={
-  EF1:5000,
-  EF2:10000,
+  EF1:3000,
+  EF2:7000,
   EF3:15000,
   EF4:20000,
   EF5:25000,
@@ -25,12 +25,12 @@ const RADAR_REWARDS={
 };
 const CLASS_TABLE={
   'EF0.5':{ef:0.5,vmax:113,drop:8,reward:50},
-  EF1:{ef:1,vmax:169,drop:20,reward:200},
-  EF2:{ef:2,vmax:209,drop:40,reward:600},
-  EF3:{ef:3,vmax:265,drop:65,reward:1000},
-  EF4:{ef:4,vmax:330,drop:95,reward:3000},
-  EF5:{ef:5,vmax:402,drop:130,reward:6000},
-  EF6:{ef:6,vmax:500,drop:200,reward:15000}
+  EF1:{ef:1,vmax:169,drop:20,reward:100},
+  EF2:{ef:2,vmax:209,drop:40,reward:500},
+  EF3:{ef:3,vmax:265,drop:65,reward:750},
+  EF4:{ef:4,vmax:330,drop:95,reward:2000},
+  EF5:{ef:5,vmax:402,drop:130,reward:5000},
+  EF6:{ef:6,vmax:500,drop:200,reward:10000}
 };
 
 const EF_CURVE=[[0,0],[100,0.5],[169,1],[209,2],[265,3],[330,4],[402,5]];

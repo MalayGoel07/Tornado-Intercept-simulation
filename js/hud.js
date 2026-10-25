@@ -286,6 +286,34 @@ const CSS = String.raw`
   .ignition.is-on::before { background: radial-gradient(circle at 40% 35%, #c9ffd9, var(--phos) 55%, #168a43); box-shadow: 0 0 10px var(--phos), 0 0 0 2px #0a0c0d, 0 0 0 3px rgba(255,255,255,.12); }
   .ignition:disabled { opacity: .55; cursor: not-allowed; }
 
+
+    /* ---------- brake pedal (bottom-right) ---------- */
+  #brakePedal {
+    position: absolute; right: calc(26px + var(--safe-r)); bottom: calc(26px + var(--safe-b));
+    width: 86px; height: 124px; padding: 8px 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+    cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent;
+    border: 1px solid #060808; border-radius: 8px; color: var(--paper);
+    background: var(--tex-paint, none) 0 0 / 256px 256px, linear-gradient(180deg, #38434a, #161c1f);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.18), inset 0 -3px 6px rgba(0,0,0,.55), 0 8px 18px rgba(0,0,0,.6);
+    transition: transform .06s, box-shadow .06s;
+  }
+  #brakePedal .pedal-pad {
+    flex: 1; width: 100%; border-radius: 5px; border: 1px solid #000;
+    background:
+      repeating-linear-gradient(0deg, #0c0f10 0 3px, #2c3438 3px 7px),
+      #1a2024;
+    box-shadow: inset 0 2px 5px rgba(0,0,0,.8), 0 1px 0 rgba(255,255,255,.15);
+    transition: background .06s;
+  }
+  #brakePedal .pedal-label { font: 700 13px/1 'Barlow Condensed', sans-serif; letter-spacing: .08em; }
+  #brakePedal.is-pressed {
+    transform: translateY(3px) scale(.97);
+    box-shadow: inset 0 3px 8px rgba(0,0,0,.7), 0 0 14px rgba(255,74,58,.55);
+  }
+  #brakePedal.is-pressed .pedal-pad {
+    background: repeating-linear-gradient(0deg, #3a0f0c 0 3px, #8a2a22 3px 7px);
+  }
+
   /* ---------- joystick ---------- */
   #joystick {
     position: absolute; left: calc(26px + var(--safe-l)); bottom: calc(26px + var(--safe-b)); width: 130px; height: 130px; border-radius: 50%; touch-action: none; cursor: pointer;
@@ -501,7 +529,10 @@ const HTML = String.raw`
     </div>
     <i class="tread-lip" aria-hidden="true"></i>
   </section>
-
+  <button id="brakePedal" type="button" aria-label="Brake pedal (hold)" title="Hold to brake">
+    <span class="pedal-pad"></span>
+    <span class="pedal-label">BRAKE</span>
+  </button>
   <button id="probeInventoryTab" type="button" aria-controls="probeInventoryPanel" aria-expanded="true" aria-label="Hide probe inventory" title="Toggle probe inventory">PROBES</button>
   <aside id="probeInventoryPanel" class="plate probe-inventory" aria-label="Probe inventory">
     <header class="probe-inventory-head"><span class="probe-inventory-title">PROBE INVENTORY</span><span id="probeInventoryCapacity">0 / 0</span></header>

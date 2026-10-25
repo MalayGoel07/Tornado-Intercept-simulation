@@ -1156,7 +1156,7 @@ function addRoad(position, size) {
 function cityRoadHalfLength(offset) {
   // Only the 3 central avenues (-150,0,150) run full 700m to meet the ring
   // connectors. All other streets stop flush at the last intersection
-  // (Â±225 + half asphalt width) so no dead-end stubs stick out into grass.
+  // (±225 + half asphalt width) so no dead-end stubs stick out into grass.
   const a = Math.abs(offset);
   const arterial = a < 0.01 || Math.abs(a - 150) < 0.01;
   return arterial ? ROAD_LAYOUT.length / 2 : ROAD_LAYOUT.count * ROAD_LAYOUT.spacing + ROAD_LAYOUT.halfWidth;
@@ -3307,11 +3307,11 @@ function updateWeather(dt) {
 }
 }
 const VEHICLE_TIERS = [
-  { name: 'Sedan', cost: 0, speed: 50, acceleration: 20, coast: 0.8, brake: 25, weight: 2, resistance: 0, turn: 2.4, radarRange: 250, probeCapacity: 1, color: 0x996633, fuelCapacity: 2500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Probe Truck', cost: 5000, speed: 45, acceleration: 16, coast: 0.7, brake: 30, weight: 10, resistance: 25, turn: 2.2, radarRange: 200, probeCapacity: 5, color: 0x496b52, fuelCapacity: 3000, fuelConsumption: 1, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
-  { name: 'AIV', cost: 15000, speed: 40, acceleration: 12, coast: 0.6, brake: 40, weight: 13, resistance: 100, turn: 2, radarRange: 400, probeCapacity: 0, color: 0x555555, fuelCapacity: 6000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'TIV', cost: 50000, speed: 40, acceleration: 13, coast: 0.6, brake: 40, weight: 16, resistance: 200, turn: 1.6, radarRange: 500, probeCapacity: 0, color: 0x222222, fuelCapacity: 7500, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Dow-6', cost: 125000, speed: 45, acceleration: 9, coast: 0.6, brake: 40, weight: 10, resistance: 30, turn: 1.5, radarRange: 1300, probeCapacity: 1, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.3, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
+  { name: 'Sedan', cost: 0, speed: 50, acceleration: 20, coast: 0.8, brake: 25, weight: 2, resistance: 0, turn: 2.2, radarRange: 250, probeCapacity: 1, color: 0x996633, fuelCapacity: 2500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Probe Truck', cost: 5000, speed: 45, acceleration: 16, coast: 0.7, brake: 30, weight: 5, resistance: 25, turn: 2, radarRange: 250, probeCapacity: 5, color: 0x496b52, fuelCapacity: 4000, fuelConsumption: 1, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
+  { name: 'TIV-1', cost: 15000, speed: 40, acceleration: 12, coast: 0.6, brake: 40, weight: 13, resistance: 100, turn: 1.7, radarRange: 500, probeCapacity: 0, color: 0x555555, fuelCapacity: 8000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'TIV-2', cost: 50000, speed: 40, acceleration: 13, coast: 0.6, brake: 40, weight: 15, resistance: 200, turn: 1.6, radarRange: 500, probeCapacity: 0, color: 0x222222, fuelCapacity: 10000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Dow-6', cost: 125000, speed: 45, acceleration: 9, coast: 0.6, brake: 30, weight: 10, resistance: 30, turn: 1.5, radarRange: 1250, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.2, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
 ];
 
 const VEHICLE_TIER_INDEX = { SEDAN: 0, PROBE_TRUCK: 1, AIV: 2, TIV: 3, DOW6: 4 };
@@ -4515,10 +4515,10 @@ function createDeployButton(id, text, background, onClick) {
   else document.body.appendChild(button);
   return button;
 }
-const chaserDeploymentButton = createDeployButton('chaserDeployButton', 'ðŸ“¡ DEPLOY', 'linear-gradient(135deg, #2a4d7a, #17314f)', () => toggleChaserDeployment());
-tivDeploymentButton = createDeployButton('tivDeploymentButton', 'ðŸ›¡ï¸ DEPLOY TIV', 'linear-gradient(135deg, #252a2e, #111417)', () => toggleTIVDeployment());
-aivDeploymentButton = createDeployButton('aivDeploymentButton', 'âš“ DEPLOY AIV', 'linear-gradient(135deg, #555b60, #292d30)', () => toggleAIVDeployment());
-devDeploymentButton = createDeployButton('devDeploymentButton', 'ðŸ›¡ï¸ DEPLOY DIV', 'linear-gradient(135deg, #7a2457, #321327)', () => toggleDevDeployment());
+const chaserDeploymentButton = createDeployButton('chaserDeployButton', 'DEPLOY', 'linear-gradient(135deg, #2a4d7a, #17314f)', () => toggleChaserDeployment());
+tivDeploymentButton = createDeployButton('tivDeploymentButton', 'DEPLOY TIV', 'linear-gradient(135deg, #252a2e, #111417)', () => toggleTIVDeployment());
+aivDeploymentButton = createDeployButton('aivDeploymentButton', 'DEPLOY AIV', 'linear-gradient(135deg, #555b60, #292d30)', () => toggleAIVDeployment());
+devDeploymentButton = createDeployButton('devDeploymentButton', 'DEPLOY DIV', 'linear-gradient(135deg, #7a2457, #321327)', () => toggleDevDeployment());
 function setDeploymentButtonState(button, label, state, disabled) {
   if (!button) return;
   const labelEl = button.querySelector('.deployment-label');
@@ -4569,6 +4569,12 @@ function toggleEngine() {
   updateDevDeploymentButton();
 }
 engineToggleButton?.addEventListener('click', toggleEngine);
+function pressDeployButton() {
+  if (currentTierIndex === DEV_TIER_INDEX) toggleDevDeployment();
+  else if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6) toggleChaserDeployment();
+  else if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) toggleTIVDeployment();
+  else if (currentTierIndex === VEHICLE_TIER_INDEX.AIV) toggleAIVDeployment();
+}
 function updateVehicleLightsButton() {
   if (!lightsToggleButton) return;
   lightsToggleButton.classList.toggle('is-on', vehicleLightsOn);
@@ -6067,7 +6073,7 @@ function renderProbeInventory() {
   const stock = inventoryForVehicle();
   const deployed = probeMarkers.filter(p => p.vehicleTierIndex === currentTierIndex);
   const owned = stock.length + deployed.length;
-  probeInventoryCapacity.textContent = `${owned} / ${tier.probeCapacity} Â· ${tier.name}`;
+  probeInventoryCapacity.textContent = `${owned} / ${tier.probeCapacity} · ${tier.name}`;
   const rows = [
     ...stock.map(unit => ({ unit, deployed: false })),
     ...deployed.map(probe => ({ unit: { id: probe.inventoryId, type: probe.probeType, hp: probe.hp }, deployed: true }))
@@ -6081,7 +6087,7 @@ function renderProbeInventory() {
     } else {
       html = rows.map(({ unit, deployed: isDeployed }) => {
         const type = PROBE_TYPES.find(probe => probe.id === unit.type);
-        const health = isDeployed ? `${Math.ceil(unit.hp)} HP` : 'â€” HP';
+        const health = isDeployed ? `${Math.ceil(unit.hp)} HP` : '— HP';
         const status = isDeployed ? 'ACTIVE' : 'INACTIVE';
         const actions = isDeployed
           ? '<div class="probe-inv-actions"><button type="button" class="probe-inv-deploy" disabled>DEPLOYED</button></div>'
@@ -6182,7 +6188,7 @@ function updateCoinsUI() {
 }
 function renderProbeShop(){
   const capacity=VEHICLE_TIERS[currentTierIndex].probeCapacity;
-  document.getElementById('probeShopCapacity').textContent=`Capacity: ${getOwnedProbeCount()} / ${capacity} probes Â· Active: ${PROBE_TYPES.find(probe=>probe.id===activeProbeType).name}`;
+  document.getElementById('probeShopCapacity').textContent=`Capacity: ${getOwnedProbeCount()} / ${capacity} probes · Active: ${PROBE_TYPES.find(probe=>probe.id===activeProbeType).name}`;
   const shopList=document.getElementById('probeShopList');
   shopList.innerHTML='';
   PROBE_TYPES.forEach(probe=>{
@@ -6193,11 +6199,11 @@ function renderProbeShop(){
     const cannotBuy=atCapacity||radarLimitReached||coins<probe.cost;
     card.innerHTML=`
       <h3>${probe.name}</h3>
-      <p>Owned: ${inventoryForVehicle().filter(unit=>unit.type===probe.id).length} in stock Â· ${probeMarkers.filter(p=>p.vehicleTierIndex===currentTierIndex&&p.probeType===probe.id).length} deployed</p>
+      <p>Owned: ${inventoryForVehicle().filter(unit=>unit.type===probe.id).length} in stock · ${probeMarkers.filter(p=>p.vehicleTierIndex===currentTierIndex&&p.probeType===probe.id).length} deployed</p>
       <p>Cost: ${probe.cost} coins</p>
-      <p>Data value: x${(probeResearch.specs[probe.id]||{dataValue:1}).dataValue.toFixed(2)} Â· Battery: ${(probeResearch.specs[probe.id]||{life:60}).life}s</p>
+      <p>Data value: x${(probeResearch.specs[probe.id]||{dataValue:1}).dataValue.toFixed(2)} · Battery: ${(probeResearch.specs[probe.id]||{life:60}).life}s</p>
       <p>Earns from data quality</p>
-      <button type="button" ${cannotBuy?'disabled':''}>${radarLimitReached?'Max 3 Owned':probe.id===activeProbeType?'Selected Â· Buy 1':'Select Â· Buy 1'}</button>
+      <button type="button" ${cannotBuy?'disabled':''}>${radarLimitReached?'Max 3 Owned':probe.id===activeProbeType?'Selected · Buy 1':'Select · Buy 1'}</button>
     `;
     card.addEventListener('click',event=>{
       if(event.target.tagName==='BUTTON')return;
@@ -6298,9 +6304,9 @@ for (const [key, input, output] of [
 }
 applyAudioLevels();
 cameraSensitivity.value = String(THREE.MathUtils.clamp(Number(savedSettings.cameraSensitivity) || 1, 0.25, 3));
-cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}Ã—`;
+cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`;
 renderDistance.value = String(renderDistanceMultiplier);
-renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}Ã—`;
+renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
 const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, ssao:ssaoPass.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier }));
 settingsButton.addEventListener('click', () => {
   const open = settingsPanel.classList.toggle('hidden') === false;
@@ -6332,10 +6338,10 @@ graphicsQualitySelect.addEventListener('change', () => {
   applyGraphicsQuality(graphicsQuality);
   saveSettings();
 });
-cameraSensitivity.addEventListener('input', () => { cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}Ã—`; saveSettings(); });
+cameraSensitivity.addEventListener('input', () => { cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`; saveSettings(); });
 renderDistance.addEventListener('input', () => {
   renderDistanceMultiplier = Number(renderDistance.value);
-  renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}Ã—`;
+  renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
   saveSettings();
 });
 document.getElementById('deleteAccountButton').addEventListener('click', async () => {
@@ -6365,8 +6371,8 @@ let cameraYaw = 0;
 let cameraPitch = 0.3;
 let lastPointerX = 0;
 let lastPointerY = 0;
-window.addEventListener('keydown', (e) => {if(!gameReady)return;keys[e.code] = true;if (e.code === 'Space') tryDropProbe();if (e.code === 'KeyE') tryRetrieveNearestProbe();});
-window.addEventListener('keyup', (e) => { if (gameReady) keys[e.code] = false; });
+window.addEventListener('keydown', (e) => {if(!gameReady)return;keys[e.code] = true;if (e.code === 'Space') setBrakePedal(true);if (e.code === 'KeyE') toggleEngine();if (e.code === 'KeyQ') pressDeployButton();});
+window.addEventListener('keyup', (e) => { if (gameReady) { keys[e.code] = false; if (e.code === 'Space') setBrakePedal(false); } });
 const joystick = document.getElementById('joystick');
 const joystickKnob = document.getElementById('joystickKnob');
 let joystickPointerId = null;
@@ -6398,6 +6404,26 @@ joystick.addEventListener('pointerdown', (event) => {
 joystick.addEventListener('pointermove', (event) => { if (event.pointerId === joystickPointerId) updateJoystick(event.clientX, event.clientY); });
 joystick.addEventListener('pointerup', resetJoystick);
 joystick.addEventListener('pointercancel', resetJoystick);
+
+// ---- brake pedal ----
+const brakePedalEl = document.getElementById('brakePedal');
+let brakePedalHeld = false;
+function setBrakePedal(on) {
+  brakePedalHeld = on;
+  brakePedalEl?.classList.toggle('is-pressed', on);
+}
+if (brakePedalEl) {
+  brakePedalEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    brakePedalEl.setPointerCapture(e.pointerId);
+    setBrakePedal(true);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    brakePedalEl.addEventListener(type, () => setBrakePedal(false));
+  brakePedalEl.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+window.addEventListener('blur', () => setBrakePedal(false));
+
 renderer.domElement.addEventListener('pointerdown', (e) => {
   const isRightMouseButton = e.pointerType === 'mouse' && e.button === 2;
   const isTouch = e.pointerType === 'touch';
@@ -6523,7 +6549,7 @@ function renderGarage() {
       <h3>${tier.name}</h3>
       <p>Speed: ${tier.speed}</p>
       <p>Health: ${tier.maxHealth || 100} HP</p>
-      <p>Armor rating: ${tier.resistance}${tier === DEV_VEHICLE_TIER ? ' Â· 2Ã— TIV plating' : ''}</p>
+      <p>Armor rating: ${tier.resistance}${tier === DEV_VEHICLE_TIER ? ' · 2× TIV plating' : ''}</p>
       <p>Radar range: ${tier.radarRange}m</p>
       <p>Probe capacity: ${tier.probeCapacity}</p>
       <p>${unlocked ? (equipped ? 'Equipped' : 'Tap to equip') : 'Cost: ' + tier.cost + ' coins'}</p>
@@ -6763,7 +6789,8 @@ function updateVehicle(dt) {
   const deployed = isCurrentVehicleDeployed();
   const forwardInput = virtualInput.forward;
   const accelerating = keys['KeyW'] || keys['ArrowUp'] || forwardInput > 0.1;
-  const braking = keys['KeyS'] || keys['ArrowDown'] || forwardInput < -0.1;
+    const brakePedal = brakePedalHeld || keys['ShiftLeft'] || keys['ShiftRight'];
+  const braking = keys['KeyS'] || keys['ArrowDown'] || forwardInput < -0.1 || brakePedal;
   const keyboardTurn = (keys['KeyA'] || keys['ArrowLeft']) ? 1 : (keys['KeyD'] || keys['ArrowRight']) ? -1 : 0;
   const turn = keyboardTurn || -virtualInput.turn;
   const nearestTornado = getNearestTornado();
@@ -6777,8 +6804,13 @@ function updateVehicle(dt) {
     }
   }
 
-  if (!controlsLocked) {
+    if (!controlsLocked) {
     if (!engineStarted) vehicle.velocity = 0;
+    else if (brakePedal) {
+      // Brake only: bleed speed toward 0, never cross into reverse.
+      const brakeRate = tier.brake ?? tier.acceleration * 1.4;
+      vehicle.velocity = Math.sign(vehicle.velocity) * Math.max(0, Math.abs(vehicle.velocity) - brakeRate * dt);
+    }
     else if (accelerating) vehicle.velocity += tier.acceleration * accelerationScale * traction * dt;
     else if (braking) {
       const brakeRate = vehicle.velocity > 0.5 ? (tier.brake ?? tier.acceleration * 1.4) : tier.acceleration;
@@ -8044,14 +8076,14 @@ function mountDevGiftPanel(){
     try{
       const result = await grantDevFriendToPlayer(targetUserId);
       if(result.alreadyUnlocked){
-        status.textContent='âš ï¸ This player already has access.';
+        status.textContent='⚠️ This player already has access.';
       }else{
-        status.textContent='âœ… Vehicle access granted.';
+        status.textContent='✅ Vehicle access granted.';
         input.value='';
       }
     }catch(error){
       console.error(error);
-      status.textContent = error.status === 404 ? 'âŒ Player not found.' : `âŒ ${error.message}`;    
+      status.textContent = error.status === 404 ? '❌ Player not found.' : `❌ ${error.message}`;    
     }finally{
       button.disabled=false;
     }
