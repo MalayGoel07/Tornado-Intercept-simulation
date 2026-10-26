@@ -16,13 +16,13 @@ import * as THREE from 'three';
 import { CLOUD_NOISE_GLSL } from './cloudNoise.js';
 
 const TUNE = {
-  funnelHeight: 85, minBase: 110, shelfClear: 110,   // shelfClear: min height of the lowest shelf bottom above ground
+  funnelHeight: 125, minBase: 165, shelfClear: 165,   // shelfClear: min height of the lowest shelf bottom above ground
   alongRadiusScale: 1.3, crossRadiusScale: 0.85,
   wallRadiusFrac: 0.20,
   spin: 0.10, follow: 1.2,
   mergeDuration: 12, mergeContactMargin: 60,
   radiusScale: 3,                      // multiplies the cell footprint (shelf, tower, precip); wall cloud stays tied to the tornado
-  towerBase: 260, towerPerR: 0.55,     // tower height (m) = towerBase + towerPerR * radius
+  towerBase: 390, towerPerR: 0.55,     // tower height (m) = towerBase + towerPerR * radius
   precipFrac: 0.34,
   disableWall: true        // set false to re-enable the supercell wall cloud
 };

@@ -1,6 +1,6 @@
 // tornadoFunnel.js - realistic condensation funnel + debris cloud.
 //
-// Funnel: trumpet-profile lathe (same 85 m height, 10 bottom / 35 top radius as before, so
+// Funnel: trumpet-profile lathe (same 125 m height, 10 bottom / 35 top radius as before, so
 // applyTornadoEvolution() scaling still works), translucent soft-silhouette shader with spiral
 // striations, ground-pinned rope sway, debris-darkened base, and "rope-out" when small or lifting.
 // Debris cloud: a churning dark dome at the ground instead of the old thin ring.
@@ -16,7 +16,7 @@ export const tornadoFog = {
   uFogFar:   { value: 1500 }
 };
 
-export function createFunnelGeometry({ top = 35, bottom = 10, height = 85, flare = 0.22, rings = 64, segments = 56 } = {}) {
+export function createFunnelGeometry({ top = 35, bottom = 10, height = 125, flare = 0.22, rings = 64, segments = 56 } = {}) {
   const pts = [];
   for (let i = 0; i <= rings; i++) {
     const t = i / rings;

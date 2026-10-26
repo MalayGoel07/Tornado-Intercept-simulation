@@ -12,6 +12,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { toCreasedNormals, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildTIV, createTIVDeploymentArmor, deployTIVArmor } from './vehicles/TIV2.js';
 import { buildMIV, deployAIVArms } from './vehicles/MIV3.js';
+import { buildDominator3, deployDom3Armor, updateDom3Rigs } from './vehicles/DOM3.js';
 import { createRadarMap } from './radarMap.js';
 import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
@@ -3308,9 +3309,9 @@ function updateWeather(dt) {
 }
 const VEHICLE_TIERS = [
   { name: 'Sedan', cost: 0, speed: 50, acceleration: 20, coast: 0.8, brake: 25, weight: 2, resistance: 0, turn: 2.2, radarRange: 250, probeCapacity: 1, color: 0x996633, fuelCapacity: 2500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Probe Truck', cost: 5000, speed: 45, acceleration: 16, coast: 0.7, brake: 30, weight: 5, resistance: 25, turn: 2, radarRange: 250, probeCapacity: 5, color: 0x496b52, fuelCapacity: 4000, fuelConsumption: 1, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
-  { name: 'TIV-1', cost: 15000, speed: 40, acceleration: 12, coast: 0.6, brake: 40, weight: 13, resistance: 100, turn: 1.7, radarRange: 500, probeCapacity: 0, color: 0x555555, fuelCapacity: 8000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'TIV-2', cost: 50000, speed: 40, acceleration: 13, coast: 0.6, brake: 40, weight: 15, resistance: 200, turn: 1.6, radarRange: 500, probeCapacity: 0, color: 0x222222, fuelCapacity: 10000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Probe-Truck', cost: 5000, speed: 45, acceleration: 16, coast: 0.7, brake: 30, weight: 5, resistance: 25, turn: 2, radarRange: 250, probeCapacity: 5, color: 0x496b52, fuelCapacity: 4000, fuelConsumption: 1, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
+  { name: 'TIV-1', cost: 15000, speed: 40, acceleration: 12, coast: 0.6, brake: 40, weight: 13, resistance: 100, turn: 1.7, radarRange: 400, probeCapacity: 0, color: 0x555555, fuelCapacity: 8000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'TIV-2', cost: 50000, speed: 40, acceleration: 13, coast: 0.6, brake: 40, weight: 15, resistance: 200, turn: 1.6, radarRange: 400, probeCapacity: 0, color: 0x222222, fuelCapacity: 10000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
   { name: 'Dow-6', cost: 125000, speed: 45, acceleration: 9, coast: 0.6, brake: 30, weight: 10, resistance: 30, turn: 1.5, radarRange: 1250, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.2, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
 ];
 
@@ -3318,6 +3319,16 @@ const VEHICLE_TIER_INDEX = { SEDAN: 0, PROBE_TRUCK: 1, AIV: 2, TIV: 3, DOW6: 4 }
 const VEHICLE_TIER_ORDER_VERSION = 3;
 const DEV_TIER_INDEX = VEHICLE_TIERS.length;
 VEHICLE_TIERS.push(DEV_VEHICLE_TIER);
+
+const DOM3_TIER_INDEX = VEHICLE_TIERS.length;   // 6
+const DOM3_VEHICLE_TIER = {
+  name: 'DOM3', cost: 0, devOnly: true,          // set devOnly:false + a cost to sell it normally
+  speed: 40, acceleration: 15, coast: 0.6, brake: 50, weight: 14, resistance: 175, turn: 1.9,
+  radarRange: 600, probeCapacity: 0, color: 0x25272b, maxHealth: 250,
+  fuelCapacity: 12000, fuelConsumption: 1, fuelPricePerUnit: 2, refuelSpeedMultiplier: 0.8
+};
+VEHICLE_TIERS.push(DOM3_VEHICLE_TIER);
+
 const PROBE_HP_BY_TYPE = {dot1: 100,dot5: 125,twistX: 250,radar: 120};
 const PROBE_TYPE_IDS = Object.keys(PROBE_HP_BY_TYPE);
 let probeUnitSequence = 0;
@@ -3426,13 +3437,7 @@ const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')
     setDevVehicleAccess(devVehicleAccess);
     mountDevControls?.();
 
-    if (
-        devVehicleAccess &&
-        !unlockedTiers.includes(DEV_TIER_INDEX)
-    ) {
-        unlockedTiers.push(DEV_TIER_INDEX);
-    }
-
+    if (devVehicleAccess &&!unlockedTiers.includes(DOM3_TIER_INDEX)) {unlockedTiers.push(DOM3_TIER_INDEX);}
     if (unlockedTiers.includes(savedTierIndex)) {
         applyVehicleTier(savedTierIndex);
     }
@@ -3469,6 +3474,7 @@ let chaserStabilizers = null;
 let chaserPassiveTimer = 0;
 let tivPassiveTimer = 0;
 let aivPassiveTimer = 0;
+let dom3PassiveTimer = 0;
 const vehicleGroup = new THREE.Group();
 const bodyMat = new THREE.MeshStandardMaterial({color: VEHICLE_TIERS[0].color,metalness: 0.42,roughness: 0.32});
 const trimMat = new THREE.MeshStandardMaterial({color: 0x171b20,metalness: 0.78,roughness: 0.24});
@@ -3619,7 +3625,7 @@ amberLightMat.userData.beaconColor = 'amber';
 const wheelMat = new THREE.MeshStandardMaterial({color: 0x111315,roughness: 0.9,metalness: 0.15});
 const rimMat = new THREE.MeshStandardMaterial({color: 0x7e858c,roughness: 0.3,metalness: 0.85});
 const tireSidewallMat = new THREE.MeshStandardMaterial({color: 0x08090a,roughness: 1});
-const vehicleStyleGroups = Array.from({ length: 6 }, () => new THREE.Group());
+const vehicleStyleGroups = Array.from({ length: 7 }, () => new THREE.Group());
 vehicleStyleGroups.forEach((group) => vehicleGroup.add(group));
 const leftHeadlight = new THREE.SpotLight(0xffffff,300,200,Math.PI / 5,0.45,1.5);
 const rightHeadlight = new THREE.SpotLight(0xffffff,300,200,Math.PI / 5,0.45,1.5);
@@ -4471,6 +4477,8 @@ let devDeploymentProgress = 0;
 let devDeploymentButton = null;
 let devDeploymentArmor = null;
 let devDeploymentBody = null;
+let dom3DeploymentState = 'retracted', dom3DeploymentProgress = 0;
+let dom3DeploymentButton = null, dom3DeploymentArmor = null, dom3DeploymentBody = null, dom3ArmorPosedProgress = -1;
 let devArmorPosedProgress = -1;
 const DEV_DEPLOY_LOWERING = 0.2;
 const DEV_DEPLOY_LOWER_DISTANCE = 0.15;
@@ -4496,6 +4504,10 @@ buildDevInterceptor(vehicleStyleGroups[DEV_TIER_INDEX], addRotatingBeacon, { gro
 devDeploymentArmor = vehicleStyleGroups[DEV_TIER_INDEX].userData.devDeploymentArmor;
 devDeploymentBody = vehicleStyleGroups[DEV_TIER_INDEX].userData.devDeploymentBody;
 
+buildDominator3(vehicleStyleGroups[DOM3_TIER_INDEX], addRotatingBeacon, { ground: ROAD_SURFACE_Y });
+dom3DeploymentArmor = vehicleStyleGroups[DOM3_TIER_INDEX].userData.devDeploymentArmor;
+dom3DeploymentBody  = vehicleStyleGroups[DOM3_TIER_INDEX].userData.devDeploymentBody;
+
 vehicleStyleGroups.forEach(group => group.traverse(object => {
   if (object.userData.isVehicleWheel) vehicleWheels.push(object);
 }));
@@ -4519,6 +4531,7 @@ const chaserDeploymentButton = createDeployButton('chaserDeployButton', 'DEPLOY'
 tivDeploymentButton = createDeployButton('tivDeploymentButton', 'DEPLOY TIV', 'linear-gradient(135deg, #252a2e, #111417)', () => toggleTIVDeployment());
 aivDeploymentButton = createDeployButton('aivDeploymentButton', 'DEPLOY AIV', 'linear-gradient(135deg, #555b60, #292d30)', () => toggleAIVDeployment());
 devDeploymentButton = createDeployButton('devDeploymentButton', 'DEPLOY DIV', 'linear-gradient(135deg, #7a2457, #321327)', () => toggleDevDeployment());
+dom3DeploymentButton = createDeployButton('dom3DeploymentButton', 'DEPLOY DOM3', 'linear-gradient(135deg, #5a1010, #220808)', () => toggleDom3Deployment());
 function setDeploymentButtonState(button, label, state, disabled) {
   if (!button) return;
   const labelEl = button.querySelector('.deployment-label');
@@ -4528,10 +4541,13 @@ function setDeploymentButtonState(button, label, state, disabled) {
   button.setAttribute('aria-pressed', String(state === 'deployed'));
 }
 function isDeploymentBusyOrDeployed() {
+  if (currentTierIndex === DOM3_TIER_INDEX) return dom3DeploymentState !== 'retracted';
   if (currentTierIndex === DEV_TIER_INDEX) return devDeploymentState !== 'retracted';
   if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6) return chaserDeploymentState !== 'retracted';
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) return tivDeploymentState !== 'retracted';
   if (currentTierIndex === VEHICLE_TIER_INDEX.AIV) return aivDeploymentState !== 'retracted';
+  if (currentTierIndex === VEHICLE_TIER_INDEX.DOM3) return dom3DeploymentState !== 'retracted';
+
   return false;
 }
 function updateEngineToggleButton() {
@@ -4567,6 +4583,7 @@ function toggleEngine() {
   updateAIVDeploymentButton();
   updateChaserDeploymentButton();
   updateDevDeploymentButton();
+  updateDom3DeploymentButton();
 }
 engineToggleButton?.addEventListener('click', toggleEngine);
 function pressDeployButton() {
@@ -4574,6 +4591,7 @@ function pressDeployButton() {
   else if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6) toggleChaserDeployment();
   else if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) toggleTIVDeployment();
   else if (currentTierIndex === VEHICLE_TIER_INDEX.AIV) toggleAIVDeployment();
+  else if (currentTierIndex === DOM3_TIER_INDEX) toggleDom3Deployment();
 }
 function updateVehicleLightsButton() {
   if (!lightsToggleButton) return;
@@ -4944,13 +4962,52 @@ const networkSystem = createNetworkSystem({
     onDeploymentIncome: (amount) => { coins += amount; updateCoinsUI(); },
 
 });
+
+function toggleDom3Deployment() {
+  if (currentTierIndex !== DOM3_TIER_INDEX) return;
+  if (dom3DeploymentState === 'deploying' || dom3DeploymentState === 'retracting') return;
+  if (dom3DeploymentState === 'retracted') {
+    if (!engineStarted || !canStartDeploy()) return;
+    vehicle.velocity = 0; stopDrivingAudio(); dom3DeploymentState = 'deploying';
+  } else if (dom3DeploymentState === 'deployed') dom3DeploymentState = 'retracting';
+}
+function updateDom3Deployment(dt) {
+  if (!dom3DeploymentArmor || !dom3DeploymentBody) return;
+  if (currentTierIndex !== DOM3_TIER_INDEX) {
+    dom3DeploymentState = 'retracted'; dom3DeploymentProgress = 0;
+    dom3DeploymentBody.position.y = ROAD_SURFACE_Y;
+    if (dom3ArmorPosedProgress !== 0) { deployDom3Armor(dom3DeploymentArmor, 0); dom3ArmorPosedProgress = 0; }
+    updateDom3DeploymentButton(); return;
+  }
+  if (dom3DeploymentState === 'deploying') dom3DeploymentProgress = THREE.MathUtils.clamp(dom3DeploymentProgress + dt / DEV_DEPLOY_TIME, 0, 1);
+  else if (dom3DeploymentState === 'retracting') dom3DeploymentProgress = THREE.MathUtils.clamp(dom3DeploymentProgress - dt / DEV_DEPLOY_TIME, 0, 1);
+  const lower = THREE.MathUtils.smoothstep(dom3DeploymentProgress, 0, DEV_DEPLOY_LOWERING);
+  const armorP = THREE.MathUtils.clamp((dom3DeploymentProgress - DEV_DEPLOY_LOWERING) / (1 - DEV_DEPLOY_LOWERING), 0, 1);
+  dom3DeploymentBody.position.y = ROAD_SURFACE_Y - DEV_DEPLOY_LOWER_DISTANCE * lower;
+  if (armorP !== dom3ArmorPosedProgress) { deployDom3Armor(dom3DeploymentArmor, armorP); dom3ArmorPosedProgress = armorP; }
+  if (dom3DeploymentState === 'deploying' && dom3DeploymentProgress >= 1) { dom3DeploymentState = 'deployed'; dom3DeploymentProgress = 1; vehicle.velocity = 0; vehicle.externalVelocity.set(0,0,0); }
+  else if (dom3DeploymentState === 'retracting' && dom3DeploymentProgress <= 0) { dom3DeploymentState = 'retracted'; dom3DeploymentProgress = 0; vehicle.velocity = 0; vehicle.externalVelocity.set(0,0,0); }
+  updateDom3DeploymentButton();
+}
+function updateDom3DeploymentButton() {
+  if (!dom3DeploymentButton) return;
+  if (currentTierIndex !== DOM3_TIER_INDEX) { dom3DeploymentButton.style.display = 'none'; return; }
+  dom3DeploymentButton.style.display = 'block';
+  const T = DEV_DEPLOY_TIME, p = dom3DeploymentProgress;
+  if (dom3DeploymentState === 'retracted') setDeploymentButtonState(dom3DeploymentButton, !engineStarted ? 'START ENGINE' : deployBlocked ? 'STOP TO DEPLOY' : 'DOM3 OFF', 'retracted', !engineStarted || deployBlocked);
+  else if (dom3DeploymentState === 'deploying') setDeploymentButtonState(dom3DeploymentButton, `DOM3 SPIKES ${Math.ceil(T - p * T)}s`, 'transitioning', true);
+  else if (dom3DeploymentState === 'deployed') setDeploymentButtonState(dom3DeploymentButton, 'DOM3 ON', 'deployed', false);
+  else setDeploymentButtonState(dom3DeploymentButton, `DOM3 RETRACTING ${Math.ceil(p * T)}s`, 'transitioning', true);
+}
+
 const remotePlayerRenderer = createRemotePlayerRenderer(scene, {
   [VEHICLE_TIER_INDEX.SEDAN]: buildTwistexStyleCar,
   [VEHICLE_TIER_INDEX.PROBE_TRUCK]: buildProbeTruck,
   [VEHICLE_TIER_INDEX.AIV]: buildMIV,
   [VEHICLE_TIER_INDEX.TIV]: buildTIV,
   [VEHICLE_TIER_INDEX.DOW6]: buildHeavyDutyChaser,
-  [DEV_TIER_INDEX]: buildDevInterceptor
+  [DEV_TIER_INDEX]: buildDevInterceptor,
+  [DOM3_TIER_INDEX]: buildDominator3,
 });
 const remoteProbeRenderer = createRemoteProbeRenderer(scene);
 const tornadoByServerId = new Map();
@@ -5100,6 +5157,7 @@ const SMOKE_SETTINGS = [
   { rate: 0.055, size: 0.9, life: 0.2, spread: 0.45, rise: 1.4, rearOffset: 3.5, yOffset: 0.7 },
   { rate: 0.04, size: 0.6, life: 0.3, spread: 0.4, rise: 1.5, rearOffset: 3.35, yOffset: 0.65 },
   { rate: 0.05, size: 0.5, life: 0.2, spread: 0.4, rise: 1.4, rearOffset: 3.3, yOffset: 0.65 },
+  { rate: 0.045, size: 0.7, life: 0.25, spread: 0.4, rise: 1.4, rearOffset: 5.0, yOffset: 0.7 },
 ];
 function createSmokeTexture() {
   const canvas = document.createElement('canvas');
@@ -5183,6 +5241,12 @@ function applyVehicleTier(index) {
     }
   }
   currentTierIndex = index;
+  if (index !== DOM3_TIER_INDEX) {
+    dom3DeploymentState = 'retracted'; dom3DeploymentProgress = 0;
+    if (dom3DeploymentArmor) deployDom3Armor(dom3DeploymentArmor, 0);
+    if (dom3DeploymentBody) dom3DeploymentBody.position.y = ROAD_SURFACE_Y;
+    dom3ArmorPosedProgress = 0;
+  }
   vehicleStyleGroups.forEach(group => group.position.set(0, 0, 0));
   vehicleTornadoPhysics?.reset();
   vehicleTornadoPhysicsTier = -1;
@@ -5249,6 +5313,10 @@ function applyVehicleTier(index) {
     leftTailLight.position.set(-0.92, 0.98, 2.9);
     rightTailLight.position.set(0.92, 0.98, 2.9);
   }
+  if (index === DOM3_TIER_INDEX) {
+  leftHeadlight.position.set(-1.4, 1.0, -4.5);  rightHeadlight.position.set(1.4, 1.0, -4.5);
+  leftTailLight.position.set(-0.97, 1.0, 5.05); rightTailLight.position.set(0.97, 1.0, 5.05);
+}
   updateTIVDeploymentButton();
   updateChaserDeploymentButton();
   if (index !== VEHICLE_TIER_INDEX.DOW6) {
@@ -5277,6 +5345,11 @@ function applyVehicleTier(index) {
     devArmorPosedProgress=0;
     vehicleCollisionBounds[DEV_TIER_INDEX]=measureVehicleFootprint(vehicleGroup,vehicleStyleGroups[DEV_TIER_INDEX]);
   }
+  if (index!== DOM3_TIER_INDEX) {
+    dom3DeploymentState='retracted';
+    dom3DeploymentProgress=0;
+    if (deployDom3Armor) deployDom3Armor.visible = false;
+  }
   updateDevDeploymentButton();
   if (probeInventoryUiReady) {
     renderProbeInventory();
@@ -5292,9 +5365,9 @@ scene.add(vehicleGroup);
 applyVehicleTier(0);
 const TORNADO_DANGER_RADIUS = 63.5;
 const TORNADO_PROBE_RADIUS = 44.5;
-const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.9, 0.85, 1, 0.2];
-const damageRadiusByTier = [1, 0.875, 0.75, 0.5, 1, 0.4];
-const nearbyRadiusByTier = [1.5, 1.25, 1.0, 1.0, 1.5, 1.0];
+const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.9, 0.85, 1, 0.2, 0.3];
+const damageRadiusByTier   = [1, 0.875, 0.75, 0.5, 1, 0.4, 0.4];
+const nearbyRadiusByTier   = [1.5, 1.25, 1.0, 1.0, 1.5, 1.0, 1.0];
 const TORNADO_CHECK_INTERVAL = 120;
 const TORNADO_EXTRA_SPAWN_CHANCE_1 = 0.50;
 const TORNADO_EXTRA_SPAWN_CHANCE_2 = 0.1;
@@ -5383,12 +5456,16 @@ function getTornadoVehicleDamage(tornado, inDangerZone) {
     const tiv = TORNADO_VEHICLE_DAMAGE[tornado.class.name]?.tiv;
     return (tiv?.deployed?.[inDangerZone ? 'core' : 'nearby'] ?? 0) * (devDeploymentState === 'deployed' ? 0.25 : 0.5);
   }
-  const efTable = TORNADO_VEHICLE_DAMAGE[tornado.class.name];
+  if (currentTierIndex === DOM3_TIER_INDEX) {
+  const tiv = TORNADO_VEHICLE_DAMAGE[tornado.class.name]?.tiv;
+  return (tiv?.[dom3DeploymentState === 'deployed' ? 'deployed' : 'undeployed']?.[inDangerZone ? 'core' : 'nearby'] ?? 0) * 0.5;
+}
+const efTable = TORNADO_VEHICLE_DAMAGE[tornado.class.name];
   if (!efTable) {
     const legacyTable = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
     return legacyTable?.[currentTierIndex] ?? 0;
   }
-  const vehicleKey = ['sedan', 'probeTruck', 'aiv', 'tiv', 'dow6'][currentTierIndex];
+  const vehicleKey = ['sedan', 'probeTruck', 'aiv', 'tiv', 'dow6','dom3'][currentTierIndex];
   const vehicleTable = efTable[vehicleKey];
   if (!vehicleTable) return 0;
   if (vehicleKey === 'sedan' || vehicleKey === 'probeTruck') {
@@ -5398,7 +5475,9 @@ function getTornadoVehicleDamage(tornado, inDangerZone) {
     ? aivDeploymentState === 'deployed'
     : vehicleKey === 'tiv'
       ? tivDeploymentState === 'deployed'
-      : chaserDeploymentState === 'deployed';
+      : vehicleKey === 'dom3'
+        ? dom3DeploymentState === 'deployed'
+        : chaserDeploymentState === 'deployed';
   const stateTable = vehicleTable[deployed ? 'deployed' : 'undeployed'];
   return stateTable?.[inDangerZone ? 'core' : 'nearby'] ?? 0;
 }
@@ -5425,7 +5504,7 @@ function applyTornadoEvolution(tornado, level, classNum, trend) {
     // group made EF5 cloud/debris effects several kilometres across.
     tornado.group.scale.set(3 * size, size, 3 * size);
     const baseFunnelWidth = 20 * tornado.group.scale.x;
-    const baseFunnelHeight = 85 * tornado.group.scale.y;
+    const baseFunnelHeight = 125 * tornado.group.scale.y;
     tornado.funnel.scale.set(
       tornado.visualWidth / baseFunnelWidth,
       tornado.visualHeight / baseFunnelHeight,
@@ -5694,12 +5773,12 @@ function createTornadoSubVortices(tornadoClass, parentGroup, appearanceType = 'c
     : 0;
   const list = [];
   if (!parentGroup || count === 0) return list;
-  const subFunnelGeometry = createFunnelGeometry({ top: 5.1, bottom: 1.4, height: 83, segments: 36 });
+  const subFunnelGeometry = createFunnelGeometry({ top: 5.1, bottom: 1.4, height: 122, segments: 36 });
   for (let i = 0; i < count; i++) {
     const seed = Math.random() * 500;
     const funnelMaterial = buildFunnelMaterial({colorTop: 0x707477, colorBottom: 0x64686b,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
-    funnel.position.y = 41.5;
+    funnel.position.y = 61;
     funnel.castShadow = true;
     funnel.receiveShadow = false;
     parentGroup.add(funnel);
@@ -6724,6 +6803,7 @@ function isCurrentVehicleDeployed() {
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) return tivDeploymentState === 'deployed';
   if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6) return chaserDeploymentState === 'deployed';
   if (currentTierIndex === DEV_TIER_INDEX) return devDeploymentState === 'deployed';
+  if (currentTierIndex === VEHICLE_TIER_INDEX.DOM3) return dom3DeploymentState === 'deployed';
   return false;
 }
 function updateDeployBlocked() {
@@ -6742,6 +6822,7 @@ function cancelDeployment() {
   if (aivDeploymentState === 'deploying') aivDeploymentState = 'retracting';
   if (chaserDeploymentState === 'deploying') chaserDeploymentState = 'retracting';
   if (devDeploymentState === 'deploying') devDeploymentState = 'retracting';
+  if (dom3DeploymentState === 'deploying') dom3DeploymentState = 'retracting';
 }
 function getEffectiveRepel(tornado) {
   const tier = VEHICLE_TIERS[currentTierIndex];
@@ -6749,6 +6830,11 @@ function getEffectiveRepel(tornado) {
   if (currentTierIndex === DEV_TIER_INDEX) {
     const base = ({ EF1: 0, EF2: 0, EF3: 0, EF4: 0, EF5: 0, EF6: 0 })[tornado.class.name] || 0;
     return base * deploymentForceScale;
+  }
+  if (currentTierIndex === DOM3_TIER_INDEX)
+    return (({ EF4: 25, EF5: 55, EF6: 95 })[tornado.class.name] || 0) * deploymentForceScale;
+  if (currentTierIndex === VEHICLE_TIER_INDEX.DOM3 && dom3DeploymentState !== 'deployed') {
+    return DOM3_UNDEPLOYED_REPEL[tornado.class.name] || 0;
   }
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'deployed') {
     return TIV_UNDEPLOYED_REPEL[tornado.class.name] || 0;
@@ -6781,7 +6867,8 @@ function updateVehicle(dt) {
     currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'retracted' ||
     currentTierIndex === DEV_TIER_INDEX && devDeploymentState !== 'retracted' ||
     currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState !== 'retracted' ||
-    currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState !== 'retracted'
+    currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState !== 'retracted'||
+    currentTierIndex === VEHICLE_TIER_INDEX.DOM3 && dom3DeploymentState !== 'retracted'
   );
   const canDrive = vehicleTornadoPhysics?.canDrive() ?? true;
   const controlsLocked = locked || !canDrive;
@@ -6865,7 +6952,8 @@ function updateVehicle(dt) {
   const deployProgress = currentTierIndex === DEV_TIER_INDEX ? devDeploymentProgress
     : currentTierIndex === VEHICLE_TIER_INDEX.DOW6 ? chaserDeploymentProgress
     : currentTierIndex === VEHICLE_TIER_INDEX.TIV ? tivDeploymentProgress
-    : currentTierIndex === VEHICLE_TIER_INDEX.AIV ? aivDeploymentProgress : 0;
+    : currentTierIndex === VEHICLE_TIER_INDEX.AIV ? aivDeploymentProgress : 
+    currentTierIndex === VEHICLE_TIER_INDEX.DOM3 ? dom3DeploymentProgress : 0;
   if (!vehicleTornadoPhysics) {
     vehicleTornadoPhysics = createTornadoVehiclePhysics({
       vehicle,
@@ -6957,7 +7045,8 @@ function updateVehicle(dt) {
     currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'retracted' && tivDeploymentState !== 'deployed' ||
     currentTierIndex === DEV_TIER_INDEX && devDeploymentState !== 'retracted' && devDeploymentState !== 'deployed' ||
     currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState !== 'retracted' && aivDeploymentState !== 'deployed' ||
-    currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState !== 'retracted' && chaserDeploymentState !== 'deployed';
+    currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState !== 'retracted' && chaserDeploymentState !== 'deployed' ||
+    currentTierIndex === VEHICLE_TIER_INDEX.DOM3 && dom3DeploymentState !== 'retracted' && dom3DeploymentState !== 'deployed';
     const disturbed = physics.free || !vehicleTornadoPhysics.canDrive();   // airborne or tipped only
     if (deploymentTransitioning && disturbed) {
       cancelDeployment();
@@ -8141,12 +8230,21 @@ function animate() {
       networkSystem.requestDeploymentIncome();
     }
   } else aivPassiveTimer = 0;
+  if (currentTierIndex === VEHICLE_TIER_INDEX.DOM3 && dom3DeploymentState === 'deployed') {
+    dom3PassiveTimer += dt;
+    if (dom3PassiveTimer >= 1.0) {
+      dom3PassiveTimer -= Math.floor(dom3PassiveTimer);
+      networkSystem.requestDeploymentIncome();
+    }
+  } else dom3PassiveTimer = 0;
   const radar = getRadarDishGroup();
   if (radar && currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState === 'deployed') radar.rotation.y += 0.03;
   updateTIVDeployment(dt);
   updateAIVDeployment(dt);
   updateChaserDeployment(dt);
   updateDevDeployment(dt);
+  updateDom3Deployment(dt);
+  updateDom3Rigs(dt);
   networkSystem.update(dt);
   devEventSystem.update(dt);
   stormRadar.setOverloaded(devEventSystem.getState() === 'active');

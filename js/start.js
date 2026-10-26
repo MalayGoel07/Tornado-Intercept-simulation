@@ -160,7 +160,7 @@ stormSky.frustumCulled = false; stormSky.renderOrder = -999; scene.add(stormSky)
 // ---------------------------------------------------------------- tornado: same funnel, debris cloud and supercell cloud rig as main.js
 // The whole storm lives in one scaled group so the game-scale cloud rig (base ~114 m, 100+ m wide deck)
 // fits the title-screen camera. Everything inside uses the exact game dimensions.
-const STORM_SCALE = .55, FUNNEL_H = 82, TORNADO_SIZE = 2.5;
+const STORM_SCALE = .55, FUNNEL_H = 120, TORNADO_SIZE = 2.5;
 const tornado = new THREE.Group(); tornado.position.set(16, 0, -72); tornado.scale.setScalar(STORM_SCALE); scene.add(tornado);
 const tGlow = new THREE.PointLight(0x9db5c7, 4, 45); tGlow.position.y = 40; tornado.add(tGlow);
 
@@ -177,7 +177,7 @@ const tor = { funnel, tornadoDust, evolutionSize: TORNADO_SIZE, class: { size: T
 // supercell: rotating cloud deck + wall cloud that the funnel hangs from (cellcloudrig.js)
 const cloudRoot = { add: o => tornado.add(o), remove: o => tornado.remove(o) };
 const cellRig = createCellCloudRig({ scene: cloudRoot, getTornadoSize: () => TORNADO_SIZE, getTornadoHeight: () => FUNNEL_H });
-cellRig.tune.shelfClear = 75;
+cellRig.tune.shelfClear = 110;
 const motion = new THREE.Vector2(.35, .94).normalize();
 const cell = { id: 'title-supercell', x: 0, z: 0, ax: 0, az: 0, radius: 120, intensity: .9, wall: 1, hasTornado: true, tornadoId: 'title', tornadoSize: TORNADO_SIZE, dirX: motion.x, dirZ: motion.y, spinDirection: 1 };
 

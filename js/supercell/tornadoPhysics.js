@@ -26,7 +26,7 @@ const expRand = (mean) => -Math.log(1 - rnd()) * mean;
 const wrapPi = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
 // ---------------------------------------------------------------------------------------------
-//  Vehicle data.  Index = VEHICLE_TIERS index (0 Sedan, 1 Probe Truck, 2 AIV, 3 TIV, 4 Dow-6, 5 DIV)
+//  Vehicle data.  Index = VEHICLE_TIERS index (0 Sedan, 1 Probe Truck, 2 AIV, 3 TIV, 4 Dow-6, 5 DIV,6 dom3)
 //  mass kg | L,W,H m | cgH/cpH = centre-of-gravity / centre-of-pressure height m
 //  Af/As/Ap = frontal / side / plan area m^2 | Cd* drag coeffs | Cl lift coeff (roof + underbody)
 //  armor  : thr = joules a debris hit needs before it hurts, perHP = joules per hit-point above thr
@@ -52,8 +52,11 @@ export const VEHICLE_PHYSICS = [
     CdF: 0.70, CdS: 1.30, CdV: 6.40, Cl: 0.30, armor: { thr: 3000, perHP: 7000 }, impact: { e0: 18, perHP: 2.5 },
     anchor: { type: 'pads', n: 4, hold: 0.60, pull: 0.0, contact: 0.78, spread: 0.08, slipFrac: 0.85, failScale: 0.15, baseMul: 1.6 } },
   { name: 'DIV', mass: 20000, L: 6.4, W: 2.5, H: 2.2, cgH: 0.95, cpH: 1.10, Af: 5.0, As: 13.5, Ap: 15.5,
-    CdF: 0.55, CdS: 1.30, CdV: 1.80, Cl: 0.18, armor: { thr: 18000, perHP: 30000 }, impact: { e0: 40, perHP: 14 },
-    anchor: { type: 'spikes', n: 4, hold: 3.0, pull: 0.12, contact: 0.55, spread: 0.25, slipFrac: 0.35, failScale: 0.5, baseMul: 1.3 } }
+    CdF: 0.55, CdS: 1.30, CdV: 1.80, Cl: 0.08, armor: { thr: 25000, perHP: 40000 }, impact: { e0: 40, perHP: 14 },
+    anchor: { type: 'spikes', n: 4, hold: 5.0, pull: 0.6, contact: 0.55, spread: 0.25, slipFrac: 0.30, failScale: 0.35, baseMul: 1.5 } },
+  { name: 'DOM3', mass: 20000, L: 8.7, W: 3.1, H: 2.5, cgH: 0.95, cpH: 1.15, Af: 6.2, As: 17, Ap: 21,
+    CdF: 0.55, CdS: 1.30, CdV: 1.90, Cl: 0.08, armor: { thr: 20000, perHP: 30000 }, impact: { e0: 35, perHP: 10 },
+    anchor: { type: 'spikes', n: 2, hold: 4.0, pull: 0.5, contact: 0.7, spread: 0.25, slipFrac: 0.30, failScale: 0.4, baseMul: 1.4 } }
 ];
 for (const p of VEHICLE_PHYSICS) {
   p.halfTrack = p.W * 0.42;

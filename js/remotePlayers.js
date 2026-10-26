@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildTIV, createTIVDeploymentArmor, deployTIVArmor } from './vehicles/TIV2.js';
-import { addDevTag, applyDevInterceptorRainbow, deployDevArmor } from './DevEvent.js';
+import { applyDevInterceptorRainbow, deployDevArmor } from './DevEvent.js';
+import { deployDom3Armor } from './vehicles/DOM3.js';
 import { buildMIV, deployAIVArms } from './vehicles/MIV3.js';
 
 function makeNameplate(text) {
@@ -141,6 +142,11 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
         const progress = THREE.MathUtils.clamp(Number(entry.deploymentProgress) || 0, 0, 1);
         ghost.body.userData.devArmor.visible = true;
         deployDevArmor(ghost.body.userData.devArmor, progress);
+      }
+      if (tier === 6 && ghost.body.userData.devArmor) {
+        const progress = THREE.MathUtils.clamp(Number(entry.deploymentProgress) || 0, 0, 1);
+        ghost.body.userData.devArmor.visible = true;
+        deployDom3Armor(ghost.body.userData.devArmor, progress);
       }
       if (tier === 4 && ghost.body.userData.applyDeploymentProgress) {
         ghost.body.userData.applyDeploymentProgress(Number(entry.deploymentProgress) || 0);
