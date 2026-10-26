@@ -31,6 +31,12 @@ const _dE = new THREE.Euler(), _dQ = new THREE.Quaternion(), _dOne = new THREE.V
 const _dmColA = new THREE.Color(), _dmColB = new THREE.Color();
 const _dm3Rigs = [];
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+// Scale tunables - edit these to tweak DOM3 vehicle dimensions
+const DOM3_SCALE_X = 1.0;  // Width (X axis)
+const DOM3_SCALE_Y = 1.3;  // Height (Y axis)
+const DOM3_SCALE_Z = 1;  // Length (Z axis)
+
 // ---------------------------------------------------------------- hull stations
 //            z      yb     wb    wl    yl    ws    ys    wt    yt
 const DM_ST = [
@@ -533,17 +539,12 @@ function buildDom3Body(group, addRotatingBeacon, ground) {
   K.bar(V3(-1.2, 1.38, -2.1), V3(-1.2, 3.1, -2.1), 0.012, D.chrome, 5);
   K.cyl(0.05, 0.07, 0.1, 8, D.plateDark, [-1.2, 1.4, -2.1]);
   K.bar(V3(0.85, hy(1.0), 1.0), V3(0.85, hy(1.0) + 1.2, 1.0), 0.01, D.steel, 5);
-  addRotatingBeacon(root, -0.75, hy(2.9), 2.9);
-  addRotatingBeacon(root, 0.75, hy(2.9), 2.9, PI / 2);
-
   // ---------- rear: chamfered tail, double door, lamps, bumper, hitch ----------
   K.rbox(1.7, 0.7, 0.05, D.plate, [0, 0.9, 4.38], null, 0.03);
   K.box(0.03, 0.7, 0.02, D.plateDark, [0, 0.9, 4.41]);
   for (const s of [-1, 1]) {
     K.rbox(0.16, 0.42, 0.06, D.plateDark, [s * 0.84, 0.84, 4.4], null, 0.03);
-    K.rbox(0.1, 0.34, 0.04, D.tail, [s * 0.84, 0.84, 4.44], null, 0.02);
     K.rbox(0.05, 0.3, 0.05, D.chrome, [s * 0.12, 0.9, 4.43], null, 0.012);
-    K.rbox(0.07, 0.4, 0.07, D.tail, [s * 1.1, 0.88, 4.2], [0, -s * 0.5, 0], 0.02);       // rear-quarter marker
     for (const y of [0.65, 1.1]) for (const x of [0.4, 0.7]) K.bolt([s * x, y, 4.415], V3(0, 0, 1), D.steel);
   }
   K.rbox(1.9, 0.18, 0.2, D.plateDark, [0, 0.36, 4.42], null, 0.04);
@@ -640,7 +641,7 @@ export function buildDominator3(group, addRotatingBeacon, opts = {}) {
   armor.userData.dom3Rig = rig;
   group.add(armor);
 
-  group.scale.set(GROUP_SCALE, GROUP_SCALE, GROUP_SCALE);
+  group.scale.set(DOM3_SCALE_X, DOM3_SCALE_Y, DOM3_SCALE_Z);
 
   group.userData.devDeploymentBody = bodyGroup;
   group.userData.devDeploymentArmor = armor;

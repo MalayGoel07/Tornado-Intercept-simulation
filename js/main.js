@@ -434,7 +434,7 @@ function playTornadoSpawnAlert() {
   }, 9000);
 }
 const thunderAudioSources = ['../audio/t1.wav', '../audio/close-t2.wav'];
-const TORNADO_AUDIO_RANGE = 250;
+const TORNADO_AUDIO_RANGE = 300;
 const TORNADO_AUDIO_VOLUME = 0.75;
 
 function getTornadoAudioRange(tornado) {
@@ -3322,9 +3322,9 @@ VEHICLE_TIERS.push(DEV_VEHICLE_TIER);
 
 const DOM3_TIER_INDEX = VEHICLE_TIERS.length;   // 6
 const DOM3_VEHICLE_TIER = {
-  name: 'DOM3', cost: 0, devOnly: true,          // set devOnly:false + a cost to sell it normally
-  speed: 40, acceleration: 15, coast: 0.6, brake: 50, weight: 14, resistance: 175, turn: 1.9,
-  radarRange: 600, probeCapacity: 0, color: 0x25272b, maxHealth: 250,
+  name: 'DOM3', cost: 40000, devOnly: false,          // set devOnly:false + a cost to sell it normally
+  speed: 40, acceleration: 17, coast: 0.6, brake: 50, weight: 14, resistance: 175, turn: 1.9,
+  radarRange: 600, probeCapacity: 0, color: 0x25272b, maxHealth: 100,
   fuelCapacity: 12000, fuelConsumption: 1, fuelPricePerUnit: 2, refuelSpeedMultiplier: 0.8
 };
 VEHICLE_TIERS.push(DOM3_VEHICLE_TIER);
@@ -5315,7 +5315,6 @@ function applyVehicleTier(index) {
   }
   if (index === DOM3_TIER_INDEX) {
   leftHeadlight.position.set(-1.4, 1.0, -4.5);  rightHeadlight.position.set(1.4, 1.0, -4.5);
-  leftTailLight.position.set(-0.97, 1.0, 5.05); rightTailLight.position.set(0.97, 1.0, 5.05);
 }
   updateTIVDeploymentButton();
   updateChaserDeploymentButton();

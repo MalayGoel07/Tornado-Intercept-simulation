@@ -54,9 +54,28 @@ export const VEHICLE_PHYSICS = [
   { name: 'DIV', mass: 20000, L: 6.4, W: 2.5, H: 2.2, cgH: 0.95, cpH: 1.10, Af: 5.0, As: 13.5, Ap: 15.5,
     CdF: 0.55, CdS: 1.30, CdV: 1.80, Cl: 0.08, armor: { thr: 25000, perHP: 40000 }, impact: { e0: 40, perHP: 14 },
     anchor: { type: 'spikes', n: 4, hold: 5.0, pull: 0.6, contact: 0.55, spread: 0.25, slipFrac: 0.30, failScale: 0.35, baseMul: 1.5 } },
-  { name: 'DOM3', mass: 20000, L: 8.7, W: 3.1, H: 2.5, cgH: 0.95, cpH: 1.15, Af: 6.2, As: 17, Ap: 21,
-    CdF: 0.55, CdS: 1.30, CdV: 1.90, Cl: 0.08, armor: { thr: 20000, perHP: 30000 }, impact: { e0: 35, perHP: 10 },
-    anchor: { type: 'spikes', n: 2, hold: 4.0, pull: 0.5, contact: 0.7, spread: 0.25, slipFrac: 0.30, failScale: 0.4, baseMul: 1.4 } }
+  {
+  name: 'DOM3',
+  mass: 13500, L: 6.5, W: 2.8, H: 2.2,
+  cgH: 0.85, cpH: 1.00,
+  Af: 5.4, As: 14.0, Ap: 16.0,
+  CdF: 0.52, CdS: 1.15, CdV: 2.40, Cl: 0.06,
+  armor: { thr: 8000, perHP: 11000 },
+  impact: { e0: 21, perHP: 3.8 },
+  anchor: {
+    type: 'spikes',
+    n: 2,
+    hold: 2.0,
+    pull: 0.14,
+    contact: 0.55,
+    spread: 0.25,
+    slipFrac: 0.48,
+    failScale: 0.65,
+    baseMul: 1.20
+  },
+  liftMul: 0.75,
+  dragMul: 0.90
+}
 ];
 for (const p of VEHICLE_PHYSICS) {
   p.halfTrack = p.W * 0.42;
