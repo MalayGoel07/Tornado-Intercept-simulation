@@ -45,10 +45,10 @@ const DM_ST = [
   [-2.40, DM_YB, 1.53, 1.58, 0.60, 1.50, 1.10, 1.26, 1.30],   // end of hood
   [-2.22, DM_YB, 1.53, 1.58, 0.60, 1.50, 1.12, 1.22, 1.36],   // windshield base
   [-1.05, DM_YB, 1.53, 1.58, 0.60, 1.46, 1.32, 1.02, 2.06],   // raked windshield top / cab roof front
-  [1.30, DM_YB, 1.53, 1.58, 0.60, 1.44, 1.38, 1.00, 2.10],    // cab roof rear
-  [3.30, DM_YB, 1.50, 1.55, 0.60, 1.38, 1.34, 0.92, 1.66],    // roof steps down to rear deck
-  [4.00, DM_YB, 1.40, 1.46, 0.58, 1.30, 1.28, 0.84, 1.42],
-  [4.35, DM_YB + 0.02, 1.10, 1.17, 0.56, 1.08, 1.14, 0.68, 1.22]   // chamfered tail
+  [1.30, DM_YB, 1.53, 1.58, 0.60, 1.44, 1.38, 1.00, 2.10],    // cab roof rear (roof starts to fall here)
+  [2.30, DM_YB, 1.52, 1.57, 0.60, 1.42, 1.36, 0.96, 1.76],    // steep rake begins
+  [3.40, DM_YB, 1.46, 1.52, 0.59, 1.30, 1.22, 0.78, 1.36],    // body narrows toward the tail
+  [4.50, DM_YB + 0.02, 1.20, 1.27, 0.56, 1.02, 0.90, 0.52, 1.00]   // low, narrow tail face  // chamfered tail
 ];
 const DM_K = ['yb', 'wb', 'wl', 'yl', 'ws', 'ys', 'wt', 'yt'];
 function dmSt(z, key) {
@@ -448,9 +448,9 @@ function buildDom3Body(group, addRotatingBeacon, ground) {
       }
     };
     run([-4.0, -3.55, -2.4, -2.22, -1.9]);        // front section
-    run([-1.0, 1.3, 3.3, 4.0, 4.35]);             // rear section (gap between = spike bay)
+    run([-1.0, 1.3, 2.3, 3.4, 4.5]); 
     K.slab(V3(-dmSt(-4.0, 'wb'), DM_YB, -4.0), V3(dmSt(-4.0, 'wb'), DM_YB, -4.0), V3(dmSt(-4.0, 'wb'), DM_YB - lipH, -4.0), V3(-dmSt(-4.0, 'wb'), DM_YB - lipH, -4.0), 0.03, D.plateDark, V3(0, 0, -1));
-    K.slab(V3(-dmSt(4.35, 'wb'), DM_YB + 0.02, 4.35), V3(dmSt(4.35, 'wb'), DM_YB + 0.02, 4.35), V3(dmSt(4.35, 'wb'), DM_YB - lipH + 0.02, 4.35), V3(-dmSt(4.35, 'wb'), DM_YB - lipH + 0.02, 4.35), 0.03, D.plateDark, V3(0, 0, 1));
+    K.slab(V3(-dmSt(4.5, 'wb'), DM_YB + 0.02, 4.5), V3(dmSt(4.5, 'wb'), DM_YB + 0.02, 4.5), V3(dmSt(4.5, 'wb'), DM_YB - lipH + 0.02, 4.5), V3(-dmSt(4.5, 'wb'), DM_YB - lipH + 0.02, 4.5), 0.03, D.plateDark, V3(0, 0, 1));
   }
 
   // ---------- cab: raked windshield, frame, visor, wipers ----------
@@ -476,6 +476,13 @@ function buildDom3Body(group, addRotatingBeacon, ground) {
       K.slab(a, b, c, d, 0.03, D.glass, n);
       const off = (p) => p.clone().addScaledVector(n, 0.035);
       for (const [p, q] of [[a, b], [b, c], [c, d], [d, a]]) K.bar(off(p), off(q), 0.035, D.plateDark);
+    }
+    // triangular rear quarter window (follows the falling roofline)
+    {
+      const a = spUpper(1.2, 0.2, s), b = spUpper(2.6, 0.2, s), c = spUpper(1.2, 0.85, s), d = c;
+      K.slab(a, b, c, d, 0.03, D.glass, n);
+      const off = (p) => p.clone().addScaledVector(n, 0.035);
+      for (const [p, q] of [[a, b], [b, c], [c, a]]) K.bar(off(p), off(q), 0.035, D.plateDark);
     }
     // door seams, handles, vents
     for (const z of [-0.78, 0.42, 1.55, 3.0]) {
@@ -539,16 +546,35 @@ function buildDom3Body(group, addRotatingBeacon, ground) {
   K.bar(V3(-1.2, 1.38, -2.1), V3(-1.2, 3.1, -2.1), 0.012, D.chrome, 5);
   K.cyl(0.05, 0.07, 0.1, 8, D.plateDark, [-1.2, 1.4, -2.1]);
   K.bar(V3(0.85, hy(1.0), 1.0), V3(0.85, hy(1.0) + 1.2, 1.0), 0.01, D.steel, 5);
-  // ---------- rear: chamfered tail, double door, lamps, bumper, hitch ----------
-  K.rbox(1.7, 0.7, 0.05, D.plate, [0, 0.9, 4.38], null, 0.03);
-  K.box(0.03, 0.7, 0.02, D.plateDark, [0, 0.9, 4.41]);
-  for (const s of [-1, 1]) {
-    K.rbox(0.16, 0.42, 0.06, D.plateDark, [s * 0.84, 0.84, 4.4], null, 0.03);
-    K.rbox(0.05, 0.3, 0.05, D.chrome, [s * 0.12, 0.9, 4.43], null, 0.012);
-    for (const y of [0.65, 1.1]) for (const x of [0.4, 0.7]) K.bolt([s * x, y, 4.415], V3(0, 0, 1), D.steel);
+  // ---------- rear: raked tail (triangular side profile) ----------
+  {
+    const zT = 4.5;
+    // raked rear glass lying on the sloping roof
+    const uu = 0.8, z0 = 3.0, z1 = 4.35;
+    const a = dmRoofPt(z0, -uu), b = dmRoofPt(z0, uu), c = dmRoofPt(z1, uu), d = dmRoofPt(z1, -uu);
+    const hint = V3(0, 0.94, 0.34);
+    K.slab(a, b, c, d, 0.03, D.glass, hint);
+    const off = (p) => p.clone().addScaledVector(hint, 0.035);
+    for (const [p, q] of [[a, b], [b, c], [c, d], [d, a]]) K.bar(off(p), off(q), 0.04, D.plateDark);
+    K.bar(off(a.clone().lerp(d, 0.5)), off(b.clone().lerp(c, 0.5)), 0.03, D.plateDark);
+    K.rbox(1.7, 0.04, 0.26, D.plateDark, [0, hy(3.0) + 0.02, 3.0], [0.34, 0, 0], 0.015);   // rear visor lip
+    for (const x of [-0.45, 0, 0.45]) K.sph(0.03, D.lamp, [x, hy(4.4) + 0.03, 4.4]);          // red roof-edge LEDs
+
+    // vertical tail face
+    K.rbox(1.8, 0.62, 0.05, D.plate, [0, 0.62, zT + 0.03], null, 0.03);
+    K.box(0.03, 0.62, 0.02, D.plateDark, [0, 0.62, zT + 0.06]);
+    for (const s of [-1, 1]) {
+      K.rbox(0.22, 0.16, 0.06, D.plateDark, [s * 0.78, 0.8, zT + 0.05], null, 0.02);        // tail-lamp housings
+      K.rbox(0.16, 0.1, 0.03, D.tail, [s * 0.78, 0.8, zT + 0.09], null, 0.012);
+      K.rbox(0.1, 0.06, 0.03, D.amber, [s * 0.78, 0.66, zT + 0.09], null, 0.01);
+      for (const y of [0.5, 0.75]) for (const x of [0.3, 0.55]) K.bolt([s * x, y, zT + 0.06], V3(0, 0, 1), D.steel);
+    }
+    K.rbox(0.3, 0.14, 0.02, D.chrome, [0, 0.5, zT + 0.07], null, 0.01);                       // plate recess
+    K.bar(V3(-0.5, 0.93, zT + 0.04), V3(0.5, 0.93, zT + 0.04), 0.014, D.redGlow);
+    // bumper + hitch
+    K.rbox(1.9, 0.16, 0.2, D.plateDark, [0, 0.34, zT + 0.07], null, 0.04);
+    K.box(0.22, 0.2, 0.36, D.darkSteel, [0, 0.32, zT + 0.3]);
   }
-  K.rbox(1.9, 0.18, 0.2, D.plateDark, [0, 0.36, 4.42], null, 0.04);
-  K.box(0.22, 0.2, 0.36, D.darkSteel, [0, 0.34, 4.62]);
 
   // ---------- underbody ----------
   K.rbox(1.5, 0.04, 2.0, D.plateDark, [0, DM_YB - 0.01, 0.9], null, 0.01);
