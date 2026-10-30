@@ -90,7 +90,7 @@ async def deployment_income_tick(sid):
         and tornadoes
     ):
         reward_rate = DOW_DEPLOYMENT_INCOME_PER_SECOND
-    elif player.vehicle_tier in (2, 3) and player.deployment_state == "deployed":
+    elif player.vehicle_tier in (2, 3, 6) and player.deployment_state == "deployed":
         in_range = any(
             math.hypot(player.x - tornado.x, player.z - tornado.z)
             <= TIV_INCOME_RANGE_PER_SIZE * tornado.size

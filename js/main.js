@@ -4995,9 +4995,9 @@ function updateDom3DeploymentButton() {
   dom3DeploymentButton.style.display = 'block';
   const T = DEV_DEPLOY_TIME, p = dom3DeploymentProgress;
   if (dom3DeploymentState === 'retracted') setDeploymentButtonState(dom3DeploymentButton, !engineStarted ? 'START ENGINE' : deployBlocked ? 'STOP TO DEPLOY' : 'DOM3 OFF', 'retracted', !engineStarted || deployBlocked);
-  else if (dom3DeploymentState === 'deploying') setDeploymentButtonState(dom3DeploymentButton, `DOM3 SPIKES ${Math.ceil(T - p * T)}s`, 'transitioning', true);
+  else if (dom3DeploymentState === 'deploying') setDeploymentButtonState(dom3DeploymentButton, `DOM3 ARMING ${Math.ceil(T - p * T)}s`, 'transitioning', true);
   else if (dom3DeploymentState === 'deployed') setDeploymentButtonState(dom3DeploymentButton, 'DOM3 ON', 'deployed', false);
-  else setDeploymentButtonState(dom3DeploymentButton, `DOM3 RETRACTING ${Math.ceil(p * T)}s`, 'transitioning', true);
+  else if (dom3DeploymentState === 'retracting') setDeploymentButtonState(dom3DeploymentButton, `DOM3 DISARMING ${Math.ceil(p * T)}s`, 'transitioning', true);
 }
 
 const remotePlayerRenderer = createRemotePlayerRenderer(scene, {
