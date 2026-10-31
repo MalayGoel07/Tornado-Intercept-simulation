@@ -9,12 +9,12 @@ const FUEL_WARNING_FRACTION = 0.25;
 const FUEL_CRITICAL_FRACTION = 0.10;
 const REFUEL_RATE_UNITS_PER_SEC = 40;
 const DEFAULT_FUEL_STATS_BY_TIER_NAME = {
-  Sedan: { fuelCapacity: 100, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
-  'Dow-6': { fuelCapacity: 250, fuelConsumption: 1.3, fuelPricePerUnit: 1.8, refuelSpeedMultiplier: 0.9 },
-  'Probe-Truck': { fuelCapacity: 200, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
-  AIV: { fuelCapacity: 250, fuelConsumption: 1.4, fuelPricePerUnit: 1.8, refuelSpeedMultiplier: 0.8 },
-  TIV: { fuelCapacity: 275, fuelConsumption: 1.7, fuelPricePerUnit: 2, refuelSpeedMultiplier: 0.65 },
-  DOM3: { fuelCapacity: 300, fuelConsumption: 1.3, fuelPricePerUnit: 2, refuelSpeedMultiplier: 0.8 },
+  Sedan: { fuelCapacity: 3000, fuelConsumption: 1.0, fuelPricePerUnit: 1.0, refuelSpeedMultiplier: 1.0 },
+  'Dow-6': { fuelCapacity: 10000, fuelConsumption: 1.3, fuelPricePerUnit: 1.4, refuelSpeedMultiplier: 0.9 },
+  'Probe-Truck': { fuelCapacity: 5000, fuelConsumption: 1.0, fuelPricePerUnit: 1.0, refuelSpeedMultiplier: 1.0 },
+  'TIV-1': { fuelCapacity: 8000, fuelConsumption: 1.4, fuelPricePerUnit: 1.4, refuelSpeedMultiplier: 0.8 },
+  'TIV-2': { fuelCapacity: 10000, fuelConsumption: 1.5, fuelPricePerUnit: 1.6, refuelSpeedMultiplier: 0.65 },
+  DOM3: { fuelCapacity: 12000, fuelConsumption: 1.3, fuelPricePerUnit: 1.8, refuelSpeedMultiplier: 0.8 },
 };
 
 function getFuelStats(tier) {

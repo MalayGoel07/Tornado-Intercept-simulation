@@ -3308,11 +3308,11 @@ function updateWeather(dt) {
 }
 }
 const VEHICLE_TIERS = [
-  { name: 'Sedan', cost: 0, speed: 50, acceleration: 20, coast: 0.8, brake: 25, weight: 2, resistance: 0, turn: 2.2, radarRange: 250, probeCapacity: 1, color: 0x996633, fuelCapacity: 2500, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Probe-Truck', cost: 5000, speed: 45, acceleration: 16, coast: 0.7, brake: 30, weight: 5, resistance: 25, turn: 2, radarRange: 250, probeCapacity: 5, color: 0x496b52, fuelCapacity: 4000, fuelConsumption: 1, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
-  { name: 'TIV-1', cost: 15000, speed: 40, acceleration: 12, coast: 0.6, brake: 40, weight: 13, resistance: 100, turn: 1.7, radarRange: 400, probeCapacity: 0, color: 0x555555, fuelCapacity: 8000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'TIV-2', cost: 50000, speed: 40, acceleration: 13, coast: 0.6, brake: 40, weight: 15, resistance: 200, turn: 1.6, radarRange: 400, probeCapacity: 0, color: 0x222222, fuelCapacity: 10000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Dow-6', cost: 125000, speed: 45, acceleration: 9, coast: 0.6, brake: 30, weight: 10, resistance: 30, turn: 1.5, radarRange: 1250, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.2, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
+  { name: 'Sedan', cost: 0, speed: 70, acceleration: 30, coast: 0.8, brake: 40, weight: 2, resistance: 0, turn: 2.2, radarRange: 250, probeCapacity: 1, color: 0x996633, fuelCapacity: 3000, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Probe-Truck', cost: 5000, speed: 60, acceleration: 40, coast: 0.7, brake: 50, weight: 5, resistance: 25, turn: 2, radarRange: 250, probeCapacity: 5, color: 0x496b52, fuelCapacity: 5000, fuelConsumption: 1, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
+  { name: 'TIV-1', cost: 15000, speed: 50, acceleration: 30, coast: 0.6, brake: 50, weight: 13, resistance: 100, turn: 1.7, radarRange: 400, probeCapacity: 0, color: 0x555555, fuelCapacity: 8000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'TIV-2', cost: 50000, speed: 50, acceleration: 40, coast: 0.6, brake: 75, weight: 15, resistance: 200, turn: 1.6, radarRange: 400, probeCapacity: 0, color: 0x222222, fuelCapacity: 10000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Dow-6', cost: 125000, speed: 45, acceleration: 15, coast: 0.6, brake: 45, weight: 10, resistance: 30, turn: 1.5, radarRange: 1250, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.2, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
 ];
 
 const VEHICLE_TIER_INDEX = { SEDAN: 0, PROBE_TRUCK: 1, AIV: 2, TIV: 3, DOW6: 4 };
@@ -3323,7 +3323,7 @@ VEHICLE_TIERS.push(DEV_VEHICLE_TIER);
 const DOM3_TIER_INDEX = VEHICLE_TIERS.length;   // 6
 const DOM3_VEHICLE_TIER = {
   name: 'DOM3', cost: 40000, devOnly: false,          // set devOnly:false + a cost to sell it normally
-  speed: 40, acceleration: 17, coast: 0.6, brake: 50, weight: 14, resistance: 175, turn: 1.9,
+  speed: 60, acceleration: 50, coast: 0.6, brake: 80, weight: 14, resistance: 150, turn: 1.9,
   radarRange: 600, probeCapacity: 0, color: 0x25272b, maxHealth: 100,
   fuelCapacity: 12000, fuelConsumption: 1, fuelPricePerUnit: 2, refuelSpeedMultiplier: 0.8
 };
@@ -6869,7 +6869,14 @@ function updateVehicle(dt) {
     currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState !== 'retracted'||
     currentTierIndex === VEHICLE_TIER_INDEX.DOM3 && dom3DeploymentState !== 'retracted'
   );
-  const canDrive = vehicleTornadoPhysics?.canDrive() ?? true;
+  // canDrive: false when vehicle is not retracted (deploying, deployed, or retracting), same as TIV2
+const isDeployedOrTransitioning = currentTierIndex === VEHICLE_TIER_INDEX.DOM3 ? dom3DeploymentState !== 'retracted'
+    : currentTierIndex === VEHICLE_TIER_INDEX.TIV ? tivDeploymentState !== 'retracted'
+    : currentTierIndex === VEHICLE_TIER_INDEX.AIV ? aivDeploymentState !== 'retracted'
+    : currentTierIndex === VEHICLE_TIER_INDEX.DOW6 ? chaserDeploymentState !== 'retracted'
+    : currentTierIndex === DEV_TIER_INDEX ? devDeploymentState !== 'retracted'
+    : false;
+const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning;
   const controlsLocked = locked || !canDrive;
   const traction = vehicleTornadoPhysics?.getTraction() ?? 1;
   const deployed = isCurrentVehicleDeployed();

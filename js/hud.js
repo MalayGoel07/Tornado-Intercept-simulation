@@ -393,7 +393,7 @@ const CSS = String.raw`
 
 /* deployment controls are created from main.js; same status-lamp language as the toggle switches.
    Fallbacks on the vars: these buttons may live outside #stormHud where --paper is not defined. */
-#chaserDeployButton, #tivDeploymentButton, #aivDeploymentButton, #devDeploymentButton {
+#chaserDeployButton, #tivDeploymentButton, #aivDeploymentButton, #devDeploymentButton, #dom3DeploymentButton {
   position: relative !important; width: 100% !important; min-height: 42px !important; padding: 11px 22px 11px 38px !important;
   cursor: pointer; text-align: left !important; border: 1px solid #060808 !important; border-radius: 4px !important; overflow: hidden;
   font: 700 15px/1 'Barlow Condensed', 'Arial Narrow', sans-serif !important; letter-spacing: .04em;
@@ -401,12 +401,12 @@ const CSS = String.raw`
   background: var(--tex-paint, none) 0 0 / 256px 256px, linear-gradient(180deg, #424d54, #1e2529) !important;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.2), inset 0 -2px 3px rgba(0,0,0,.45), 0 3px 8px rgba(0,0,0,.6) !important;
 }
-#chaserDeployButton::after, #tivDeploymentButton::after, #aivDeploymentButton::after, #devDeploymentButton::after {
+#chaserDeployButton::after, #tivDeploymentButton::after, #aivDeploymentButton::after, #devDeploymentButton::after, #dom3DeploymentButton::after {
   content: ''; position: absolute; right: 0; top: 0; bottom: 0; width: 6px;
   background: repeating-linear-gradient(-45deg, #15130c 0 5px, #e0b62d 5px 10px); box-shadow: -1px 0 0 #060808;
 }
-#chaserDeployButton:active, #tivDeploymentButton:active, #aivDeploymentButton:active, #devDeploymentButton:active { transform: translateY(1px); }
-#chaserDeployButton .deployment-lamp, #tivDeploymentButton .deployment-lamp, #aivDeploymentButton .deployment-lamp, #devDeploymentButton .deployment-lamp {
+#chaserDeployButton:active, #tivDeploymentButton:active, #aivDeploymentButton:active, #devDeploymentButton:active, #dom3DeploymentButton:active { transform: translateY(1px); }
+#chaserDeployButton .deployment-lamp, #tivDeploymentButton .deployment-lamp, #aivDeploymentButton .deployment-lamp, #devDeploymentButton .deployment-lamp, #dom3DeploymentButton .deployment-lamp {
   position: absolute; left: 13px; top: 50%; width: 11px; height: 11px; transform: translateY(-50%);
   border-radius: 50%; transition: background .15s, box-shadow .15s;
 }
