@@ -75,7 +75,7 @@ DEV_EVENT_COUNTDOWN = 25.0
 
 DEV_EVENT_LIFECYCLE = {
     "formDuration": 20.0,
-    "touchdownDuration": 8.0,
+    "touchdownDuration": 16.0,
     "matureDuration": 840.0,
     "weakenDuration": 8.0,
     "liftDuration": 8.0,
@@ -410,7 +410,7 @@ def build_tornado(tornado_class: dict, x: float, z: float,
         speed=random.uniform(TORNADO_SPEED_MIN, TORNADO_SPEED_MAX),
         spin_direction=random.choice([-1, 1]),
         form_duration=random.uniform(10, 16) * form_scale,
-        touchdown_duration=random.uniform(5, 8),
+        touchdown_duration=random.uniform(12, 18),
         mature_duration=random.uniform(*MATURE_DURATION_RANGE) * life_scale,
         weaken_duration=weaken,
         lift_duration=lift,
@@ -547,14 +547,14 @@ class TornadoRoom:
 
         if tornado.state == "forming":
             progress = smoothstep(tornado.state_timer / tornado.form_duration)
-            tornado.touchdown_progress = progress * 0.55
+            tornado.touchdown_progress = progress * 0.25
             if tornado.state_timer >= tornado.form_duration:
                 tornado.state = "touchdown"
                 tornado.state_timer = 0.0
 
         elif tornado.state == "touchdown":
             progress = smoothstep(tornado.state_timer / tornado.touchdown_duration)
-            tornado.touchdown_progress = 0.55 + progress * 0.45
+            tornado.touchdown_progress = 0.25 + progress * 0.75
             if tornado.state_timer >= tornado.touchdown_duration:
                 tornado.state = "mature"
                 tornado.state_timer = 0.0

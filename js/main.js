@@ -906,6 +906,7 @@ const largeDebris = [];
 const MAX_LARGE_DEBRIS = 150;
 const MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME = 10;
 let largeDebrisSpawnsThisFrame = 0;
+const LARGE_DEBRIS_LIE_TIME = 25;
 const HOUSE_CAP = 40;
 const NORTH_CITY_HOUSE_CAP = 25;
 const HOUSE_RESPAWN_INTERVAL = 120;
@@ -2401,6 +2402,14 @@ const farmKit = createFarmKit({
   WORLD_BOUNDS, RING_ROAD_RADIUS, LAKE, RIVER_BANK_OFFSET, WINDMILL_CLUSTER_ANCHORS,
   VILLAGE_CENTERS, LAB_POSITION, INDUSTRIAL_CENTER,
   isPointOnRoad, isPointOnRuralRoad, nearBypass, isRiverOrLakeAt, terrainDistanceToRiver,
+  registerFarmCollider: ({ x, z, halfWidth, halfDepth, rotation = 0 }) => {
+    const object = new THREE.Object3D();
+    object.position.set(x, 0, z);
+    object.rotation.y = rotation;
+    object.userData.collisionHalfWidth = halfWidth;
+    object.userData.collisionHalfDepth = halfDepth;
+    structures.push({ object, type: 'farmCollider', collisionOnly: true, destroyed: false });
+  },
   registerDirtTrack: (points, width) => {
     for (let i = 0; i < points.length - 1; i++) {
       const a = points[i], b = points[i + 1];
@@ -2532,7 +2541,7 @@ function createLargeDebris(position, strength) {
     debris.userData.velocity = new THREE.Vector3(THREE.MathUtils.randFloatSpread(8 * strength), THREE.MathUtils.randFloat(8, 18) * strength, THREE.MathUtils.randFloatSpread(8 * strength));
     debris.userData.spin = new THREE.Vector3(THREE.MathUtils.randFloatSpread(10), THREE.MathUtils.randFloatSpread(10), THREE.MathUtils.randFloatSpread(10));
     scene.add(debris);
-    largeDebris.push({ mesh: debris, life: THREE.MathUtils.randFloat(4, 7) });
+    largeDebris.push({ mesh: debris, life: THREE.MathUtils.randFloat(4, 7), grounded: false, groundTimer: 0 });
     largeDebrisSpawnsThisFrame++;
   }
 }
@@ -2557,7 +2566,7 @@ function createHouseDebris(building, tornado) {
     fragment.userData.spin = new THREE.Vector3(THREE.MathUtils.randFloatSpread(8), THREE.MathUtils.randFloatSpread(8), THREE.MathUtils.randFloatSpread(8));
     fragment.userData.tornado = tornado;
     scene.add(fragment);
-    largeDebris.push({ mesh: fragment, life });
+    largeDebris.push({ mesh: fragment, life, grounded: false, groundTimer: 0 });
     largeDebrisSpawnsThisFrame++;
   }
   const floors = 2;
@@ -2586,11 +2595,16 @@ function createHouseDebris(building, tornado) {
 function updateLargeDebris(dt) {
   for (let i = largeDebris.length - 1; i >= 0; i--) {
     const piece = largeDebris[i];
-    piece.life -= dt;
     const debrisTornado = piece.mesh.userData.tornado;
     const stormIsActive = debrisTornado && tornadoes.includes(debrisTornado);
-    if (debrisTornado && !stormIsActive) piece.life = 0;
-    if (stormIsActive) {
+    if (piece.grounded) {
+      piece.groundTimer += dt;
+      if (piece.groundTimer >= LARGE_DEBRIS_LIE_TIME) piece.life = 0;
+    } else {
+      piece.life -= dt;
+      if (debrisTornado && !stormIsActive) piece.life = LARGE_DEBRIS_LIE_TIME;
+    }
+    if (!piece.grounded && stormIsActive) {
       // Reuse the shared wind model so debris matches the funnel's actual
       // tangential + suction + updraft + turbulence field. The helper returns
       // m/s-scale wind; blend it as acceleration toward that wind so pieces
@@ -2603,18 +2617,20 @@ function updateLargeDebris(dt) {
       toTornado.y = 0;
       const distance = toTornado.length();
       if (distance <= Math.max(2, debrisTornado.coreRadius * 0.65)) piece.life = 0;
-    } else {
+    } else if (!piece.grounded) {
       piece.mesh.userData.velocity.y -= 18 * dt;
     }
-    piece.mesh.position.addScaledVector(piece.mesh.userData.velocity, dt);
-    piece.mesh.rotation.x += piece.mesh.userData.spin.x * dt;
-    piece.mesh.rotation.y += piece.mesh.userData.spin.y * dt;
-    piece.mesh.rotation.z += piece.mesh.userData.spin.z * dt;
-    if (!stormIsActive && piece.mesh.position.y <= 0.15) {
-      piece.mesh.position.y = 0.15;
-      piece.mesh.userData.velocity.y = Math.abs(piece.mesh.userData.velocity.y) * 0.35;
-      piece.mesh.userData.velocity.x *= 0.7;
-      piece.mesh.userData.velocity.z *= 0.7;
+    if (!piece.grounded) {
+      piece.mesh.position.addScaledVector(piece.mesh.userData.velocity, dt);
+      piece.mesh.rotation.x += piece.mesh.userData.spin.x * dt;
+      piece.mesh.rotation.y += piece.mesh.userData.spin.y * dt;
+      piece.mesh.rotation.z += piece.mesh.userData.spin.z * dt;
+      if (!stormIsActive && piece.mesh.position.y <= 0.15) {
+        piece.mesh.position.y = 0.15;
+        piece.mesh.userData.velocity.set(0, 0, 0);
+        piece.grounded = true;
+        piece.groundTimer = 0;
+      }
     }
     if (piece.life <= 0) {
       scene.remove(piece.mesh);
@@ -3207,8 +3223,10 @@ function updateWeather(dt) {
   updateSunsetSky(dt);  
   const stormBlend=Math.max(rainAmount,rainStormAmount*0.7);
   scene.fog.color.lerpColors(daySkyColor,stormSkyColor,stormBlend);
-  scene.fog.near = THREE.MathUtils.lerp(140, 80, stormBlend);
-  scene.fog.far  = THREE.MathUtils.lerp(700, 360, stormBlend);
+  // Keep the foreground clear while adding a subtle atmospheric haze to the
+  // distant landscape. Storm fog still takes over progressively at close range.
+  scene.fog.near = THREE.MathUtils.lerp(190, 80, stormBlend);
+  scene.fog.far  = THREE.MathUtils.lerp(1050, 360, stormBlend);
   let supTarget = 0, hpTarget = 0, hpFogTarget = 0, supCoverTarget = 0;
   const px = vehicle.position.x, pz = vehicle.position.z;
   for (const c of localStorm.getCells()) {
@@ -4993,11 +5011,10 @@ function updateDom3DeploymentButton() {
   if (!dom3DeploymentButton) return;
   if (currentTierIndex !== DOM3_TIER_INDEX) { dom3DeploymentButton.style.display = 'none'; return; }
   dom3DeploymentButton.style.display = 'block';
-  const T = DEV_DEPLOY_TIME, p = dom3DeploymentProgress;
   if (dom3DeploymentState === 'retracted') setDeploymentButtonState(dom3DeploymentButton, !engineStarted ? 'START ENGINE' : deployBlocked ? 'STOP TO DEPLOY' : 'DOM3 OFF', 'retracted', !engineStarted || deployBlocked);
-  else if (dom3DeploymentState === 'deploying') setDeploymentButtonState(dom3DeploymentButton, `DOM3 ARMING ${Math.ceil(T - p * T)}s`, 'transitioning', true);
+  else if (dom3DeploymentState === 'deploying') setDeploymentButtonState(dom3DeploymentButton, `DOM3 ARMING ${Math.ceil(DEV_DEPLOY_TIME - dom3DeploymentProgress * DEV_DEPLOY_TIME)}s`, 'transitioning', true);
   else if (dom3DeploymentState === 'deployed') setDeploymentButtonState(dom3DeploymentButton, 'DOM3 ON', 'deployed', false);
-  else if (dom3DeploymentState === 'retracting') setDeploymentButtonState(dom3DeploymentButton, `DOM3 DISARMING ${Math.ceil(p * T)}s`, 'transitioning', true);
+  else if (dom3DeploymentState === 'retracting') setDeploymentButtonState(dom3DeploymentButton, `DOM3 DISARMING ${Math.ceil(dom3DeploymentProgress * DEV_DEPLOY_TIME)}s`, 'transitioning', true);
 }
 
 const remotePlayerRenderer = createRemotePlayerRenderer(scene, {
@@ -5270,6 +5287,7 @@ function applyVehicleTier(index) {
     updateAIVDeploymentButton();
     updateChaserDeploymentButton();
     updateDevDeploymentButton();
+    updateDom3DeploymentButton();
     chaserDeploymentState='retracted';
     chaserDeploymentProgress=0;
     chaserPassiveTimer=0;
@@ -5350,6 +5368,7 @@ function applyVehicleTier(index) {
     if (deployDom3Armor) deployDom3Armor.visible = false;
   }
   updateDevDeploymentButton();
+  updateDom3DeploymentButton();
   if (probeInventoryUiReady) {
     renderProbeInventory();
     const shop = document.getElementById('probeShop');
@@ -5456,9 +5475,13 @@ function getTornadoVehicleDamage(tornado, inDangerZone) {
     return (tiv?.deployed?.[inDangerZone ? 'core' : 'nearby'] ?? 0) * (devDeploymentState === 'deployed' ? 0.25 : 0.5);
   }
   if (currentTierIndex === DOM3_TIER_INDEX) {
-  const tiv = TORNADO_VEHICLE_DAMAGE[tornado.class.name]?.tiv;
-  return (tiv?.[dom3DeploymentState === 'deployed' ? 'deployed' : 'undeployed']?.[inDangerZone ? 'core' : 'nearby'] ?? 0) * 0.5;
-}
+    const damageTable = TORNADO_VEHICLE_DAMAGE[tornado.class.name];
+    const state = dom3DeploymentState === 'deployed' ? 'deployed' : 'undeployed';
+    const zone = inDangerZone ? 'core' : 'nearby';
+    const tiv1Damage = damageTable?.aiv?.[state]?.[zone] ?? 0;
+    const tiv2Damage = damageTable?.tiv?.[state]?.[zone] ?? 0;
+    return (tiv1Damage + tiv2Damage) / 2;
+  }
 const efTable = TORNADO_VEHICLE_DAMAGE[tornado.class.name];
   if (!efTable) {
     const legacyTable = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
@@ -5867,8 +5890,11 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
     funnel.scale.set(1.5, 1, 1.5);
     tornadoDust.scale.set(1.8, 1, 1.8);
     haze.scale.set(2, 2, 2);
-    hpShroud = new THREE.Mesh(new THREE.CylinderGeometry(72, 48, 90, 48, 12, true), buildRainShroudMaterial(seed + 5));
-    hpShroud.position.y = 44;
+    // Keep the HP rain/fog wrap aligned with the funnel's 125 m source
+    // geometry. Its local center and height must match the funnel so the
+    // effect does not stop below or extend above the visible tornado.
+    hpShroud = new THREE.Mesh(new THREE.CylinderGeometry(72, 48, 125, 48, 12, true), buildRainShroudMaterial(seed + 5));
+    hpShroud.position.y = funnel.position.y;
     hpShroud.renderOrder = 4;
     group.add(hpShroud);
   }
@@ -5901,7 +5927,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   });
  
   const formDuration = THREE.MathUtils.randFloat(10, 16) * (tornadoClass.size < 1 ? 0.6 : 1);
-  const touchdownDuration = THREE.MathUtils.randFloat(5, 8);
+  const touchdownDuration = THREE.MathUtils.randFloat(12, 18);
   const matureDuration = THREE.MathUtils.randFloat(300, 420);
   const weakenDuration = THREE.MathUtils.randFloat(3, 6);
   const liftDuration = THREE.MathUtils.randFloat(4, 7);
@@ -6685,7 +6711,7 @@ function vortexFalloff(distance, coreRadius, outerRadius) {
 const isOnBypassDeck = () => vehicle.position.y > BYPASS.deckY - 3;
 function resolveBuildingCollision(){
   for(const s of structures){
-    if((s.type!=='building'&&s.type!=='laboratory')||s.destroyed)continue;
+    if((s.type!=='building'&&s.type!=='laboratory'&&!s.collisionOnly)||s.destroyed)continue;
     const b=s.object;
     resolveVehicleBox(
       vehicle,
@@ -6977,6 +7003,12 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
     dt, tier: currentTierIndex, groundY, mu: onRoad ? 0.9 : 0.72,
     locked, parked: false, deployProgress, maxHealth: vehicle.maxHealth, deployed
   });
+  const dom3MovementLocked = currentTierIndex === DOM3_TIER_INDEX && dom3DeploymentState !== 'retracted';
+  if (dom3MovementLocked) {
+    vehicle.velocity = 0;
+    vehicle.externalVelocity.x = 0;
+    vehicle.externalVelocity.z = 0;
+  }
 
   // tornadoPhysics owns gravity, wind, traction, lift, tipping, and external velocity.
   vehicle.externalVelocity.y -= 9.81 * dt;
@@ -7126,6 +7158,10 @@ function updateTornadoVisuals(tornado, dt) {
   const spawnScale = (tornado.state === 'forming' || tornado.state === 'touchdown') ? cloudStrength : 1;
   const bfs = tornado.baseFunnelScale ?? tornado.funnel.scale;
   tornado.funnel.scale.set(bfs.x * spawnScale, bfs.y * spawnScale, bfs.z * spawnScale);
+  if (tornado.hpShroud) {
+    tornado.hpShroud.position.y = tornado.funnel.position.y;
+    tornado.hpShroud.scale.y = tornado.funnel.scale.y;
+  }
   if (tornado.cloudShells) {
     const spinScale = 0.3 + tornado.class.size * 0.15;
     const shellCount = tornado.cloudShells.length - 1;
@@ -7311,13 +7347,13 @@ function updateTornadoLifecycle(tornado, dt) {
   switch (tornado.state) {
     case 'forming': {
       const t = THREE.MathUtils.clamp(tornado.stateTimer / tornado.formDuration, 0, 1);
-      tornado.touchdownProgress = THREE.MathUtils.smoothstep(t, 0, 1) * 0.55;
+      tornado.touchdownProgress = THREE.MathUtils.smoothstep(t, 0, 1) * 0.25;
       if (tornado.stateTimer >= tornado.formDuration) { tornado.state = 'touchdown'; tornado.stateTimer = 0; }
       break;
     }
     case 'touchdown': {
       const t = THREE.MathUtils.clamp(tornado.stateTimer / tornado.touchdownDuration, 0, 1);
-      tornado.touchdownProgress = 0.55 + THREE.MathUtils.smoothstep(t, 0, 1) * 0.45;
+      tornado.touchdownProgress = 0.25 + THREE.MathUtils.smoothstep(t, 0, 1) * 0.75;
       if (tornado.stateTimer >= tornado.touchdownDuration) { tornado.state = 'mature'; tornado.stateTimer = 0; tornado.touchdownProgress = 1; }
       break;
     }
@@ -7996,6 +8032,34 @@ function updateBuildingLOD(){
     if(farDetails)for(const object of farDetails)object.visible=showFarDetails;
   }
 }
+function updateFarmLOD(){
+  const cameraPosition=vehicleGroup.position;
+  const scale=renderDistanceMultiplier;
+  for(const plot of FARM_PLOTS){
+    const group=plot.group;
+    if(!group)continue;
+    const dx=group.position.x-cameraPosition.x,dz=group.position.z-cameraPosition.z,distanceSq=dx*dx+dz*dz;
+    const cullDistance=(group.userData.lodCullDistance||900)*scale;
+    group.visible=distanceSq<=cullDistance*cullDistance;
+    if(!group.visible)continue;
+    const details=group.userData.lodDetails;
+    if(!details?.length)continue;
+    const detailDistance=(group.userData.lodDistance||220)*scale;
+    const farDistance=(group.userData.lodFarDistance||420)*scale;
+    const showDetails=distanceSq<=detailDistance*detailDistance;
+    const showFarDetails=distanceSq<=farDistance*farDistance;
+    for(const object of details)object.visible=showDetails||(!object.isInstancedMesh&&showFarDetails);
+  }
+  for(const list of [FARMSTEADS,WATER_TANKS]){
+    for(const feature of list){
+      const group=feature.group;
+      if(!group)continue;
+      const dx=group.position.x-cameraPosition.x,dz=group.position.z-cameraPosition.z;
+      const cullDistance=(group.userData.lodCullDistance||800)*scale;
+      group.visible=dx*dx+dz*dz<=cullDistance*cullDistance;
+    }
+  }
+}
 
 const speedoEls={needle:document.getElementById("speedoNeedle"),max:document.getElementById("speedMax")};
 let speedoLastAngle=null;
@@ -8266,6 +8330,7 @@ function animate() {
   if (LAB_DISH_YAW) LAB_DISH_YAW.rotation.y += dt * 0.25;
   updateStructures(dt);
   updateBuildingLOD();
+  updateFarmLOD();
   furniture.update(dt);
   updateStreetLamps(dt);
   updateStreetLampGroundLighting(dt);

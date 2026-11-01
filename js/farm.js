@@ -10,7 +10,7 @@ export function createFarmKit(deps) {
     RIVER_BANK_OFFSET, WINDMILL_CLUSTER_ANCHORS, VILLAGE_CENTERS,
     LAB_POSITION, INDUSTRIAL_CENTER, isPointOnRoad, isPointOnRuralRoad,
     nearBypass, isRiverOrLakeAt, terrainDistanceToRiver,
-    registerDirtTrack = () => {} } = deps;
+    registerDirtTrack = () => {}, registerFarmCollider = () => {} } = deps;
   const PI = Math.PI;
   const rnd = () => Math.random();
   const rr = (a, b) => a + rnd() * (b - a);
@@ -329,18 +329,20 @@ export function createFarmKit(deps) {
     b.add(new THREE.TorusGeometry(r, 0.03, 4, 32), mk.yellow, 0, y + h, 0, PI / 2, 0, 0);
     b.add(new THREE.TorusGeometry(r, 0.025, 4, 32), mk.yellow, 0, y + h * 0.5, 0, PI / 2, 0, 0);
   };
-  const fenceLine = (b, x1, z1, x2, z2, gap = null, rails = 3) => {
+  const fenceLine = (b, x1, z1, x2, z2, gap = null, rails = 3, registerCollider = null) => {
     const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L;
     const segs = gap ? [[0, gap[0]], [gap[1], L]] : [[0, L]];
     for (const [s0, s1] of segs) {
       if (s1 - s0 < 0.5) continue;
       const a = [x1 + ux * s0, z1 + uz * s0], c = [x1 + ux * s1, z1 + uz * s1];
+      registerCollider?.((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (s1 - s0) / 2, 0.3, Math.atan2(uz, ux));
       const n = Math.max(1, Math.round((s1 - s0) / 4));
       for (let i = 0; i <= n; i++) { const t = i / n; b.box(0.14, 1.35, 0.14, mk.post, a[0] + (c[0] - a[0]) * t, 0.67, a[1] + (c[1] - a[1]) * t); }
       for (let r = 0; r < rails; r++) { const y = 0.45 + r * (0.8 / Math.max(1, rails - 1)); b.bar([a[0], y, a[1]], [c[0], y, c[1]], 0.014, mk.wire, 3); }
     }
   };
-  const tree = (b, x, z, s = 1) => {
+  const tree = (b, x, z, s = 1, registerCollider = null) => {
+    registerCollider?.(x, z, 0.42 * s, 0.42 * s, 0);
     b.cyl(0.2 * s, 0.3 * s, 2.4 * s, mk.trunk, x, 1.2 * s, z, 6);
     if (rnd() < 0.55) {
       b.add(new THREE.ConeGeometry(2.1 * s, 5 * s, 8), mk.pine, x, 4.4 * s, z);
@@ -558,6 +560,16 @@ export function createFarmKit(deps) {
     const rw = width - HEAD_X * 2, rd = depth - HEAD_Z * 2;
     const planted = !!CROP_DEFS[kind] && kind !== 'tuft';
     const isMeadow = kind === 'meadow';
+    const registerCollider = (x, z, halfWidth, halfDepth, yaw = 0) => {
+      const c = Math.cos(rotation), s = Math.sin(rotation);
+      registerFarmCollider({
+        x: center.x + x * c - z * s,
+        z: center.y + x * s + z * c,
+        halfWidth,
+        halfDepth,
+        rotation: rotation + yaw
+      });
+    };
 
     group.add(flatMesh(planeUV(new THREE.PlaneGeometry(width, depth), (x, y) => [x / 8, y / 8]), isMeadow ? mk.meadow : mk.headland, 0, 0, 0));
 
@@ -603,8 +615,8 @@ export function createFarmKit(deps) {
 
     const b = kit(group);
     const gateAt = rr(8, Math.max(9, width - 14));
-    if (rnd() < 0.85) fenceLine(b, -width / 2, depth / 2, width / 2, depth / 2, [gateAt, gateAt + 6]);
-    if (rnd() < 0.7) fenceLine(b, -width / 2, -depth / 2, width / 2, -depth / 2);
+    if (rnd() < 0.85) fenceLine(b, -width / 2, depth / 2, width / 2, depth / 2, [gateAt, gateAt + 6], 3, registerCollider);
+    if (rnd() < 0.7) fenceLine(b, -width / 2, -depth / 2, width / 2, -depth / 2, null, 3, registerCollider);
     if (rnd() < 0.85) {
       const gx = -width / 2 + gateAt, gz = depth / 2;
       for (const s of [0, 6]) { b.box(0.26, 1.7, 0.26, mk.post, gx + s, 0.85, gz); }
@@ -615,20 +627,46 @@ export function createFarmKit(deps) {
     }
     if (rnd() < 0.55) {
       const side = rnd() < 0.5 ? -1 : 1;
-      for (let z = -depth / 2 + 3; z < depth / 2 - 2; z += rr(5, 7)) tree(b, side * (width / 2 - 1.3), z + rr(-1, 1), rr(0.85, 1.25));
+      for (let z = -depth / 2 + 3; z < depth / 2 - 2; z += rr(5, 7)) tree(b, side * (width / 2 - 1.3), z + rr(-1, 1), rr(0.85, 1.25), registerCollider);
     }
-    for (let i = 0; i < 3; i++) if (rnd() < 0.5) b.add(new THREE.IcosahedronGeometry(rr(0.3, 0.7), 0), mk.rock, rr(-width / 2 + 1, width / 2 - 1), 0.2, (rnd() < 0.5 ? -1 : 1) * (depth / 2 - 0.6), rnd(), rnd(), rnd());
-    if (planted && width >= 100 && depth >= 70 && rnd() < 0.65) irrigator(b, rr(-width / 4, width / 4), depth);
-    if (planted && kind !== 'soy' && rnd() < 0.35) scarecrow(b, rr(-rw / 3, rw / 3), rr(-rd / 3, rd / 3));
-    if (rnd() < 0.3) tractor(b, (rnd() < 0.5 ? -1 : 1) * (width / 2 - 1.5), rr(-depth / 3, depth / 3), PI / 2 * (rnd() < 0.5 ? 1 : -1), rnd() < 0.5 ? mk.jdGreen : mk.massRed);
+    for (let i = 0; i < 3; i++) if (rnd() < 0.5) {
+      const rx = rr(-width / 2 + 1, width / 2 - 1), rz = (rnd() < 0.5 ? -1 : 1) * (depth / 2 - 0.6);
+      b.add(new THREE.IcosahedronGeometry(rr(0.3, 0.7), 0), mk.rock, rx, 0.2, rz, rnd(), rnd(), rnd());
+      registerCollider(rx, rz, 0.45, 0.45);
+    }
+    if (planted && width >= 100 && depth >= 70 && rnd() < 0.65) {
+      const ix = rr(-width / 4, width / 4);
+      irrigator(b, ix, depth);
+      registerCollider(ix, 0, 1.8, depth / 2);
+    }
+    if (planted && kind !== 'soy' && rnd() < 0.35) {
+      const sx = rr(-rw / 3, rw / 3), sz = rr(-rd / 3, rd / 3);
+      scarecrow(b, sx, sz);
+      registerCollider(sx, sz, 0.35, 0.35);
+    }
+    if (rnd() < 0.3) {
+      const tx = (rnd() < 0.5 ? -1 : 1) * (width / 2 - 1.5), tz = rr(-depth / 3, depth / 3), ty = PI / 2 * (rnd() < 0.5 ? 1 : -1);
+      tractor(b, tx, tz, ty, rnd() < 0.5 ? mk.jdGreen : mk.massRed);
+      registerCollider(tx, tz, 1.4, 2.5, ty);
+    }
     if (isMeadow || kind === 'fallow') {
       const nb = 3 + Math.floor(rnd() * 5);
       for (let i = 0; i < nb; i++) {
         const bx = rr(-width / 2 + 4, width / 2 - 4), bz = rr(-depth / 2 + 4, depth / 2 - 4), yaw = rnd() * PI, wr = rnd() < 0.35;
-        if (rnd() < 0.3) baleStack(b, bx, bz, yaw, wr); else roundBale(b, bx, bz, yaw, wr);
+        if (rnd() < 0.3) {
+          baleStack(b, bx, bz, yaw, wr);
+          registerCollider(bx, bz, 1.1, 1.1, yaw);
+        } else {
+          roundBale(b, bx, bz, yaw, wr);
+          registerCollider(bx, bz, 0.8, 0.8, yaw);
+        }
       }
     }
     b.flush();
+    group.userData.lodDetails = group.children.slice(1);
+    group.userData.lodDistance = 220;
+    group.userData.lodFarDistance = 420;
+    group.userData.lodCullDistance = 900;
     scene.add(group);
     FARM_PLOTS.push({ group, center: new THREE.Vector2(center.x, center.y), width, depth, rotation, crop: kind });
   }
@@ -883,6 +921,7 @@ export function createFarmKit(deps) {
     for (let z = -20; z <= 22; z += rr(5.5, 7)) tree(S, -29 + rr(-1, 1), z, rr(0.9, 1.4));
     tree(S, 23, 11, 1.7); tree(S, 4, 22, 1.5); tree(S, 18, 24, 1.3);
     S.flush();
+    yard.userData.lodCullDistance = 850;
 
     FARMSTEADS.push({ group: yard, x: sx, z: sz, radius: 40 * scale, collisionRadius: 0.2, destroyed: false });
     return yard;
@@ -923,6 +962,7 @@ export function createFarmKit(deps) {
     ladder(b, -0.8, 2.45, 0.2, tb + 0.7, 0, true);
     b.plane(1.6, 0.4, mk.tankSign, 0, tb + 1.9, 2.07);
     b.flush();
+    g.userData.lodCullDistance = 650;
     WATER_TANKS.push({ group: g, destroyed: false, collisionRadius: 2.6 * scale });
     return g;
   }
@@ -969,6 +1009,7 @@ export function createFarmKit(deps) {
     const rutWidth = Math.min(0.72, width * 0.12), rutOffset = width * 0.22;
     makeRibbon(rutWidth, -rutOffset, 0.061, offroadRutMat, 4);
     makeRibbon(rutWidth, rutOffset, 0.061, offroadRutMat, 4);
+    group.userData.lodCullDistance = 850;
     scene.add(group);
     return group;
   }
