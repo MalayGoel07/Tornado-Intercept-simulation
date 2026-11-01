@@ -16,7 +16,8 @@ import * as THREE from 'three';
 import { CLOUD_NOISE_GLSL } from './cloudNoise.js';
 
 const TUNE = {
-  funnelHeight: 125, minBase: 165, shelfClear: 165,   // shelfClear: min height of the lowest shelf bottom above ground
+  funnelHeight: 156, minBase: 145, shelfClear: 125,
+  shelfBottomOffset: 115, funnelClearance: 12,        // lowest rotating shelf surface relative to its deck anchor
   alongRadiusScale: 1.3, crossRadiusScale: 0.85,
   wallRadiusFrac: 0.20,
   spin: 0.10, follow: 1.2,
@@ -243,8 +244,16 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
       const growth = THREE.MathUtils.smoothstep(c.intensity, 0.02, 0.58);   // developing -> mature envelope
       const s = c.hasTornado ? Math.max(1, getTornadoSize(c)) : 1 + 0.8 * wall;
       const funnelTop = c.hasTornado && getTornadoHeight ? getTornadoHeight(c) : TUNE.funnelHeight * s;
-      const matureBase = Math.max(TUNE.minBase, funnelTop * 1.15 + 20, TUNE.shelfClear + 115);
-      const targetBase = THREE.MathUtils.lerp(TUNE.minBase * 0.72, matureBase, growth);
+      const matureBase = Math.max(
+        TUNE.minBase,
+        funnelTop + TUNE.shelfBottomOffset + TUNE.funnelClearance,
+        TUNE.shelfClear + TUNE.shelfBottomOffset
+      );
+      const targetBase = THREE.MathUtils.lerp(
+        Math.max(TUNE.minBase * 0.72, funnelTop * 0.72 + TUNE.shelfBottomOffset),
+        matureBase,
+        growth
+      );
       const targetR = Math.max(1, c.radius) * TUNE.radiusScale * growth;
       if (rig.fresh) { rig.base = targetBase; rig.R = targetR; rig.fresh = false; }
       const k = 1 - Math.exp(-dt * TUNE.follow);

@@ -5104,7 +5104,7 @@ const cellCloudRig = createCellCloudRig({
     const tornado = cell.tornadoRef || (cell.tornadoId != null
       ? tornadoes.find((t) => String(t.serverId) === String(cell.tornadoId))
       : null);
-    return tornado?.visualHeight ?? (85 * (tornado?.evolutionSize ?? cell.tornadoSize ?? 1));
+    return tornado?.visualHeight ?? (106 * (tornado?.evolutionSize ?? cell.tornadoSize ?? 1));
   },
   getTornadoSize: (cell) => {
     const tornado = cell.tornadoRef || (cell.tornadoId != null
@@ -5795,12 +5795,12 @@ function createTornadoSubVortices(tornadoClass, parentGroup, appearanceType = 'c
     : 0;
   const list = [];
   if (!parentGroup || count === 0) return list;
-  const subFunnelGeometry = createFunnelGeometry({ top: 5.1, bottom: 1.4, height: 122, segments: 36 });
+  const subFunnelGeometry = createFunnelGeometry({ top: 5.1, bottom: 1.4, height: 153, segments: 36 });
   for (let i = 0; i < count; i++) {
     const seed = Math.random() * 500;
     const funnelMaterial = buildFunnelMaterial({colorTop: 0x707477, colorBottom: 0x64686b,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
-    funnel.position.y = 61;
+    funnel.position.y = 76.5;
     funnel.castShadow = true;
     funnel.receiveShadow = false;
     parentGroup.add(funnel);
@@ -7139,9 +7139,13 @@ function updateTornadoVisuals(tornado, dt) {
     u.uOpacity.value = 0.8 * tornado.touchdownProgress * Math.pow(1 - tornado.liftProgress, 0.7);
     tornado.hpShroud.rotation.y += dt * 0.5 * tornado.spinDirection;
   }
-  // Keep the funnel grounded while it forms. Clipping its lower 90% made
-  // newly scaled tornadoes appear to hang high above the terrain.
-  const bottomFrac = tornado.liftProgress;
+  // Reveal the funnel downward from the cloud during touchdown. Previously
+  // only lifting clipped the lower section, so every tornado appeared
+  // ground-connected as soon as its mesh was created.
+  const bottomFrac = Math.max(
+    THREE.MathUtils.clamp(tornado.liftProgress, 0, 1),
+    1 - THREE.MathUtils.clamp(tornado.touchdownProgress, 0, 1)
+  );
   const outerU = tornado.funnel.material.uniforms;
   outerU.uTime.value = tornado.age;
   outerU.uBottomFrac.value = bottomFrac;
@@ -7302,7 +7306,10 @@ function updateTornado(dt) {
       if (tornado.subVortices?.length) {
         const isMajorTornado = tornado.class.size >= 1.25;
         const lifecycleFactor = THREE.MathUtils.lerp(0.4, 1, tornado.lifecycleStrength);
-        const bottomFrac = tornado.liftProgress;
+        const bottomFrac = Math.max(
+          THREE.MathUtils.clamp(tornado.liftProgress, 0, 1),
+          1 - THREE.MathUtils.clamp(tornado.touchdownProgress, 0, 1)
+        );
         for (let v = 0; v < tornado.subVortices.length; v++) {
           const vortex = tornado.subVortices[v];
           vortex.angle += dt * vortex.orbitSpeed * tornado.spinDirection;
