@@ -1,237 +1,153 @@
 # Tornado Interceptor
 
-A browser-based tornado interception game built with Three.js, a static front-end, and a FastAPI realtime backend. The project blends a stylized weather simulation, vehicle progression, probe deployment, and online player save/login flow into a single playable experience.
+**Tornado Interceptor** is a browser-based Three.js storm-chasing game. Drive an interceptor through a procedurally generated world, track supercells on the radar, deploy probes, collect readings, upgrade vehicles, and survive tornadoes and severe weather.
 
-This repo is a "vibe-coded" storm-chasing prototype with a live game world, persistent player data, world generation, and multiplayer-ready networking hooks.
+The front end is a static ES-module application with no build step. A FastAPI/MongoDB service provides player accounts, save data, world seeding, and a Socket.IO realtime game world.
 
-## Highlights
+## Features
 
-- Driveable interceptor / chase vehicle with acceleration, turning, braking, and damage states
-- Procedural storm fields with multiple tornado intensity classes (EF1–EF5) and appearance types
-- Coin-based progression and garage upgrades
-- Probe system with different probe types and radar support
-- World map with roads, buildings, rural areas, bridge routes, and a large playable area
-- Login / account creation flow backed by FastAPI + MongoDB
-- Real-time backend for world seed, player state, and socket-based game data
+- Driveable vehicles with acceleration, steering, braking, damage, fuel, lights, and engine controls
+- Vehicle progression through the Sedan, Probe-Truck, TIV-1, TIV-2, Dow-6, DOM3, and developer vehicles
+- Garage upgrades, probe shop, repair shops, fuel stations, radar, minimap, and full-screen mode
+- Procedural cities, villages, farms, industrial areas, roads, bridges, rivers, a lake, and rural routes
+- Dynamic day/night lighting, stars, rain, clouds, lightning, thunder, wind dust, debris, and storm audio
+- EF1-EF5 tornadoes with forming, touchdown, mature, weakening, lifting, and dissipating phases
+- Tornado evolution, supercell storm cells, tornado families, multiple-vortex appearances, and developer events
+- Probe types including Dot-1, Dot-5, Twist-X, and Radar, with exposure-based readings and rewards
+- Optional multiplayer synchronization for players, tornadoes, probes, weather, and storm cells
 
-## Project structure
+## Repository layout
 
 ```text
 .
-├── README.md
-├── index.html                 # landing screen / login screen
-├── start.html                 # main gameplay shell
-├── tutorial.html              # tutorial/instructions page
-├── css/
-│   ├── start.css
-│   ├── style.css
-│   └── tutorial.css
+├── index.html                 # login / landing page
+├── start.html                 # game HUD and gameplay page
+├── tutorial.html              # in-game field manual
+├── css/                       # page and HUD styles
 ├── js/
-│   ├── api.js                 # backend API helpers
-│   ├── main.js                # core game logic and world simulation
-│   ├── start.js               # animated title screen and login flow
-│   ├── buildings.js
-│   ├── DevEvent.js
-│   ├── Fuel.js
-│   ├── hud.js
-│   ├── industrial.js
-│   ├── network.js
-│   ├── probeResearch.js
-│   ├── radarMap.js
-│   ├── remotePlayers.js
-│   ├── remoteProbes.js
-│   ├── repairShop.js
-│   ├── roads.js
-│   ├── streetFurniture.js
-│   ├── tutorial.js
-│   └── vehicles/
-│       ├── MIV3.js
-│       └── TIV2.js
-├── audio/
-│   ├── car_driving.wav
-│   ├── car_ignition.wav
-│   ├── close-t2.wav
-│   ├── dev_event_alarm.wav
-│   ├── dev_event_radio.wav
-│   ├── rain.wav
-│   ├── t1.wav
-│   ├── tornado.mp3
-│   ├── tornadoMobile.mp3
-│   └── tornadoReport.mp3
-├── fastapi-server/
-│   ├── .env.example
-│   ├── requirements.txt
-│   ├── Procfile
-│   └── app/
-│       ├── __init__.py
-│       ├── database.py
-│       ├── main.py
-│       ├── models.py
-│       ├── realtime/
-│       │   ├── __init__.py
-│       │   ├── game_state.py
-│       │   ├── probe_state.py
-│       │   ├── socket_server.py
-│       │   ├── tornado_state.py
-│       │   └── weather.py
-│       └── routes/
-│           ├── __init__.py
-│           ├── player.py
-│           └── world.py
-└── .gitignore
+│   ├── main.js                # Three.js scene, world, vehicles, storms, HUD, and game loop
+│   ├── api.js                 # player API and autosave helpers
+│   ├── network.js             # Socket.IO multiplayer client
+│   ├── supercell/             # storm-cell, tornado, cloud, and physics systems
+│   ├── vehicles/              # vehicle models and deployment systems
+│   └── ...                    # probes, radar, buildings, roads, fuel, repair, and UI systems
+├── audio/                     # vehicle, rain, tornado, thunder, and alert audio
+└── fastapi-server/
+    ├── requirements.txt
+    ├── .env.example
+    └── app/
+        ├── main.py            # FastAPI app, CORS, lifespan tasks, and Socket.IO mount
+        ├── database.py        # MongoDB connection and indexes
+        ├── models.py          # player, vehicle, probe, and auth models
+        ├── routes/player.py   # account, save, delete, and developer-access routes
+        ├── routes/world.py    # process-lifetime world seed route
+        └── realtime/
+            ├── socket_server.py
+            ├── game_state.py
+            ├── probe_state.py
+            ├── tornado_state.py
+            └── weather.py
 ```
 
-## How to run locally
+## Run locally
 
-### 1) Front-end game
+### Front end
 
-The browser app expects to be served over HTTP, not opened directly from disk. ES modules in the project will fail if opened as `file://`.
-
-Recommended option: VS Code Live Server
-
-1. Open the repo in VS Code
-2. Install the Live Server extension
-3. Right-click `index.html` and choose "Open with Live Server"
-
-Alternative:
+Serve the repository over HTTP; do not open the HTML files directly with `file://`, because the game uses ES modules and an import map.
 
 ```bash
-cd /path/to/Tornado-Intercept-simulation
-python -m http.server 8000
+python -m http.server 8080
 ```
 
-Then open:
+Open <http://localhost:8080/>.
 
-```text
-http://localhost:8000/
-```
+### FastAPI backend
 
-### 2) API / backend server
-
-The game checks its API base URL in `js/api.js`.
-
-For local development, the default is:
-
-```js
-http://127.0.0.1:8000
-```
-
-Start the FastAPI backend:
+The local front end uses `http://127.0.0.1:8000` as its API base URL, so serve the frontend on port `8080` and the backend on port `8000`.
 
 ```bash
 cd fastapi-server
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Populate `.env` with your MongoDB Atlas settings:
+Configure `.env` with MongoDB Atlas credentials:
 
 ```env
 MONGO_USERNAME=your_db_username
 MONGO_PASSWORD=your_db_password
 MONGO_CLUSTER=your-cluster-name.xxxxx.mongodb.net
 MONGO_DB_NAME=tornado_game
-ALLOWED_ORIGINS=http://localhost:8000
+ALLOWED_ORIGINS=http://localhost:8080
 ```
 
-Then run:
+`DEV_USER_IDS` may also be set as a comma-separated allowlist for the developer-friend endpoint. The backend creates a unique `userId` index in MongoDB.
 
-```bash
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
+The deployed frontend API is currently selected automatically by `js/api.js` as `https://vortex-horizon.onrender.com` for non-local hosts.
 
-If you want the frontend to talk to the local backend, keep using the default local API base URL from `js/api.js`.
+## Controls
 
-## Game controls
+| Action | Keyboard / mouse | Touch |
+|---|---|---|
+| Drive and steer | `W`/`S` or arrow keys; `A`/`D` or left/right | On-screen joystick |
+| Brake | Hold `Space` | Brake pedal when shown |
+| Toggle engine | `E` or the HUD button | HUD button |
+| Deploy or retract vehicle armor | `Q` | Deployment HUD button |
+| Drop a probe | Probe button | **DROP PROBE** |
+| Camera | Drag in the viewport | Drag in the viewport |
+| Full screen | Full-screen HUD button | Full-screen HUD button |
+| Open garage / probe shop | HUD action buttons | HUD action buttons |
 
-### Keyboard / mouse
+Interact with gas stations and repair shops when their prompts appear. Fuel is consumed while driving, and tornadoes, lightning, severe weather, collisions, and debris can damage the current vehicle.
 
-- `W / A / S / D` or arrow keys: drive vehicle
-- `Space`: drop a probe
-- `B`: open the garage and buy upgrades
-- `Mouse drag`: rotate camera / look around
-- `Right-click drag`: camera movement in the game viewport
-- `F` / fullscreen button: toggle fullscreen mode (where supported)
+## Storm and world simulation
 
-### Mobile / touch
+The playable world spans approximately `x=-2200..2200` and `z=-1100..3300`. The client runs a ten-minute day/night cycle and renders the terrain, roads, buildings, vegetation, water, weather, storm cells, and tornadoes.
 
-- On-screen joystick: drive and steer
-- Probe button: deploy a probe
-- HUD actions: garage, shop, and toggle menu controls
+The backend maintains up to three primary storm cells and five tornadoes globally. Cells develop, mature, produce tornadoes or rain-only storms, move across the map, emit lightning, and decay. Tornado classes use these server-side selection weights:
 
-## Gameplay overview
+| Class | Weight | Size |
+|---|---:|---:|
+| EF1 | 15 | 1.0 |
+| EF2 | 20 | 1.5 |
+| EF3 | 35 | 2.5 |
+| EF4 | 25 | 4.0 |
+| EF5 | 5 | 6.0 |
 
-The player is a storm chaser operating in a large map with:
+Regular tornado appearances are weighted as cone (40%), wedge (13%), multiple-vortex (27%), or HP (20%). Multiple-vortex tornadoes contain two to five orbiting subvortices. The developer EF6 event is a separate high-EF5 event with a 25-second countdown and a dedicated lifecycle.
 
-- a city/town area
-- farm/rural patches
-- industrial zones
-- roads and bridges
-- several tornado spawns moving across the world
-- coin rewards from successful storm monitoring and probe placement
+## Backend API and realtime protocol
 
-Tornado intensity is represented by EF class:
+### HTTP endpoints
 
-- EF1: low-risk, smaller storm
-- EF2: standard storm encounter
-- EF3: larger and more dangerous
-- EF4: severe storm conditions
-- EF5: extreme storm threat
+- `GET /health` - service health check
+- `POST /api/player/claim` - create a callsign and player save
+- `POST /api/player/login` - authenticate an existing callsign
+- `GET /api/player/{user_id}` - load the authenticated player
+- `PUT /api/player/{user_id}` - save player progression
+- `DELETE /api/player/{user_id}` - delete the authenticated player
+- `PATCH /api/player/{user_id}/dev-access` - update the player's developer vehicle access
+- `PATCH /api/player/{user_id}/dev-friend` - grant developer access when the caller is in `DEV_USER_IDS`
+- `GET /api/world/seed` - return the process-lifetime world seed and server time
 
-The game rewards players for safe storm monitoring and successful probe placement while penalizing poor positioning and sustained exposure to the storm core.
+Callsigns must contain 3-16 letters, numbers, hyphens, or underscores. Passwords must contain at least six characters. Authentication returns a bearer token held in the server process; restarting the backend invalidates active sessions.
 
-### Tornado appearance types
+### Socket.IO
 
-Tornado appearance is independent from EF intensity. An EF1–EF5 tornado can use any of these visual types:
+The realtime server accepts up to six authenticated players. It broadcasts player state at 15 Hz and advances tornado/weather state at 10 Hz. Client/server events cover player movement, tornadoes, storm cells, weather, thunder, probe deployment/removal/finishing, probe reward correction, deployment income, and developer tornado events.
 
-- **Cone**: the standard funnel appearance, narrow at the ground and wider toward the cloud base.
-- **Wedge**: a broad funnel with a larger ground circulation and stronger gameplay damage multiplier.
-- **Multiple-Vortex**: a parent tornado with 2–5 persistent subvortices orbiting around it. Subvortices are visual components and are not separate tornado entities.
+Player saves are autosaved from the client after changes. Money awarded by probe completion and deployment income is credited atomically on the server so stale autosave snapshots do not overwrite those rewards.
 
-For regular tornadoes, the current appearance selection is uniform:
+## Development notes
 
-| Appearance type | Spawn chance |
-|---|---:|
-| Cone | 33% |
-| Wedge | 33% |
-| Multiple-Vortex | 34% |
-
-These are appearance chances, not EF-rating chances. The EF rating is selected separately using the EF1–EF5 class probabilities. Developer EF6 events use the developer-event path and default to the standard cone appearance unless explicitly configured otherwise.
-
-## Backend details
-
-The server includes:
-
-- FastAPI app with CORS enabled
-- MongoDB-backed player storage
-- JWT-like session handling for login auth flow
-- world seed endpoint for map generation consistency
-- socket server and realtime loops for weather and player state updates
-
-Relevant API endpoints include:
-
-- `POST /api/player/claim`
-- `POST /api/player/login`
-- `GET /api/player/{user_id}`
-- `PUT /api/player/{user_id}`
-- `GET /api/world/seed`
-
-## Notes
-
-- The project uses a static HTML/JS front-end and is intended to be served through a browser environment.
-- The sampled world and simulation are intentionally stylized and do not aim to be a realistic weather model.
-- The repo is a prototype / game prototype, with several systems still evolving.
+- Three.js `0.180.0` and its addons are loaded from the CDN import map in the HTML entry pages.
+- The frontend and backend must be served from origins allowed by `ALLOWED_ORIGINS`.
+- The world seed is stable for the lifetime of one backend process; restarting the backend intentionally creates a new generated layout seed.
+- This is a stylized simulation/game prototype, not a meteorological model.
 
 ## License
 
-No explicit license file is included in the repository. If you plan to reuse or distribute this project, confirm the desired licensing terms before publishing or forking it.
-
-## Development status
-
-This project is a functional prototype with a strong game-loop and simulation focus. It is suitable for experimentation, local play, and iterative feature work.
-
----
-
-Original README summary: the project started as a "pure code, no-build-step Three.js prototype" and has since grown into a more complete browser game with a backend login and data layer.
+No license file is currently included. Confirm the intended licensing terms before redistributing or publishing derivatives.
