@@ -46,35 +46,35 @@ export const VEHICLE_PHYSICS = [
     anchor: { type: 'spikes', n: 4, hold: 1.05, pull: 0.1, contact: 0.55, spread: 0.32, slipFrac: 0.38, failScale: 1, baseMul: 1.2 } },
   { name: 'TIV', mass: 15000, L: 6.4, W: 2.7, H: 2.2, cgH: 0.80, cpH: 0.92, Af: 5.0, As: 13.5, Ap: 15.5,
     CdF: 0.50, CdS: 1.10, CdV: 2.60, Cl: 0.05, armor: { thr: 9000, perHP: 12000 }, impact: { e0: 22, perHP: 4 },
-    anchor: { type: 'spikes', n: 4, hold: 2.2, pull: 0.16, contact: 0.55, spread: 0.24, slipFrac: 0.45, failScale: 0.6, baseMul: 1.25 },
+    anchor: { type: 'spikes', n: 4, hold: 2.2, pull: 0.16, contact: 0.55, spread: 0.24, slipFrac: 0.45, failScale: 0.5, baseMul: 1.25 },
     liftMul: 0.7, dragMul: 0.85 },
   { name: 'Dow-6', mass: 8000, L: 8.9, W: 2.9, H: 3.4, cgH: 1.5, cpH: 1.9, Af: 8, As: 24, Ap: 24,
     CdF: 0.70, CdS: 1.30, CdV: 6.40, Cl: 0.30, armor: { thr: 3000, perHP: 7000 }, impact: { e0: 18, perHP: 2.5 },
-    anchor: { type: 'pads', n: 4, hold: 0.60, pull: 0.0, contact: 0.78, spread: 0.08, slipFrac: 0.85, failScale: 0.6, baseMul: 1.6 } },
+    anchor: { type: 'pads', n: 4, hold: 0.60, pull: 0.0, contact: 0.78, spread: 0.08, slipFrac: 0.85, failScale: 0.8, baseMul: 1.6 } },
   { name: 'DIV', mass: 20000, L: 6.4, W: 2.5, H: 2.2, cgH: 0.95, cpH: 1.10, Af: 5.0, As: 13.5, Ap: 15.5,
     CdF: 0.55, CdS: 1.30, CdV: 1.80, Cl: 0.08, armor: { thr: 25000, perHP: 40000 }, impact: { e0: 40, perHP: 14 },
-    anchor: { type: 'spikes', n: 4, hold: 5.0, pull: 0.6, contact: 0.55, spread: 0.25, slipFrac: 0.30, failScale: 0.35, baseMul: 1.5 } },
+    anchor: { type: 'spikes', n: 4, hold: 5.0, pull: 0.6, contact: 0.55, spread: 0.25, slipFrac: 0.30, failScale: 0.15, baseMul: 1.5 } },
   {
   name: 'DOM3',
-  mass: 13000, L: 6.5, W: 2.8, H: 2.2,
+  mass: 12500, L: 6.5, W: 2.8, H: 2.2,
   cgH: 0.85, cpH: 1.00,
   Af: 5.4, As: 14.0, Ap: 16.0,
-  CdF: 0.52, CdS: 1.15, CdV: 2.40, Cl: 0.06,
-  armor: { thr: 8000, perHP: 11000 },
-  impact: { e0: 21, perHP: 3.8 },
+  CdF: 0.52, CdS: 1.15, CdV: 2.60, Cl: 0.06,
+  armor: { thr: 7000, perHP: 10000 },
+  impact: { e0: 20, perHP: 3.6 },
   anchor: {
     type: 'spikes',
     n: 2,
-    hold: 1.5,
+    hold: 1.25,
     pull: 0.12,
     contact: 0.55,
     spread: 0.25,
-    slipFrac: 0.48,
-    failScale: 0.7,
+    slipFrac: 0.45,
+    failScale: 0.75,
     baseMul: 1.20
   },
-  liftMul: 0.75,
-  dragMul: 0.90
+  liftMul: 0.85,
+  dragMul: 0.95
 }
 ];
 for (const p of VEHICLE_PHYSICS) {
