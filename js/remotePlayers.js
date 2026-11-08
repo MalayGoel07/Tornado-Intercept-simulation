@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildTIV, createTIVDeploymentArmor, deployTIVArmor } from './vehicles/TIV2.js';
-import { applyDevInterceptorRainbow, deployDevArmor } from './DevEvent.js';
+import { applyDevInterceptorRainbow, deployDevArmor,addDevTag  } from './DevEvent.js';
 import { deployDom3Armor } from './vehicles/DOM3.js';
 import { buildMIV, deployAIVArms } from './vehicles/MIV3.js';
 
@@ -64,6 +64,10 @@ function buildRemoteBody(tier, builders) {
   if (tier === 5) {
     group.userData.devArmor = group.userData.devDeploymentArmor;
   }
+  if (tier === 6) {
+    group.userData.dom3Armor = group.userData.devDeploymentArmor;
+    group.userData.dom3Body = group.userData.devDeploymentBody;
+  }
   if (tier === 4 && group.userData.applyDeploymentProgress === undefined) {
     const stabilizers = group.children.find((child) => child.userData?.applyDeploymentProgress);
     if (stabilizers) group.userData.applyDeploymentProgress = stabilizers.userData.applyDeploymentProgress;
@@ -82,7 +86,8 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
     2: injectedBuilders[2] || buildMIV,
     3: injectedBuilders[3] || buildTIV,
     4: injectedBuilders[4],
-    5: injectedBuilders[5]
+    5: injectedBuilders[5],
+    6: injectedBuilders[6]
   };
 
   const ghosts = new Map(); // userId -> { group, body, nameplate, lastTier }
@@ -143,10 +148,14 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
         ghost.body.userData.devArmor.visible = true;
         deployDevArmor(ghost.body.userData.devArmor, progress);
       }
-      if (tier === 6 && ghost.body.userData.devArmor) {
+      if (tier === 6 && ghost.body.userData.dom3Armor) {
+        const ud = ghost.body.userData;
         const progress = THREE.MathUtils.clamp(Number(entry.deploymentProgress) || 0, 0, 1);
-        ghost.body.userData.devArmor.visible = true;
-        deployDom3Armor(ghost.body.userData.devArmor, progress);
+        const lower = THREE.MathUtils.smoothstep(progress, 0, 0.2);          // DEV_DEPLOY_LOWERING
+        const armorP = THREE.MathUtils.clamp((progress - 0.2) / 0.8, 0, 1);
+        ud.dom3Armor.visible = true;
+        if (ud.dom3Body) ud.dom3Body.position.y = 0.08 - 0.15 * lower;       // ROAD_SURFACE_Y - LOWER_DISTANCE*lower
+        deployDom3Armor(ud.dom3Armor, armorP);
       }
       if (tier === 4 && ghost.body.userData.applyDeploymentProgress) {
         ghost.body.userData.applyDeploymentProgress(Number(entry.deploymentProgress) || 0);

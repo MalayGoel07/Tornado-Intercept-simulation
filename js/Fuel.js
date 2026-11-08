@@ -14,7 +14,7 @@ const DEFAULT_FUEL_STATS_BY_TIER_NAME = {
   'Probe-Truck': { fuelCapacity: 5000, fuelConsumption: 1.0, fuelPricePerUnit: 1.0, refuelSpeedMultiplier: 1.0 },
   'TIV-1': { fuelCapacity: 8000, fuelConsumption: 1.4, fuelPricePerUnit: 1.4, refuelSpeedMultiplier: 0.8 },
   'TIV-2': { fuelCapacity: 10000, fuelConsumption: 1.5, fuelPricePerUnit: 1.6, refuelSpeedMultiplier: 0.65 },
-  DOM3: { fuelCapacity: 12000, fuelConsumption: 1.3, fuelPricePerUnit: 1.8, refuelSpeedMultiplier: 0.8 },
+  DOM3: { fuelCapacity: 11000, fuelConsumption: 1.1, fuelPricePerUnit: 2, refuelSpeedMultiplier: 0.75 },
 };
 
 function getFuelStats(tier) {

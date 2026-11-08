@@ -3341,9 +3341,9 @@ VEHICLE_TIERS.push(DEV_VEHICLE_TIER);
 const DOM3_TIER_INDEX = VEHICLE_TIERS.length;   // 6
 const DOM3_VEHICLE_TIER = {
   name: 'DOM3', cost: 40000, devOnly: false,          // set devOnly:false + a cost to sell it normally
-  speed: 60, acceleration: 50, coast: 0.6, brake: 80, weight: 14, resistance: 150, turn: 1.9,
+  speed: 55, acceleration: 45, coast: 0.6, brake: 70, weight: 14, resistance: 125, turn: 1.8,
   radarRange: 600, probeCapacity: 0, color: 0x25272b, maxHealth: 100,
-  fuelCapacity: 12000, fuelConsumption: 1, fuelPricePerUnit: 2, refuelSpeedMultiplier: 0.8
+  fuelCapacity: 11000, fuelConsumption: 1.1, fuelPricePerUnit: 2, refuelSpeedMultiplier: 0.75
 };
 VEHICLE_TIERS.push(DOM3_VEHICLE_TIER);
 
@@ -4564,7 +4564,7 @@ function isDeploymentBusyOrDeployed() {
   if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6) return chaserDeploymentState !== 'retracted';
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) return tivDeploymentState !== 'retracted';
   if (currentTierIndex === VEHICLE_TIER_INDEX.AIV) return aivDeploymentState !== 'retracted';
-  if (currentTierIndex === VEHICLE_TIER_INDEX.DOM3) return dom3DeploymentState !== 'retracted';
+  if (currentTierIndex === DOM3_TIER_INDEX) return dom3DeploymentState !== 'retracted';
 
   return false;
 }
@@ -4948,32 +4948,34 @@ vehicleGroup.rotation.y = Math.PI;
 vehicleGroup.rotation.order='YXZ';
 const vehicleSpawnPoint = vehicleGroup.position.clone();
 const vehicle = { position: vehicleGroup.position, heading: 0, velocity: 0, externalVelocity: new THREE.Vector3(), maxHealth: VEHICLE_TIERS[0].maxHealth || 100, health: 100 };
+function getCurrentDeploymentState() {
+  switch (currentTierIndex) {
+    case DEV_TIER_INDEX:          return devDeploymentState;
+    case DOM3_TIER_INDEX:         return dom3DeploymentState;
+    case VEHICLE_TIER_INDEX.DOW6: return chaserDeploymentState;
+    case VEHICLE_TIER_INDEX.TIV:  return tivDeploymentState;
+    case VEHICLE_TIER_INDEX.AIV:  return aivDeploymentState;
+    default:                      return 'retracted';
+  }
+}
+function getCurrentDeploymentProgress() {
+  switch (currentTierIndex) {
+    case DEV_TIER_INDEX:          return devDeploymentProgress;
+    case DOM3_TIER_INDEX:         return dom3DeploymentProgress;
+    case VEHICLE_TIER_INDEX.DOW6: return chaserDeploymentProgress;
+    case VEHICLE_TIER_INDEX.TIV:  return tivDeploymentProgress;
+    case VEHICLE_TIER_INDEX.AIV:  return aivDeploymentProgress;
+    default:                      return 0;
+  }
+}
 const networkSystem = createNetworkSystem({
     userId,
     authToken: sessionStorage.getItem('authToken'),
     vehicle,
     getVehicleTier: () => currentTierIndex,
     getVehicleHealth: () => vehicle.health,
-    getDeploymentState: () =>
-        currentTierIndex === DEV_TIER_INDEX
-            ? devDeploymentState
-            : currentTierIndex === VEHICLE_TIER_INDEX.DOW6
-            ? chaserDeploymentState
-            : currentTierIndex === VEHICLE_TIER_INDEX.TIV
-                ? tivDeploymentState
-                : currentTierIndex === VEHICLE_TIER_INDEX.AIV
-                    ? aivDeploymentState
-                : 'retracted',
-    getDeploymentProgress: () =>
-        currentTierIndex === DEV_TIER_INDEX
-            ? devDeploymentProgress
-            : currentTierIndex === VEHICLE_TIER_INDEX.DOW6
-            ? chaserDeploymentProgress
-            : currentTierIndex === VEHICLE_TIER_INDEX.TIV
-                ? tivDeploymentProgress
-                : currentTierIndex === VEHICLE_TIER_INDEX.AIV
-                    ? aivDeploymentProgress
-                    : 0,
+    getDeploymentState: getCurrentDeploymentState,
+    getDeploymentProgress: getCurrentDeploymentProgress,
     getDevColorTime,
     getDevTagVisible: () => hasDevVehicleAccess(),
     onProbeCorrection: (dt) => { coins += dt; updateCoinsUI(); },
@@ -5024,7 +5026,7 @@ const remotePlayerRenderer = createRemotePlayerRenderer(scene, {
   [VEHICLE_TIER_INDEX.TIV]: buildTIV,
   [VEHICLE_TIER_INDEX.DOW6]: buildHeavyDutyChaser,
   [DEV_TIER_INDEX]: buildDevInterceptor,
-  [DOM3_TIER_INDEX]: buildDominator3,
+  [DOM3_TIER_INDEX]: (group, opts) => buildDominator3(group, addRotatingBeacon, { ground: ROAD_SURFACE_Y, ...opts }),
 });
 const remoteProbeRenderer = createRemoteProbeRenderer(scene);
 const tornadoByServerId = new Map();
@@ -5365,7 +5367,7 @@ function applyVehicleTier(index) {
   if (index!== DOM3_TIER_INDEX) {
     dom3DeploymentState='retracted';
     dom3DeploymentProgress=0;
-    if (deployDom3Armor) deployDom3Armor.visible = false;
+    if (dom3DeploymentArmor) dom3DeploymentArmor.visible = false;
   }
   updateDevDeploymentButton();
   updateDom3DeploymentButton();
@@ -5480,7 +5482,9 @@ function getTornadoVehicleDamage(tornado, inDangerZone) {
     const zone = inDangerZone ? 'core' : 'nearby';
     const tiv1Damage = damageTable?.aiv?.[state]?.[zone] ?? 0;
     const tiv2Damage = damageTable?.tiv?.[state]?.[zone] ?? 0;
-    return (tiv1Damage + tiv2Damage) / 2;
+    // DOM3 sits between AIV (TIV-1) and TIV-2 in storm toughness; weight toward AIV so it
+    // takes more damage than the old 50/50 split, but still less than pure AIV/TIV-1.
+    return tiv1Damage * 0.6 + tiv2Damage * 0.4;
   }
 const efTable = TORNADO_VEHICLE_DAMAGE[tornado.class.name];
   if (!efTable) {
@@ -6828,7 +6832,7 @@ function isCurrentVehicleDeployed() {
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) return tivDeploymentState === 'deployed';
   if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6) return chaserDeploymentState === 'deployed';
   if (currentTierIndex === DEV_TIER_INDEX) return devDeploymentState === 'deployed';
-  if (currentTierIndex === VEHICLE_TIER_INDEX.DOM3) return dom3DeploymentState === 'deployed';
+  if (currentTierIndex === DOM3_TIER_INDEX) return dom3DeploymentState === 'deployed';
   return false;
 }
 function updateDeployBlocked() {
@@ -6858,9 +6862,6 @@ function getEffectiveRepel(tornado) {
   }
   if (currentTierIndex === DOM3_TIER_INDEX)
     return (({ EF4: 25, EF5: 55, EF6: 95 })[tornado.class.name] || 0) * deploymentForceScale;
-  if (currentTierIndex === VEHICLE_TIER_INDEX.DOM3 && dom3DeploymentState !== 'deployed') {
-    return DOM3_UNDEPLOYED_REPEL[tornado.class.name] || 0;
-  }
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'deployed') {
     return TIV_UNDEPLOYED_REPEL[tornado.class.name] || 0;
   }
@@ -6893,10 +6894,10 @@ function updateVehicle(dt) {
     currentTierIndex === DEV_TIER_INDEX && devDeploymentState !== 'retracted' ||
     currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState !== 'retracted' ||
     currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState !== 'retracted'||
-    currentTierIndex === VEHICLE_TIER_INDEX.DOM3 && dom3DeploymentState !== 'retracted'
+    currentTierIndex === DOM3_TIER_INDEX && dom3DeploymentState !== 'retracted'
   );
   // canDrive: false when vehicle is not retracted (deploying, deployed, or retracting), same as TIV2
-const isDeployedOrTransitioning = currentTierIndex === VEHICLE_TIER_INDEX.DOM3 ? dom3DeploymentState !== 'retracted'
+const isDeployedOrTransitioning = currentTierIndex === DOM3_TIER_INDEX ? dom3DeploymentState !== 'retracted'
     : currentTierIndex === VEHICLE_TIER_INDEX.TIV ? tivDeploymentState !== 'retracted'
     : currentTierIndex === VEHICLE_TIER_INDEX.AIV ? aivDeploymentState !== 'retracted'
     : currentTierIndex === VEHICLE_TIER_INDEX.DOW6 ? chaserDeploymentState !== 'retracted'
@@ -6985,7 +6986,7 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
     : currentTierIndex === VEHICLE_TIER_INDEX.DOW6 ? chaserDeploymentProgress
     : currentTierIndex === VEHICLE_TIER_INDEX.TIV ? tivDeploymentProgress
     : currentTierIndex === VEHICLE_TIER_INDEX.AIV ? aivDeploymentProgress : 
-    currentTierIndex === VEHICLE_TIER_INDEX.DOM3 ? dom3DeploymentProgress : 0;
+    currentTierIndex === DOM3_TIER_INDEX ? dom3DeploymentProgress : 0;
   if (!vehicleTornadoPhysics) {
     vehicleTornadoPhysics = createTornadoVehiclePhysics({
       vehicle,
@@ -7003,12 +7004,6 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
     dt, tier: currentTierIndex, groundY, mu: onRoad ? 0.9 : 0.72,
     locked, parked: false, deployProgress, maxHealth: vehicle.maxHealth, deployed
   });
-  const dom3MovementLocked = currentTierIndex === DOM3_TIER_INDEX && dom3DeploymentState !== 'retracted';
-  if (dom3MovementLocked) {
-    vehicle.velocity = 0;
-    vehicle.externalVelocity.x = 0;
-    vehicle.externalVelocity.z = 0;
-  }
 
   // tornadoPhysics owns gravity, wind, traction, lift, tipping, and external velocity.
   vehicle.externalVelocity.y -= 9.81 * dt;
@@ -7084,7 +7079,7 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
     currentTierIndex === DEV_TIER_INDEX && devDeploymentState !== 'retracted' && devDeploymentState !== 'deployed' ||
     currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState !== 'retracted' && aivDeploymentState !== 'deployed' ||
     currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState !== 'retracted' && chaserDeploymentState !== 'deployed' ||
-    currentTierIndex === VEHICLE_TIER_INDEX.DOM3 && dom3DeploymentState !== 'retracted' && dom3DeploymentState !== 'deployed';
+    currentTierIndex === DOM3_TIER_INDEX && dom3DeploymentState !== 'retracted' && dom3DeploymentState !== 'deployed';
     const disturbed = physics.free || !vehicleTornadoPhysics.canDrive();   // airborne or tipped only
     if (deploymentTransitioning && disturbed) {
       cancelDeployment();
@@ -8307,7 +8302,7 @@ function animate() {
       networkSystem.requestDeploymentIncome();
     }
   } else aivPassiveTimer = 0;
-  if (currentTierIndex === VEHICLE_TIER_INDEX.DOM3 && dom3DeploymentState === 'deployed') {
+  if (currentTierIndex === DOM3_TIER_INDEX && dom3DeploymentState === 'deployed') {
     dom3PassiveTimer += dt;
     if (dom3PassiveTimer >= 1.0) {
       dom3PassiveTimer -= Math.floor(dom3PassiveTimer);
