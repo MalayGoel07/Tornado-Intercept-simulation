@@ -56,16 +56,20 @@ export const VEHICLE_PHYSICS = [
     anchor: { type: 'spikes', n: 4, hold: 5.0, pull: 0.6, contact: 0.55, spread: 0.25, slipFrac: 0.30, failScale: 0.15, baseMul: 1.5 } },
   {
   name: 'DOM3',
-  mass: 12500, L: 6.5, W: 2.8, H: 2.2,
-  cgH: 0.85, cpH: 1.00,
-  Af: 5.4, As: 14.0, Ap: 16.0,
-  CdF: 0.52, CdS: 1.15, CdV: 2.60, Cl: 0.06,
+  // DOM3 is a little lighter than a TIV, but its tall sensor mast raises the
+  // centre of pressure and adds side area compared with the lower DIV hull.
+  mass: 13000, L: 6.5, W: 2.8, H: 2.5,
+  cgH: 0.95, cpH: 1.20,
+  Af: 5.7, As: 15.2, Ap: 17.0,
+  CdF: 0.54, CdS: 1.20, CdV: 2.80, Cl: 0.08,
   armor: { thr: 7000, perHP: 10000 },
   impact: { e0: 20, perHP: 3.6 },
   anchor: {
     type: 'spikes',
     n: 2,
-    hold: 1.25,
+    // Two DOM3 ground spikes: give each a modestly stronger bite than an AIV
+    // spike, while keeping total anchoring well below the four-spike TIV/DIV.
+    hold: 1.50,
     pull: 0.12,
     contact: 0.55,
     spread: 0.25,

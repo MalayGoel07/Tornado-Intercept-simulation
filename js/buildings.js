@@ -358,7 +358,7 @@ function textTex(lines, { w = 512, h = 128, bg = '#b22222', fg = '#ffffff', size
 
 // ------------------------------------------------------------------ shared materials / textures
 let MATS = null;
-function mats() {
+function mats(applySurfaceDetails = null) {
   if (MATS) return MATS;
   const R = mulberry32(90210);
   const std = (color, metalness = 0.1, roughness = 0.7, extra = {}) => new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
@@ -515,6 +515,10 @@ function mats() {
     pylonRepairHeader: glow(textTex(['REPAIR', 'SHOP'], { w: 512, h: 256, bg: '#b22222', size: 84 }), 0.9),
     pylonRepair: glow(textTex(['TIRES', 'BRAKES', 'OIL'], { w: 256, h: 320, bg: '#1d2329', fg: '#ffd54a', size: 52 }), 0.7)
   };
+  if (applySurfaceDetails) {
+    applySurfaceDetails(MATS.concrete, concreteTex, 0.22);
+    applySurfaceDetails(MATS.asphalt, asphaltTex, 0.18);
+  }
   return MATS;
 }
 
@@ -593,8 +597,8 @@ export function createHouseManager({ addBuilding, structures, slots }) {
 // =====================================================================================
 //   lot x -22..22, z -27..14      canopy 24 x 17 m, 5.6 m clear (Dow-6 fits)
 //   2 islands (z = +-3.5), 4 dispensers = 8 fuelling positions, store 22 x 9.5 m at the back
-export function buildGasStationMesh() {
-  const m = mats();
+export function buildGasStationMesh({ applySurfaceDetails } = {}) {
+  const m = mats(applySurfaceDetails);
   const group = new THREE.Group();
   const S = kit(group, true), G = kit(group, false);
   const colliders = [];

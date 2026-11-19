@@ -65,7 +65,15 @@ export function createIndustrialArea(center, deps) {
 
   // ------------------------------------------------------------------ materials
   const mat = (color, metalness = 0.1, roughness = 0.7, extra = {}) => new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
-  const mkTex = (map, roughness, metalness = 0.05) => new THREE.MeshStandardMaterial({ map, roughness, metalness });
+  const mkTex = (map, roughness, metalness = 0.05) => {
+    const material = new THREE.MeshStandardMaterial({ map, roughness, metalness });
+    if (map?.userData?.surfaceNormalMap) {
+      material.normalMap = map.userData.surfaceNormalMap;
+      material.normalScale.set(0.22, 0.22);
+      material.roughnessMap = map.userData.surfaceRoughnessMap;
+    }
+    return material;
+  };
   const mk = {
     wallA: mkTex(corrTex('#8d979c'), 0.6, 0.3),
     wallB: mkTex(corrTex('#cdd0ca'), 0.6, 0.25),

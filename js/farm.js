@@ -182,7 +182,15 @@ export function createFarmKit(deps) {
   });
 
   const mat = (color, metalness = 0.1, roughness = 0.7, extra = {}) => new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
-  const mkTex = (map, roughness, metalness = 0.05, extra = {}) => new THREE.MeshStandardMaterial({ map, roughness, metalness, ...extra });
+  const mkTex = (map, roughness, metalness = 0.05, extra = {}) => {
+    const material = new THREE.MeshStandardMaterial({ map, roughness, metalness, ...extra });
+    if (map?.userData?.surfaceNormalMap) {
+      material.normalMap = map.userData.surfaceNormalMap;
+      material.normalScale.set(0.22, 0.22);
+      material.roughnessMap = map.userData.surfaceRoughnessMap;
+    }
+    return material;
+  };
   const offsetMat = (m, f) => { m.polygonOffset = true; m.polygonOffsetFactor = f; m.polygonOffsetUnits = f; return m; };
   const mk = {
     barn: mkTex(plankTex('#8e2f27', 'rgba(30,5,5,0.55)'), 0.85, 0),

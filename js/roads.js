@@ -10,6 +10,15 @@ export function createRoadKit(deps) {
   const M = (x, y, z, rx = 0, ry = 0, rz = 0) =>
     new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(_e.set(rx, ry, rz)), _one);
   const mat = (color, metalness = 0.1, roughness = 0.7, extra = {}) => new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
+  const surfaceMat = (map, options) => {
+    const material = new THREE.MeshStandardMaterial({ map, ...options });
+    if (map?.userData?.surfaceNormalMap) {
+      material.normalMap = map.userData.surfaceNormalMap;
+      material.normalScale.set(0.22, 0.22);
+      material.roughnessMap = map.userData.surfaceRoughnessMap;
+    }
+    return material;
+  };
   function freezeStaticTransforms(root) {
     root.updateMatrixWorld(true);
     const freeze = object => {
@@ -69,8 +78,8 @@ export function createRoadKit(deps) {
     return matCache.get(key);
   }
   let shoulderMat = null;
-  const shoulderMaterial = () => shoulderMat || (shoulderMat = track(new THREE.MeshStandardMaterial({ map: createSurfaceTexture('#6a6253', ['#4d483d', '#857c69', '#5b6a44'], 1, 1), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), false));
-  const plainAsphalt = track(new THREE.MeshStandardMaterial({ map: createSurfaceTexture('#383c40', ['#22262a', '#4c5052', '#5b5c58'], 1, 1), roughness: 0.95, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+  const shoulderMaterial = () => shoulderMat || (shoulderMat = track(surfaceMat(createSurfaceTexture('#6a6253', ['#4d483d', '#857c69', '#5b6a44'], 1, 1), { roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), false));
+  const plainAsphalt = track(surfaceMat(createSurfaceTexture('#383c40', ['#22262a', '#4c5052', '#5b5c58'], 1, 1), { roughness: 0.95, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
   const hazardMaterial = (() => {
     const t = ctex(128, 128, (g, w, h) => {
       g.fillStyle = '#e8b800'; g.fillRect(0, 0, w, h); g.fillStyle = '#141414';

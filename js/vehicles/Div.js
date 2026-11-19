@@ -807,22 +807,24 @@ export function addDevTag(group) {
   canvas.height = 160;
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = 'rgba(5,10,16,0.9)';
   ctx.strokeStyle = '#ff2ea6';
   ctx.lineWidth = 6;
   ctx.beginPath();
   ctx.roundRect(12, 12, 488, 136, 24);
-  ctx.fill();
   ctx.stroke();
   ctx.fillStyle = '#ffffff';
   ctx.font = '900 92px Arial';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = '#ff2ea6';
+  ctx.strokeText('DEV', 256, 82);
   ctx.fillText('DEV', 256, 82);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false });
+  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, alphaTest: 0.01, depthTest: false, depthWrite: false, toneMapped: false });
   const tag = new THREE.Sprite(material);
   tag.position.set(0, 5.2, 0);
   tag.scale.set(2.8, 0.88, 1);
