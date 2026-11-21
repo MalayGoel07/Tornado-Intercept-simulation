@@ -597,13 +597,14 @@ export function createRadarMap(cfg) {
 .rdr-shell{display:flex;gap:14px;padding:18px 20px;max-width:98vw}
 .rdr-shell.rdr-portrait{flex-direction:column;align-items:center}
 .rdr-shell canvas.rdr-main{display:block;border:5px solid #101518;border-radius:3px;background:#04090d;box-shadow:inset 0 0 0 1px #69747a,0 0 0 1px #080a0b,0 3px 8px #090b0c;flex:none}
-.rdr-panel{width:300px;flex:none;display:flex;flex-direction:column;gap:7px;font:500 12px/1.1 'Barlow Condensed','Arial Narrow',sans-serif;overflow:hidden}
+.rdr-panel{width:300px;flex:none;display:flex;flex-direction:column;gap:7px;font:500 12px/1.1 'Barlow Condensed','Arial Narrow',sans-serif;overflow-y:auto;overflow-x:hidden}
 .rdr-portrait .rdr-panel{width:min(94vw,560px)}
 .rdr-head{position:relative;display:flex;align-items:center;justify-content:space-between;margin:0 0 5px;padding:0 0 14px;border-bottom:0}
 .rdr-head::after{content:'';position:absolute;left:0;right:0;bottom:0;height:6px;background:repeating-linear-gradient(-45deg,#15130c 0 5px,#e0b62d 5px 10px);border:1px solid #060808;box-shadow:0 1px 0 rgba(255,255,255,.1)}
 .rdr-title{font:400 20px/1 'Saira Stencil One','Barlow Condensed',sans-serif;letter-spacing:.06em;color:#e8e5d8;text-shadow:0 1px 0 rgba(0,0,0,.85)}
 .rdr-close{padding:6px 12px;background:linear-gradient(180deg,#424d54,#1e2529);border:1px solid #060808;color:#e8e5d8;border-radius:3px;cursor:pointer;font:600 13px/1 'Barlow Condensed',sans-serif;box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 2px 4px rgba(0,0,0,.5)}
 .rdr-close:hover{color:#fff3cf;background:linear-gradient(180deg,#4a565d,#273137)}
+[data-r="clearRoute"]{flex:0 0 auto;align-self:flex-start;margin-top:auto;padding:7px 12px;background:linear-gradient(180deg,#c83a3a,#781c24);border:1px solid #320b10;color:#fff0f0;border-radius:3px;cursor:pointer;font:700 12px/1 'Barlow Condensed',sans-serif;letter-spacing:.06em;box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 2px 4px rgba(0,0,0,.45)}
 .rdr-status{padding:7px 8px;border-radius:3px;font-weight:700;letter-spacing:.08em;text-align:center;border:1px solid;font-size:12px;text-shadow:0 1px 2px #000}
 .rdr-status.ok{color:#7fe3a8;border-color:rgba(127,227,168,.4);background:rgba(127,227,168,.08)}
 .rdr-status.watch{color:#ffd24d;border-color:rgba(255,210,77,.5);background:rgba(255,210,77,.10)}
@@ -639,7 +640,7 @@ export function createRadarMap(cfg) {
 <div class="rdr-shell plate">
   <canvas class="rdr-main"></canvas>
   <div class="rdr-panel">
-    <div class="rdr-head"><span class="rdr-title">STORM RADAR</span><button class="rdr-close" type="button">&#10005;</button></div>
+    <div class="rdr-head"><span class="rdr-title">STORM RADAR · CLICK MAP TO ROUTE</span><button class="rdr-close" type="button">&#10005;</button></div>
     <div class="rdr-status ok" data-r="status">NO ACTIVE STORMS</div>
     <div class="rdr-modes">
       <button type="button" data-mode="combined" class="on">COMBINED</button>
@@ -663,6 +664,7 @@ export function createRadarMap(cfg) {
       <span>&#9650; You (heading)</span><span>&#9679; Tornado (EF)</span>
       <span>&#9671; Rotation only</span><span>&#9632; Fuel station</span>
       <span>&#9670; Repair shop</span><span>&#9678; Radar probe</span></div></div>
+    <button data-r="clearRoute" type="button">CLEAR ROUTE</button>
   </div>
 </div>`;
   const style = document.createElement('style');
@@ -677,6 +679,7 @@ export function createRadarMap(cfg) {
   const shell = overlay.querySelector('.rdr-shell');
   const panelEl = overlay.querySelector('.rdr-panel');
   const canvas = overlay.querySelector('canvas.rdr-main');
+  const clearRouteButton = overlay.querySelector('[data-r="clearRoute"]');
   const ctx = canvas.getContext('2d');
   const baseCanvas = mk(4, 4), baseCtx = baseCanvas.getContext('2d');
   const ui = { status: $('status'), torTotal: $('torTotal'), ef: $('ef'), cells: $('cells'), peak: $('peak'), station: $('station'), range: $('range'), probes: $('probes'), hdg: $('hdg'), pos: $('pos'), near: $('near') };
@@ -704,6 +707,18 @@ export function createRadarMap(cfg) {
   const modeBtns = overlay.querySelectorAll('.rdr-modes button');
   modeBtns.forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); setMode(b.dataset.mode); }));
   overlay.querySelector('.rdr-close').addEventListener('click', (e) => { e.stopPropagation(); close(); });
+  clearRouteButton.addEventListener('click', (e) => { e.stopPropagation(); cfg.onClearWaypoint?.(); });
+  canvas.addEventListener('click', (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const S = canvas.width, k = S / worldDepth, mapWidth = worldWidth * k, left = (S - mapWidth) / 2;
+    const border = 5;
+    const px = (event.clientX - rect.left - border) * S / (rect.width - border * 2);
+    const py = (event.clientY - rect.top - border) * S / (rect.height - border * 2);
+    const x = (px - left) / k + worldBounds.minX;
+    const z = py / k + worldBounds.minZ;
+    if (x < worldBounds.minX || x > worldBounds.maxX || z < worldBounds.minZ || z > worldBounds.maxZ) return;
+    cfg.onMapClick?.({ x, z });
+  });
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
   window.addEventListener('keydown', (e) => { if (e.code === 'Escape') close(); });
   window.addEventListener('resize', () => { if (open) layout(); positionMiniLegend(); });
@@ -1000,6 +1015,24 @@ function drawIndustrialIcon(c, x, y, r) {
     c.drawImage(mode === 'wind' ? windOut : cloudOut, left, 0, mapWidth, S);
     c.restore();
     c.globalAlpha = 1;
+
+    const waypoint = cfg.getWaypoint?.();
+    if (waypoint) {
+      let nearestIndex = 0, nearestD = Infinity;
+      for (let i = 0; i < waypoint.points.length; i++) {
+        const p = waypoint.points[i], d = (p.x - vehicle.position.x) ** 2 + (p.z - vehicle.position.z) ** 2;
+        if (d < nearestD) { nearestD = d; nearestIndex = i; }
+      }
+      c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(X(vehicle.position.x), Y(vehicle.position.z));
+      for (let i = nearestIndex; i < waypoint.points.length; i++) c.lineTo(X(waypoint.points[i].x), Y(waypoint.points[i].z));
+      c.lineTo(X(waypoint.x), Y(waypoint.z));
+      c.strokeStyle = '#071018'; c.lineWidth = Math.max(7, S * 0.008); c.stroke();
+      c.strokeStyle = '#38bdf8'; c.lineWidth = Math.max(3.5, S * 0.0045); c.stroke();
+      c.beginPath(); c.arc(X(waypoint.x), Y(waypoint.z), Math.max(5, S * 0.008), 0, TAU);
+      c.fillStyle = '#38bdf8'; c.fill(); c.strokeStyle = '#effaff'; c.lineWidth = 2; c.stroke();
+      c.restore();
+    }
 
     // wind streaks
     if (mode !== 'cloud') {

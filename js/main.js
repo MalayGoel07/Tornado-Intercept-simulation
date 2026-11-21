@@ -8008,6 +8008,117 @@ for(const route of VILLAGE_CONNECTOR_ROUTES)for(let i=0;i<route.length-1;i++){
 }
 for(const z of OFFROAD_ZONES)MAP_LINES.push({ax:z.a.x,az:z.a.y,bx:z.b.x,bz:z.b.y,w:z.halfWidth*2,kind:'connector',dirt:true});
 for(const s of EXPRESSWAY_SEGMENTS)MAP_LINES.push({ax:s.a.x,az:s.a.y,bx:s.b.x,bz:s.b.y,w:s.halfWidth*2,kind:'connector'});
+const roadGraphNodes = new Map();
+function roadNode(x, z) {
+  const key = `${Math.round(x * 10)},${Math.round(z * 10)}`;
+  let node = roadGraphNodes.get(key);
+  if (!node) roadGraphNodes.set(key, node = { x, z, edges: [] });
+  return node;
+}
+function roadEdge(a, b) {
+  const length = Math.hypot(b.x - a.x, b.z - a.z);
+  const steps = Math.max(1, Math.ceil(length / 18));
+  let previous = roadNode(a.x, a.z);
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const next = roadNode(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t);
+    const distance = length / steps;
+    previous.edges.push({ node: next, distance });
+    next.edges.push({ node: previous, distance });
+    previous = next;
+  }
+}
+for (const region of CITY_ROAD_REGIONS) {
+  const offsets = Array.from({ length: ROAD_LAYOUT.count * 2 + 1 }, (_, i) => (i - ROAD_LAYOUT.count) * ROAD_LAYOUT.spacing);
+  for (const offset of offsets) {
+    const half = cityRoadHalfLength(offset);
+    const crossings = [...new Set([-half, ...offsets.filter(value => Math.abs(value) < half), half])].sort((a, b) => a - b);
+    for (let i = 0; i < crossings.length - 1; i++) {
+      roadEdge({ x: region.centerX + crossings[i], z: region.centerZ + offset }, { x: region.centerX + crossings[i + 1], z: region.centerZ + offset });
+      roadEdge({ x: region.centerX + offset, z: region.centerZ + crossings[i] }, { x: region.centerX + offset, z: region.centerZ + crossings[i + 1] });
+    }
+  }
+}
+for (const line of MAP_LINES) roadEdge({ x: line.ax, z: line.az }, { x: line.bx, z: line.bz });
+const roadNodes = [...roadGraphNodes.values()];
+const roadBuckets = new Map();
+for (const node of roadNodes) {
+  const bx = Math.floor(node.x / 20), bz = Math.floor(node.z / 20), key = `${bx},${bz}`;
+  let bucket = roadBuckets.get(key);
+  if (!bucket) roadBuckets.set(key, bucket = []);
+  bucket.push(node);
+}
+for (const node of roadNodes) {
+  const bx = Math.floor(node.x / 20), bz = Math.floor(node.z / 20);
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    for (const other of roadBuckets.get(`${bx + dx},${bz + dz}`) || []) {
+      if (other === node || (node.x > other.x || node.x === other.x && node.z >= other.z)) continue;
+      const distance = Math.hypot(node.x - other.x, node.z - other.z);
+      if (distance > 12) continue;
+      node.edges.push({ node: other, distance });
+      other.edges.push({ node, distance });
+    }
+  }
+}
+let activeWaypoint = null;
+function nearestRoadNode(position) {
+  let nearest = null, bestDistance = Infinity;
+  for (const node of roadNodes) {
+    const distance = (node.x - position.x) ** 2 + (node.z - position.z) ** 2;
+    if (distance < bestDistance) { bestDistance = distance; nearest = node; }
+  }
+  return nearest;
+}
+function setWaypoint(position) {
+  const start = nearestRoadNode(vehicle.position), end = nearestRoadNode(position);
+  if (!start || !end) return;
+  const distances = new Map([[start, 0]]), previous = new Map(), open = new Set([start]);
+  while (open.size) {
+    let current = null, currentDistance = Infinity;
+    for (const node of open) if (distances.get(node) < currentDistance) { current = node; currentDistance = distances.get(node); }
+    if (current === end) break;
+    open.delete(current);
+    for (const edge of current.edges) {
+      const candidate = currentDistance + edge.distance;
+      if (candidate >= (distances.get(edge.node) ?? Infinity)) continue;
+      distances.set(edge.node, candidate); previous.set(edge.node, current); open.add(edge.node);
+    }
+  }
+  if (!distances.has(end)) return;
+  const points = [end];
+  while (points[0] !== start) {
+    const prior = previous.get(points[0]);
+    if (!prior) return;
+    points.unshift(prior);
+  }
+  activeWaypoint = { x: position.x, z: position.z, points };
+}
+function clearWaypoint() { activeWaypoint = null; }
+function drawWaypoint(ctx, worldToLocal, width) {
+  if (!activeWaypoint) return;
+  let closestIndex = 0, closestDistance = Infinity;
+  for (let i = 0; i < activeWaypoint.points.length; i++) {
+    const point = activeWaypoint.points[i];
+    const d = (point.x - vehicle.position.x) ** 2 + (point.z - vehicle.position.z) ** 2;
+    if (d < closestDistance) { closestDistance = d; closestIndex = i; }
+  }
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  const start = worldToLocal(vehicle.position.x, vehicle.position.z);
+  ctx.moveTo(start.x, start.y);
+  for (let i = closestIndex; i < activeWaypoint.points.length; i++) {
+    const p = worldToLocal(activeWaypoint.points[i].x, activeWaypoint.points[i].z);
+    ctx.lineTo(p.x, p.y);
+  }
+  const end = worldToLocal(activeWaypoint.x, activeWaypoint.z);
+  ctx.lineTo(end.x, end.y);
+  ctx.strokeStyle = '#0b1823'; ctx.lineWidth = width + 3; ctx.stroke();
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = width; ctx.stroke();
+  ctx.beginPath(); ctx.arc(end.x, end.y, width * 1.8, 0, Math.PI * 2);
+  ctx.fillStyle = '#38bdf8'; ctx.fill(); ctx.strokeStyle = '#effaff'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.restore();
+}
 const stormRadar = createRadarMap({
   groundSize,
   worldBounds: WORLD_BOUNDS,
@@ -8024,6 +8135,9 @@ const stormRadar = createRadarMap({
   trailMaxAge: TORNADO_TRAIL_MAX_AGE,
   minimapCanvas,
   minimapRange: MINIMAP_RANGE,
+  onMapClick: setWaypoint,
+  onClearWaypoint: clearWaypoint,
+  getWaypoint: () => activeWaypoint,
   getRadarRange: () => VEHICLE_TIERS[currentTierIndex].radarRange,
   getServerCells: () => localStorm.getCells(),
   getVisualClouds: () => ambientClouds.getRadarClouds(),
@@ -8239,6 +8353,7 @@ function updateMinimap() {
     minimapCtx.fillRect(q.x - 2, q.y - 2, 4, 4);
   }
   const radarView = {centerX, centerY, scale, headingSin, headingCos, mapRadius: mapSize / 2};
+  drawWaypoint(minimapCtx, worldToLocal, Math.max(2.5, scale * 4));
   stormRadar.drawMinimapWeather(minimapCtx, radarView);
   stormRadar.drawMinimapContacts(minimapCtx, radarView);
 
