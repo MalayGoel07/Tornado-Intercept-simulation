@@ -2,6 +2,7 @@ import asyncio
 import math
 import random
 import time
+import re
 
 import socketio
 from ..database import players_collection
@@ -160,23 +161,39 @@ async def dev_tornado_spawn(sid, payload):
 @sio.event
 async def probe_deploy(sid, payload):
     player = room.players.get(sid)
-    if not player or not payload:
+    if not player or not isinstance(payload, dict):
         return
     probe_id = str(payload.get("id", ""))
-    if not probe_id:
+    if not probe_id or len(probe_id) > 100 or not re.fullmatch(r"[A-Za-z0-9_-]+", probe_id):
         return
     probe_type = str(payload.get("probeType", "dot1"))
-    x = float(payload.get("x", 0))
-    z = float(payload.get("z", 0))
+    if probe_type not in {"dot1", "dot5", "twistX", "radar"}:
+        return
+    try:
+        x = float(payload.get("x"))
+        z = float(payload.get("z"))
+    except (TypeError, ValueError):
+        return
+    if not math.isfinite(x) or not math.isfinite(z):
+        return
+    if not (-2200 <= x <= 2200 and -1100 <= z <= 3300):
+        return
+    existing = probe_room.probes.get(probe_id)
+    if existing and existing.owner != player.user_id:
+        return
     probe_room.add(probe_id, player.user_id, probe_type, x, z)
     await sio.emit("probes", probe_room.snapshot())
 
 @sio.event
 async def probe_remove(sid, payload):
-    if not payload:
+    player = room.players.get(sid)
+    if not player or not isinstance(payload, dict):
         return
     probe_id = str(payload.get("id", ""))
     if not probe_id:
+        return
+    probe = probe_room.probes.get(probe_id)
+    if not probe or probe.owner != player.user_id:
         return
     probe_room.remove(probe_id)
     await sio.emit("probes", probe_room.snapshot())
@@ -184,17 +201,23 @@ async def probe_remove(sid, payload):
 @sio.event
 async def probe_finish(sid, payload):
     player = room.players.get(sid)
-    if not player or not payload:
+    if not player or not isinstance(payload, dict):
         return
     probe_id = str(payload.get("id", ""))
-    claimed_reward = float(payload.get("claimedReward", 0) or 0)
+    try:
+        claimed_reward = float(payload.get("claimedReward", 0) or 0)
+    except (TypeError, ValueError):
+        claimed_reward = 0.0
+    if not math.isfinite(claimed_reward):
+        claimed_reward = 0.0
     info = probe_room.probes.get(probe_id)
+    if not info or info.owner != player.user_id:
+        return
     awarded = 0
-    if info and info.owner == player.user_id:
-        reward_cap = probe_room.compute_reward_cap(info)
-        awarded = int(max(0, min(claimed_reward, reward_cap)))
-        if awarded > 0:
-            await _credit_player_coins(player.user_id, awarded)
+    reward_cap = probe_room.compute_reward_cap(info)
+    awarded = int(max(0, min(claimed_reward, reward_cap)))
+    if awarded > 0:
+        await _credit_player_coins(player.user_id, awarded)
     probe_room.remove(probe_id)
     await sio.emit("probes", probe_room.snapshot())
     await sio.emit("probe_credited", {"id": probe_id, "awarded": awarded}, to=sid)

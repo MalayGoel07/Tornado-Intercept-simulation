@@ -677,14 +677,15 @@ const hemiLight = new THREE.HemisphereLight(originalHemiSky, originalHemiGround,
 scene.add(hemiLight);
 const ambientLight = new THREE.AmbientLight(0xa8bdd6, 0.5);
 scene.add(ambientLight);
+const SUN_SHADOW_CAMERA_SIZE = 220;
 const sun = new THREE.DirectionalLight(0xffe6bd, 4);
 sun.position.set(60, 100, 40);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1536, 1536);
-sun.shadow.camera.left = -85;
-sun.shadow.camera.right = 85;
-sun.shadow.camera.top = 85;
-sun.shadow.camera.bottom = -85;
+sun.shadow.camera.left = -SUN_SHADOW_CAMERA_SIZE / 2;
+sun.shadow.camera.right = SUN_SHADOW_CAMERA_SIZE / 2;
+sun.shadow.camera.top = SUN_SHADOW_CAMERA_SIZE / 2;
+sun.shadow.camera.bottom = -SUN_SHADOW_CAMERA_SIZE / 2;
 sun.shadow.camera.near = 1;
 sun.shadow.camera.far = 260;
 sun.shadow.camera.updateProjectionMatrix();
@@ -1080,6 +1081,7 @@ const grid = new THREE.GridHelper(groundSize, 80, 0x445566, 0x333d4d);
 grid.visible = false;
 scene.add(grid);
 const structures = [];
+const farmFlyingProps = [];
 const largeDebris = [];
 // Bound flying debris so a tornado moving through a populated area cannot
 // flood the scene with thousands of independently simulated meshes.
@@ -1168,8 +1170,8 @@ function addStreetLamp(road, position, side, isHorizontal) {
   const lamp = new THREE.Group();
   lamp.position.copy(position);
   if (!isHorizontal) lamp.rotation.y = Math.PI / 2;
-  const poleBatcher = createBatcher(lamp);
-  const glowBatcher = createBatcher(lamp);
+  const poleBatcher = createBatcher(lamp, true);
+  const glowBatcher = createBatcher(lamp, false);
   poleBatcher.add(new RoundedBoxGeometry(0.46, 0.22, 0.46, 2, 0.04), lampPoleMaterial, lampMat(0, 0.11, 0));
   poleBatcher.add(new THREE.CylinderGeometry(0.19, 0.22, 0.05, 12), lampPoleMaterial, lampMat(0, 0.24, 0));
   poleBatcher.add(new THREE.CylinderGeometry(0.115, 0.14, 4.2, 10), lampPoleMaterial, lampMat(0, 2.35, 0));
@@ -1184,18 +1186,20 @@ function addStreetLamp(road, position, side, isHorizontal) {
   glowBatcher.flush();
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 6), lampGlowMaterial);
   bulb.position.set(0, 7.34, -side * 1.68);
+  bulb.castShadow = false;
+  bulb.receiveShadow = false;
   lamp.add(bulb);
   road.add(lamp);
   lamp.userData={active:true,collisionRadius:0.42,road,bulb,wx:road.position.x+position.x,wz:road.position.z+position.z};
   streetLamps.push(lamp);
 }
 const STREETLAMP_LIGHT_POOL_SIZE = 18;
-const STREETLAMP_LIGHT_RADIUS = 130;
+const STREETLAMP_LIGHT_RADIUS = 180;
 const STREETLAMP_LIGHT_RADIUS_SQ = STREETLAMP_LIGHT_RADIUS * STREETLAMP_LIGHT_RADIUS;
 const STREETLAMP_LIGHTING_INTERVAL = 0.2;
 const streetLampLightPool = [];
 for (let i = 0; i < STREETLAMP_LIGHT_POOL_SIZE; i++) {
-  const spot = new THREE.SpotLight(0xffe2c2, 0, 42, Math.PI / 2.9, 0.72, 1.25);
+  const spot = new THREE.SpotLight(0xffe2c2, 0, 55, Math.PI / 2.9, 0.72, 1.25);
   spot.visible = true;
   spot.castShadow = false;
   scene.add(spot);
@@ -2488,8 +2492,9 @@ function addLaboratory(position) {
   group.userData.collisionHalfWidth = 16 * labScale;
   group.userData.collisionHalfDepth = 26 * labScale;
   group.userData.collisionCenterOffsetX = -26 * labScale;
+  group.userData.dimensions = { width: 30, depth: 30, height: 24, materialIndex: 1 };
   scene.add(group);
-  structures.push({ object: group, type: 'laboratory', destroyed: false });
+  structures.push({ object: group, type: 'laboratory', destroyed: false, damage: 0, damageStage: 0 });
   return parkingLot.spawnPoint;
 }
 const PLAYER_PARKING_SPAWN = addLaboratory(LAB_POSITION);
@@ -2878,6 +2883,71 @@ function hideDamagePartFraction(parts, fraction) {
   const count = Math.ceil(parts.length * fraction);
   for (let i = 0; i < count; i++) parts[i].visible = false;
 }
+const farmPropWorldPosition = new THREE.Vector3();
+const farmPropRadial = new THREE.Vector3();
+const farmPropTangent = new THREE.Vector3();
+function launchFarmProp(structure, tornado) {
+  const object = structure.object;
+  object.updateWorldMatrix(true, true);
+  object.getWorldPosition(farmPropWorldPosition);
+  const away = farmPropRadial.set(
+    farmPropWorldPosition.x - tornado.group.position.x,
+    0,
+    farmPropWorldPosition.z - tornado.group.position.z
+  );
+  if (away.lengthSq() < 0.001) away.set(1, 0, 0);
+  away.normalize();
+  farmPropTangent.set(-away.z, 0, away.x).multiplyScalar(tornado.spinDirection || 1);
+  const className = tornado.class.name;
+  const flightSpeed = (STREETLIGHT_FLIGHT_SPEED_BY_CLASS[className] || 12) * 0.42;
+  const liftSpeed = (STREETLIGHT_LIFT_BY_CLASS[className] || 12) * 0.42;
+  scene.attach(object);
+  object.visible = true;
+  object.userData.farmPropFlight = true;
+  if (structure.farmFeature) structure.farmFeature.destroyed = true;
+  for (const collider of structure.farmColliders || []) collider.destroyed = true;
+  structure.destroyed = true;
+  const chunks = object.children;
+  if (chunks.length >= 3) {
+    const breakCount = Math.max(1, Math.floor(chunks.length * 0.12));
+    for (let i = 0; i < breakCount; i++) chunks[THREE.MathUtils.randInt(0, chunks.length - 1)].visible = false;
+  }
+  const velocity = away.clone().multiplyScalar(flightSpeed)
+    .addScaledVector(farmPropTangent, flightSpeed * 0.35)
+    .add(new THREE.Vector3(THREE.MathUtils.randFloatSpread(3), liftSpeed, THREE.MathUtils.randFloatSpread(3)));
+  const spin = new THREE.Vector3(THREE.MathUtils.randFloatSpread(6), THREE.MathUtils.randFloatSpread(8), THREE.MathUtils.randFloatSpread(6));
+  farmFlyingProps.push({ object, velocity, spin, life: 22, grounded: false });
+  createLargeDebris(farmPropWorldPosition, THREE.MathUtils.clamp((TORNADO_DAMAGE_RATE[className] || 1) / 7, 0.2, 0.75));
+}
+function updateFarmPropFlight(dt) {
+  for (let i = farmFlyingProps.length - 1; i >= 0; i--) {
+    const prop = farmFlyingProps[i], object = prop.object;
+    prop.life -= dt;
+    if (!prop.grounded) {
+      prop.velocity.y -= 9.8 * dt;
+      object.position.addScaledVector(prop.velocity, dt);
+      object.rotation.x += prop.spin.x * dt;
+      object.rotation.y += prop.spin.y * dt;
+      object.rotation.z += prop.spin.z * dt;
+      const groundY = terrainHeightAt(object.position.x, object.position.z) + 0.12;
+      if (object.position.y <= groundY) {
+        object.position.y = groundY;
+        if (prop.velocity.y < -2) {
+          prop.velocity.y *= -0.24;
+          prop.velocity.x *= 0.58;
+          prop.velocity.z *= 0.58;
+        } else {
+          prop.velocity.set(0, 0, 0);
+          prop.grounded = true;
+        }
+      }
+    } else {
+      object.rotation.x = THREE.MathUtils.damp(object.rotation.x, 0, 2.0, dt);
+      object.rotation.z = THREE.MathUtils.damp(object.rotation.z, 0, 2.0, dt);
+    }
+    if (prop.life <= 0) farmFlyingProps.splice(i, 1);
+  }
+}
 function strongestTornadoAt(position) {
   let strongest = null;
   let strongestRate = -1;
@@ -2903,8 +2973,14 @@ function strongestTornadoAt(position) {
 function updateStructures(dt) {
   largeDebrisSpawnsThisFrame = 0;
   for (const structure of structures) {
-    if (structure.type === 'road' || structure.type === 'laboratory') continue;
+    if (structure.type === 'road') continue;
     if (structure.destroyed) continue;
+    if (structure.type === 'farmProp') {
+      const position = structure.object.getWorldPosition(farmPropWorldPosition);
+      const hit = strongestTornadoAt(position);
+      if (hit) launchFarmProp(structure, hit.tornado);
+      continue;
+    }
     if (structure.destroying) {
       structure.collapseTimer -= dt;
       structure.object.rotation.z = Math.sin(structure.collapseTimer * 45) * 0.025;
@@ -2916,7 +2992,7 @@ function updateStructures(dt) {
       }
       continue;
     }
-    if (structure.type === 'building') {
+    if (structure.type === 'building' || structure.type === 'farmPlot' || structure.type === 'laboratory') {
       const hit = strongestTornadoAt(structure.object.position);
       if (hit) {
         const damageTornado = hit.tornado;
@@ -2930,6 +3006,11 @@ function updateStructures(dt) {
         if (nextStage !== structure.damageStage) {
           structure.damageStage = nextStage;
           const parts = structure.object.userData.damageParts;
+          if (structure.type === 'farmPlot') {
+            structure.farmPlot.damageStage = nextStage;
+            if (nextStage >= 1 && structure.farmPlot?.cropMesh) structure.farmPlot.cropMesh.visible = false;
+            if (nextStage >= 3 && structure.farmPlot?.soilMesh) structure.farmPlot.soilMesh.visible = false;
+          }
           if (parts) {
             if (nextStage >= 1) hideDamagePartFraction(parts.windows, 0.5);
             if (nextStage >= 2) {
@@ -2944,6 +3025,12 @@ function updateStructures(dt) {
             if (nextStage >= 4) {
               parts.walls.forEach(mesh => { mesh.visible = false; });
             }
+          }
+          if ((structure.cityId === 'farm' || structure.cityId === 'industrial' || structure.type === 'laboratory') && !parts) {
+            const children = structure.object.children;
+            const fraction = [0, 0.2, 0.45, 0.72, 1][nextStage] ?? 1;
+            const hideCount = Math.ceil(children.length * fraction);
+            for (let i = 0; i < hideCount; i++) children[i].visible = false;
           }
           if (nextStage >= 4) {
             wakeTransforms(structure.object);
@@ -2960,8 +3047,16 @@ function updateStructures(dt) {
     const tornado = hit.tornado;
     const proximity = THREE.MathUtils.clamp(1 - hit.distance / Math.max(tornado.dangerRadius, 0.001), 0, 1);
     const damageRate = TORNADO_DAMAGE_RATE[tornado.class.name] || 0;
-    structure.damage = Math.min(2, (structure.damage || 0) + damageRate * (0.35 + proximity * 0.65) * tornado.lifecycleStrength * dt);
-    const destructionThreshold = structure.type === 'windmill' ? 1.5 : 1;
+    structure.damage = Math.min(structure.type === 'windmill' ? 4 : 2, (structure.damage || 0) + damageRate * (0.35 + proximity * 0.65) * tornado.lifecycleStrength * dt);
+    structure.damageStage = structure.damage >= 2.15 ? 3 : structure.damage >= 1.15 ? 2 : structure.damage >= 0.45 ? 1 : 0;
+    if (structure.type === 'windmill') {
+      structure.windmillRef.damageStage = structure.damageStage;
+      const parts = structure.object.userData.damageParts;
+      if (structure.damageStage >= 1) parts.blades.forEach(mesh => { mesh.visible = false; });
+      if (structure.damageStage >= 2) parts.nacelle.forEach(mesh => { mesh.visible = false; });
+      if (structure.damageStage >= 3) parts.tower.forEach(mesh => { mesh.visible = false; });
+    }
+    const destructionThreshold = structure.type === 'windmill' ? 3.1 : 1;
     if (structure.damage < destructionThreshold) continue;
     {
       structure.destroyed = true;
@@ -2971,6 +3066,7 @@ function updateStructures(dt) {
       createLargeDebris(structure.object.position, debrisStrength);
     }
   }
+  updateFarmPropFlight(dt);
   houseRespawnTimer += dt;
   windmillRespawnTimer += dt;
   if (windmillRespawnTimer >= WINDMILL_RESPAWN_INTERVAL) {
@@ -3138,6 +3234,111 @@ function updateSplashes(dt){
   }
   splashMesh.instanceMatrix.needsUpdate=true; splashMesh.instanceColor.needsUpdate=true;
 }
+const TIRE_WATER_SPRAY_CAPACITY = 220;
+const tireWaterSpray = Array.from({ length: TIRE_WATER_SPRAY_CAPACITY }, () => ({
+  position: new THREE.Vector3(), velocity: new THREE.Vector3(), life: 0, maxLife: 1, size: 0.1
+}));
+const tireWaterDropMesh = new THREE.InstancedMesh(
+  new THREE.IcosahedronGeometry(0.14, 0),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.78, depthWrite: false }),
+  TIRE_WATER_SPRAY_CAPACITY
+);
+tireWaterDropMesh.frustumCulled = false;
+tireWaterDropMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+tireWaterDropMesh.visible = false;
+scene.add(tireWaterDropMesh);
+let tireWaterSprayCursor = 0;
+const tireWaterForward = new THREE.Vector3();
+const tireWaterSide = new THREE.Vector3();
+const tireWaterWheelPosition = new THREE.Vector3();
+const tireWaterDropMatrix = new THREE.Matrix4();
+const tireWaterDropPosition = new THREE.Vector3();
+const tireWaterDropScale = new THREE.Vector3();
+const tireWaterDropEuler = new THREE.Euler();
+const tireWaterDropQuaternion = new THREE.Quaternion();
+const tireWaterDropColor = new THREE.Color();
+const tireWaterRandomKick = new THREE.Vector3();
+function spawnTireWaterDroplet(wheel, speed, massFactor, surfaceY, sprayFactor) {
+  const particle = tireWaterSpray[tireWaterSprayCursor++ % TIRE_WATER_SPRAY_CAPACITY];
+  wheel.getWorldPosition(tireWaterWheelPosition);
+  particle.position.set(tireWaterWheelPosition.x, Math.max(surfaceY + 0.06, tireWaterWheelPosition.y - 0.12), tireWaterWheelPosition.z);
+  tireWaterSide.set(tireWaterWheelPosition.x - vehicle.position.x, 0, tireWaterWheelPosition.z - vehicle.position.z);
+  if (tireWaterSide.lengthSq() < 0.001) tireWaterSide.set(1, 0, 0);
+  tireWaterSide.normalize();
+  particle.velocity.copy(tireWaterForward).multiplyScalar(-speed * THREE.MathUtils.randFloat(0.18, 0.38))
+    .addScaledVector(tireWaterSide, (THREE.MathUtils.randFloat(1.2, 5.5) + speed * 0.035) * sprayFactor)
+    .add(tireWaterRandomKick.set(THREE.MathUtils.randFloatSpread(2) * sprayFactor, (speed * 0.075 * massFactor + THREE.MathUtils.randFloat(0.5, 2.2)) * sprayFactor, THREE.MathUtils.randFloatSpread(2) * sprayFactor));
+  particle.life = particle.maxLife = THREE.MathUtils.randFloat(0.4, 0.9 + 0.35 * sprayFactor);
+  particle.size = THREE.MathUtils.randFloat(0.55, 1.1) * (0.7 + speed * 0.012) * (0.78 + massFactor * 0.18) * sprayFactor;
+  tireWaterDropMesh.visible = true;
+}
+function updateTireWaterSpray(dt) {
+  const speed = Math.abs(vehicle.velocity);
+  const grounded = vehicle.position.y <= getDrivingSurfaceY(vehicle.position.x, vehicle.position.z, vehicle.position.y) + 1.0;
+  tireWaterForward.set(Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
+  const massFactor = THREE.MathUtils.clamp(Math.sqrt((VEHICLE_TIERS[currentTierIndex]?.weight || 5) / 5), 0.65, 1.8);
+  let active = false;
+  if (grounded && speed > 3) {
+    for (const wheel of vehicleWheels) {
+      let node = wheel, visible = true;
+      while (node && node !== vehicleGroup) {
+        if (!node.visible) { visible = false; break; }
+        node = node.parent;
+      }
+      if (!visible || node !== vehicleGroup) continue;
+      wheel.getWorldPosition(tireWaterWheelPosition);
+      const wx = tireWaterWheelPosition.x, wz = tireWaterWheelPosition.z;
+      const inWater = isRiverOrLakeAt(wx, wz);
+      const onMainBridge = Math.abs(wz - RIVER_BRIDGE.z) < RIVER_BRIDGE.width / 2 + 2
+        && wx >= RIVER_BRIDGE.startX && wx <= RIVER_BRIDGE.endX;
+      const onBridge = northRiverBridgeSurfaceAt(wx, wz) !== null || onMainBridge;
+      if (inWater && !onBridge) {
+        // A larger plume from actual wheel-in-water contact.
+        wheel.userData.waterSprayFactor = 1;
+        wheel.userData.waterSpraySurface = RIVER_WATER_Y;
+        wheel.userData.waterSprayRate = 0.5 + speed * 0.14 * massFactor;
+      } else if (groundWetness > 0.08) {
+        const wetness = THREE.MathUtils.smoothstep(groundWetness, 0.08, 0.8);
+        wheel.userData.waterSprayFactor = 0.18 + wetness * 0.48;
+        wheel.userData.waterSpraySurface = getDrivingSurfaceY(wx, wz, vehicle.position.y);
+        wheel.userData.waterSprayRate = (0.25 + speed * 0.075 * massFactor) * wetness;
+      } else {
+        wheel.userData.waterSprayAccumulator = 0;
+        continue;
+      }
+      wheel.userData.waterSprayAccumulator = (wheel.userData.waterSprayAccumulator || 0) + wheel.userData.waterSprayRate * dt;
+      while (wheel.userData.waterSprayAccumulator >= 1) {
+        wheel.userData.waterSprayAccumulator -= 1;
+        spawnTireWaterDroplet(wheel, speed, massFactor, wheel.userData.waterSpraySurface, wheel.userData.waterSprayFactor);
+      }
+    }
+  }
+  for (let i = 0; i < TIRE_WATER_SPRAY_CAPACITY; i++) {
+    const particle = tireWaterSpray[i];
+    if (particle.life > 0) {
+      particle.life -= dt;
+      particle.velocity.y -= 9.8 * dt;
+      particle.position.addScaledVector(particle.velocity, dt);
+      const fade = THREE.MathUtils.clamp(particle.life / particle.maxLife, 0, 1);
+      const scale = Math.max(0.0001, particle.size * fade);
+      tireWaterDropPosition.copy(particle.position);
+      tireWaterDropScale.set(scale * 0.8, scale * 1.35, scale * 0.8);
+      tireWaterDropEuler.set(particle.velocity.z * 0.025, 0, -particle.velocity.x * 0.025);
+      tireWaterDropMatrix.compose(tireWaterDropPosition, tireWaterDropQuaternion.setFromEuler(tireWaterDropEuler), tireWaterDropScale);
+      tireWaterDropMesh.setMatrixAt(i, tireWaterDropMatrix);
+      tireWaterDropMesh.setColorAt(i, tireWaterDropColor.setRGB(0.55 + 0.35 * fade, 0.72 + 0.25 * fade, 0.82 + 0.18 * fade));
+      active = true;
+    } else {
+      tireWaterDropScale.setScalar(0.0001);
+      tireWaterDropMatrix.compose(tireWaterDropPosition.set(0, -1000, 0), tireWaterDropQuaternion.identity(), tireWaterDropScale);
+      tireWaterDropMesh.setMatrixAt(i, tireWaterDropMatrix);
+      tireWaterDropMesh.setColorAt(i, tireWaterDropColor.setRGB(0, 0, 0));
+    }
+  }
+  tireWaterDropMesh.visible = active;
+  tireWaterDropMesh.instanceMatrix.needsUpdate = true;
+  if (tireWaterDropMesh.instanceColor) tireWaterDropMesh.instanceColor.needsUpdate = true;
+}
 function getWindowRainIntensity() {
   const localRain = THREE.MathUtils.clamp(localStorm.sample().rain, 0, 1);
   const remoteWeather = networkSystem.getRemoteWeather();
@@ -3278,7 +3479,7 @@ function updateDayNightCycle(dt){
   _sunOff.set(Math.cos(angle)*SUN_ORBIT_RADIUS, sunHeight*SUN_HEIGHT, 40).setLength(150);
   // Keep the shadow camera centre aligned to its texel grid to reduce crawl
   // as the player moves through the world.
-  const shadowTexel = 170 / sun.shadow.mapSize.x;
+  const shadowTexel = SUN_SHADOW_CAMERA_SIZE / sun.shadow.mapSize.x;
   const shadowSnap = value => Math.round(value / shadowTexel) * shadowTexel;
   const shadowX = shadowSnap(vehicle.position.x), shadowZ = shadowSnap(vehicle.position.z);
   sun.target.position.set(shadowX, 0, shadowZ);
@@ -3289,8 +3490,8 @@ function updateDayNightCycle(dt){
   moonMesh.material.color.copy(moonLightColor);
   hemiSkyColor.copy(nightHemiSky).lerp(daySkyColorTarget,dayFactor).lerp(duskHemiSky,enhancedTwilight*0.5);
   hemiGroundColor.copy(nightHemiGround).lerp(dayGroundColorTarget,dayFactor);
-  hemiTargetIntensity=THREE.MathUtils.lerp(0.2,0.8,dayFactor);
-  ambientLight.intensity=THREE.MathUtils.lerp(0.08,0.25,dayFactor);
+  hemiTargetIntensity=THREE.MathUtils.lerp(0.14,0.56,dayFactor);
+  ambientLight.intensity=THREE.MathUtils.lerp(0.05,0.16,dayFactor);
   nightFactor=THREE.MathUtils.clamp(1-dayFactor*1.35,0,1);
   scene.environmentIntensity = THREE.MathUtils.lerp(0.15, 0.8, 1 - nightFactor);
   lampGlowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0.35,3.5,nightFactor);
@@ -3736,8 +3937,35 @@ const lightMat = new THREE.MeshStandardMaterial({color: 0xffe7a3,emissive: 0xff8
 const redLightMat = new THREE.MeshStandardMaterial({color: 0xff1818,emissive: 0xff0000,emissiveIntensity: 2.2});
 redLightMat.userData.vehicleTailLight = true;
 redLightMat.userData.vehicleTailBaseIntensity = redLightMat.emissiveIntensity;
+const tailReflectionCanvas = document.createElement('canvas');
+tailReflectionCanvas.width = 32; tailReflectionCanvas.height = 128;
+const tailReflectionCtx = tailReflectionCanvas.getContext('2d');
+const tailReflectionGradient = tailReflectionCtx.createRadialGradient(16, 10, 2, 16, 10, 60);
+tailReflectionGradient.addColorStop(0, 'rgba(255,35,24,0.6)');
+tailReflectionGradient.addColorStop(0.35, 'rgba(255,20,16,0.24)');
+tailReflectionGradient.addColorStop(1, 'rgba(255,0,0,0)');
+tailReflectionCtx.fillStyle = tailReflectionGradient;
+tailReflectionCtx.fillRect(0, 0, 32, 128);
+const tailReflectionTexture = new THREE.CanvasTexture(tailReflectionCanvas);
+const tailReflectionMaterial = new THREE.MeshBasicMaterial({
+  map: tailReflectionTexture, color: 0xff3430, transparent: true, opacity: 0.42,
+  blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+});
+const tailReflections = [];
 const amberLightMat = new THREE.MeshStandardMaterial({color: 0xffb52e,emissive: 0xff6a00,emissiveIntensity: 1.5});
 const rotatingBeaconRotors = [];
+const rotatingBeaconSources = [];
+const ROTATING_BEACON_SPOT_COUNT = 4;
+const rotatingBeaconSpots = [];
+const rotatingBeaconDirection = new THREE.Vector3();
+for (let i = 0; i < ROTATING_BEACON_SPOT_COUNT; i++) {
+  const spot = new THREE.SpotLight(0xffdca0, 0, 90, Math.PI / 13, 0.55, 1.6);
+  const target = new THREE.Object3D();
+  spot.castShadow = false;
+  spot.target = target;
+  scene.add(spot, target);
+  rotatingBeaconSpots.push(spot);
+}
 // ===================== ROTATING BEACON (realistic) =====================
 // Built from shared geometry/materials so every beacon on every vehicle costs almost nothing extra.
 let _beaconKit = null;
@@ -3769,7 +3997,7 @@ function getBeaconKit() {
   g.fillStyle = gr; g.fillRect(0, 0, 8, 128);
   const beamTex = new THREE.CanvasTexture(c);
   const beam = new THREE.MeshBasicMaterial({
-    color: 0xffa21f, alphaMap: beamTex, transparent: true, opacity: 0.38,
+    color: 0xffa21f, alphaMap: beamTex, transparent: true, opacity: 0.22,
     blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false
   });
 
@@ -3861,6 +4089,7 @@ function addRotatingBeacon(parent, x, y, z, phase = 0) {
   beacon.add(rotor);
   parent.add(beacon);
   rotatingBeaconRotors.push(rotor);
+  rotatingBeaconSources.push({ beacon, rotor });
   return beacon;
 }
 amberLightMat.userData.emergencyBeacon = true;
@@ -3890,6 +4119,15 @@ const leftTailLight = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.08), re
 const rightTailLight = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.08), redLightMat);
 vehicleGroup.add(leftTailLight);
 vehicleGroup.add(rightTailLight);
+for (const x of [-0.75, 0.75]) {
+  const reflection = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 3.2), tailReflectionMaterial);
+  reflection.rotation.x = -Math.PI / 2;
+  reflection.position.set(x, 0.105, 4.8);
+  reflection.renderOrder = 3;
+  reflection.visible = false;
+  vehicleGroup.add(reflection);
+  tailReflections.push(reflection);
+}
 const suspensionWheels=[];
 const vehicleWheels=[];
 const ROAD_SURFACE_Y=0.08;
@@ -6329,6 +6567,9 @@ function buildWindmill(position) {
     blade.rotation.z = (i / 3) * Math.PI * 2;
     hubGroup.add(blade);
   }
+  group.userData.damageParts = {
+    tower: [tower], nacelle: [nacelle], blades: [...hubGroup.children].slice(1)
+  };
   scene.add(group);
   return { group, hubGroup, spinSpeed: THREE.MathUtils.randFloat(1.2, 2.4), destroyed: false };
 }
@@ -6384,7 +6625,7 @@ function addWindmill() {
   return true;
 }
 function updateWindmills(dt) {
-  for (const w of windmills) if (!w.destroyed) w.hubGroup.rotation.z += dt * w.spinSpeed;
+  for (const w of windmills) if (!w.destroyed && (w.damageStage || 0) < 1) w.hubGroup.rotation.z += dt * w.spinSpeed;
 }
 Math.random = createSeededRandom(WORLD_SEED + 2);
 generateWindmillClusterSites();
@@ -7150,9 +7391,94 @@ for (let i = 0; i < SKID_MARK_CAPACITY; i++) {
 }
 scene.add(skidMarks);
 let skidMarkCursor = 0, skidMarkTimer = 0;
+const TIRE_TRAIL_CAPACITY = 1200;
+const tireTrailMaterial = new THREE.MeshBasicMaterial({
+  color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.24,
+  depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2
+});
+const tireTrailMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.012, 1), tireTrailMaterial, TIRE_TRAIL_CAPACITY);
+tireTrailMesh.frustumCulled = false;
+tireTrailMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+const tireTrailScale = new THREE.Vector3(0, 0, 0);
+const tireTrailPosition = new THREE.Vector3();
+const tireTrailRotation = new THREE.Quaternion();
+const tireTrailEuler = new THREE.Euler();
+const tireTrailMatrix = new THREE.Matrix4();
+const tireTrailColor = new THREE.Color();
+let tireTrailCursor = 0;
+for (let i = 0; i < TIRE_TRAIL_CAPACITY; i++) {
+  tireTrailMatrix.makeScale(0, 0, 0);
+  tireTrailMesh.setMatrixAt(i, tireTrailMatrix);
+}
+scene.add(tireTrailMesh);
+function updateTireTrails(dt) {
+  const speed = Math.abs(vehicle.velocity);
+  const bodyGroundY = getDrivingSurfaceY(vehicle.position.x, vehicle.position.z, vehicle.position.y);
+  const grounded = vehicle.position.y <= bodyGroundY + 1.0;
+  if (!grounded || speed < 1.2) {
+    for (const wheel of vehicleWheels) wheel.userData.tireTrailLast = null;
+    return;
+  }
+  tireTrailMaterial.opacity = 0.12 + groundWetness * 0.28;
+  for (const wheel of vehicleWheels) {
+    let node = wheel, visible = true;
+    while (node && node !== vehicleGroup) {
+      if (!node.visible) { visible = false; break; }
+      node = node.parent;
+    }
+    if (!visible || node !== vehicleGroup) continue;
+    wheel.getWorldPosition(tireWaterWheelPosition);
+    const wx = tireWaterWheelPosition.x, wz = tireWaterWheelPosition.z;
+    const onBridge = northRiverBridgeSurfaceAt(wx, wz) !== null ||
+      (Math.abs(wz - RIVER_BRIDGE.z) < RIVER_BRIDGE.width / 2 + 2 && wx >= RIVER_BRIDGE.startX && wx <= RIVER_BRIDGE.endX);
+    const onRoad = isPointOnRoad(wx, wz, 0.2) || isPointOnRuralRoad(wx, wz, 0.2) || isOnBypassDeck() || onBridge;
+    if (onRoad) {
+      wheel.userData.tireTrailLast = null;
+      continue;
+    }
+    if (isRiverOrLakeAt(wx, wz) && !onBridge) {
+      wheel.userData.tireTrailLast = null;
+      continue;
+    }
+    const current = wheel.userData.tireTrailCurrent || (wheel.userData.tireTrailCurrent = new THREE.Vector3());
+    current.copy(tireWaterWheelPosition);
+    const previous = wheel.userData.tireTrailLast;
+    if (!previous) {
+      wheel.userData.tireTrailLast = current.clone();
+      wheel.userData.tireTrailElapsed = 0;
+      continue;
+    }
+    const distance = previous.distanceTo(current);
+    if (distance > 4) {
+      previous.copy(current);
+      wheel.userData.tireTrailElapsed = 0;
+      continue;
+    }
+    wheel.userData.tireTrailElapsed = (wheel.userData.tireTrailElapsed || 0) + dt;
+    if (wheel.userData.tireTrailElapsed < 0.09 && distance < 0.38) continue;
+    const elapsed = wheel.userData.tireTrailElapsed;
+    wheel.userData.tireTrailElapsed = 0;
+    const surfaceY = getDrivingSurfaceY(current.x, current.z, vehicle.position.y);
+    tireTrailPosition.set((previous.x + current.x) / 2, surfaceY + 0.026, (previous.z + current.z) / 2);
+    tireTrailEuler.set(0, vehicle.heading, 0);
+    tireTrailRotation.setFromEuler(tireTrailEuler);
+    const length = THREE.MathUtils.clamp(distance + Math.max(0.18, speed * elapsed * 0.65), 0.28, 2.2);
+    const width = THREE.MathUtils.clamp((wheel.userData.spinRadius || 0.42) * 0.62, 0.22, 0.48);
+    tireTrailScale.set(width, 1, length);
+    tireTrailMatrix.compose(tireTrailPosition, tireTrailRotation, tireTrailScale);
+    tireTrailMesh.setMatrixAt(tireTrailCursor, tireTrailMatrix);
+    const wet = THREE.MathUtils.clamp(groundWetness, 0, 1);
+    tireTrailMesh.setColorAt(tireTrailCursor, tireTrailColor.setRGB(0.23 - wet * 0.08, 0.21 - wet * 0.07, 0.18 - wet * 0.05));
+    tireTrailCursor = (tireTrailCursor + 1) % TIRE_TRAIL_CAPACITY;
+    previous.copy(current);
+  }
+  tireTrailMesh.instanceMatrix.needsUpdate = true;
+  if (tireTrailMesh.instanceColor) tireTrailMesh.instanceColor.needsUpdate = true;
+}
 function updateSkidMarks(dt, steering, onRoad, groundY) {
-  const skidding = onRoad && Math.abs(vehicle.velocity) > 12 && Math.abs(steering) > 0.52 && vehicle.position.y <= groundY + 0.8;
-  if (!skidding) { skidMarkTimer = 0; return; }
+  const braking = brakePedalHeld || keys['KeyS'] || keys['ArrowDown'] || keys['ShiftLeft'] || keys['ShiftRight'] || virtualInput.forward < -0.1;
+  const brakingTrail = onRoad && braking && Math.abs(vehicle.velocity) > 3 && vehicle.position.y <= groundY + 0.8;
+  if (!brakingTrail) { skidMarkTimer = 0; return; }
   skidMarkTimer += dt;
   if (skidMarkTimer < 0.075) return;
   const sampleTime = skidMarkTimer;
@@ -8436,7 +8762,7 @@ function updateCamera(dt) {
 const TREE_RENDER_DISTANCE=200;
 const BUILDING_LOD_DISTANCE=200;
 const BUILDING_LOD_FAR_DISTANCE=300;
-const STREETLIGHT_RENDER_DISTANCE=200;
+const STREETLIGHT_RENDER_DISTANCE=260;
 
 function updateBuildingLOD(){
   const cameraPosition=vehicleGroup.position;
@@ -8469,12 +8795,19 @@ function updateFarmLOD(){
     const farDistance=(group.userData.lodFarDistance||420)*scale;
     const showDetails=distanceSq<=detailDistance*detailDistance;
     const showFarDetails=distanceSq<=farDistance*farDistance;
-    for(const object of details)object.visible=showDetails||(!object.isInstancedMesh&&showFarDetails);
+    for(const object of details){
+      let visible=showDetails||(!object.isInstancedMesh&&showFarDetails);
+      if((plot.damageStage||0)>=1&&object===plot.cropMesh)visible=false;
+      if((plot.damageStage||0)>=2&&object!==plot.soilMesh&&!object.userData.farmProp)visible=false;
+      if((plot.damageStage||0)>=3&&object===plot.soilMesh)visible=false;
+      object.visible=visible;
+    }
   }
   for(const list of [FARMSTEADS,WATER_TANKS]){
     for(const feature of list){
       const group=feature.group;
       if(!group)continue;
+      if(feature.destroyed)continue;
       const dx=group.position.x-cameraPosition.x,dz=group.position.z-cameraPosition.z;
       const cullDistance=(group.userData.lodCullDistance||800)*scale;
       group.visible=dx*dx+dz*dz<=cullDistance*cullDistance;
@@ -8681,10 +9014,31 @@ function animate() {
     beacon.material.emissiveIntensity=0.15+3.5*pulse**10;
   }
   for (const rotor of rotatingBeaconRotors) rotor.rotation.y += dt * 8;
+  let activeBeaconIndex = 0;
+  for (const source of rotatingBeaconSources) {
+    let node = source.beacon, visible = true;
+    while (node && node !== vehicleGroup) {
+      if (!node.visible) { visible = false; break; }
+      node = node.parent;
+    }
+    if (!visible || node !== vehicleGroup || !vehicleLightsOn) continue;
+    const spot = rotatingBeaconSpots[activeBeaconIndex++];
+    if (!spot) continue;
+    source.rotor.updateWorldMatrix(true, false);
+    source.rotor.getWorldPosition(spot.position);
+    const beamDirection = source.rotor.getWorldDirection(rotatingBeaconDirection);
+    spot.target.position.copy(spot.position).addScaledVector(beamDirection, 65);
+    spot.target.position.y -= 18;
+    spot.intensity = 105;
+  }
+  for (let i = activeBeaconIndex; i < rotatingBeaconSpots.length; i++) rotatingBeaconSpots[i].intensity = 0;
   const beaconPhase = (clock.elapsedTime * 1.4) % 1;
   const redBeaconPulse = vehicleLightsOn && beaconPhase < 0.22 ? 1 : 0;
   const amberBeaconPulse = vehicleLightsOn && beaconPhase >= 0.3 && beaconPhase < 0.52 ? 1 : 0;
   const brakeLightsOn = keys['KeyS'] || keys['Space'];
+  const tailReflectionStrength = THREE.MathUtils.clamp((wetUniforms.uWet.value - 0.04) / 0.35, 0, 1);
+  tailReflectionMaterial.opacity = 0.42 * tailReflectionStrength * (brakeLightsOn ? 1 : 0.38);
+  for (const reflection of tailReflections) reflection.visible = tailReflectionStrength > 0.02 && (vehicleLightsOn || brakeLightsOn);
   for (const material of vehicleTailLightMaterials) {
     material.emissiveIntensity = brakeLightsOn ? material.userData.vehicleTailBaseIntensity : 0;
   }
@@ -8743,6 +9097,8 @@ function animate() {
   updateWindshieldCrack(dt);
   fuelSystem.update(dt);
   updateRoadTireSuspension(dt);
+  updateTireWaterSpray(dt);
+  updateTireTrails(dt);
   updateVehicleSmoke(dt);
   updateTornado(dt);
   updateWindmills(dt);

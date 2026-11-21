@@ -1,4 +1,5 @@
 import time
+import math
 from dataclasses import dataclass, field
 from typing import Dict, Optional
 
@@ -13,6 +14,14 @@ WORLD_MIN_Z, WORLD_MAX_Z = -1100, 3300
 MAX_SPEED_TOLERANCE = 1.6
 TORNADO_SPEED_ALLOWANCE = 120   # tornado launches/flings exceed vehicle top speed
 MAX_REJECTS_BEFORE_SNAP = 4
+
+
+def _finite_number(value, default: float) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    return number if math.isfinite(number) else default
 # Mirrors VEHICLE_TIERS[i].speed in main.js. Keep these two in sync manually
 # for now — if you add a vehicle tier, add it here too.
 VEHICLE_MAX_SPEEDS = {
@@ -83,18 +92,23 @@ class GameRoom:
 
     def apply_update(self, sid: str, payload: dict) -> bool:
         player = self.players.get(sid)
-        if not player:
+        if not player or not isinstance(payload, dict):
             return False
 
         now = time.time()
         # measure from the last ACCEPTED position, not the last packet
         dt = max(1e-3, now - player.last_move_time)
 
-        x = float(payload.get("x", player.x))
-        y = float(payload.get("y", player.y))
-        z = float(payload.get("z", player.z))
+        x = _finite_number(payload.get("x", player.x), player.x)
+        y = _finite_number(payload.get("y", player.y), player.y)
+        z = _finite_number(payload.get("z", player.z), player.z)
 
-        tier = int(payload.get("vehicleTier", player.vehicle_tier))
+        try:
+            tier = int(payload.get("vehicleTier", player.vehicle_tier))
+        except (TypeError, ValueError):
+            tier = player.vehicle_tier
+        if tier not in VEHICLE_MAX_SPEEDS:
+            tier = player.vehicle_tier if player.vehicle_tier in VEHICLE_MAX_SPEEDS else 0
         max_speed = VEHICLE_MAX_SPEEDS.get(tier, 40) * MAX_SPEED_TOLERANCE + TORNADO_SPEED_ALLOWANCE
         dist = ((x - player.x) ** 2 + (z - player.z) ** 2) ** 0.5
         implied_speed = dist / dt
@@ -112,18 +126,20 @@ class GameRoom:
         z = max(WORLD_MIN_Z, min(WORLD_MAX_Z, z))
 
         player.x, player.y, player.z = x, y, z
-        player.heading = float(payload.get("heading", player.heading))
-        player.velocity = float(payload.get("velocity", player.velocity))
+        player.heading = _finite_number(payload.get("heading", player.heading), player.heading)
+        player.velocity = _finite_number(payload.get("velocity", player.velocity), player.velocity)
         deployment_state = str(payload.get("deploymentState", player.deployment_state))
+        if deployment_state not in {"retracted", "deploying", "deployed", "retracting"}:
+            deployment_state = player.deployment_state
         if tier != player.vehicle_tier or deployment_state != player.deployment_state:
             player.deployment_income_elapsed = 0.0
             player.last_deployment_income_at = time.monotonic()
 
         player.vehicle_tier = tier
-        player.vehicle_health = float(payload.get("vehicleHealth", player.vehicle_health))
+        player.vehicle_health = max(0.0, min(100.0, _finite_number(payload.get("vehicleHealth", player.vehicle_health), player.vehicle_health)))
         player.deployment_state = deployment_state
-        player.deployment_progress = max(0.0, min(1.0, float(payload.get("deploymentProgress", player.deployment_progress))))
-        player.dev_color_time = float(payload.get("devColorTime", player.dev_color_time))
+        player.deployment_progress = max(0.0, min(1.0, _finite_number(payload.get("deploymentProgress", player.deployment_progress), player.deployment_progress)))
+        player.dev_color_time = max(0.0, _finite_number(payload.get("devColorTime", player.dev_color_time), player.dev_color_time))
         player.dev_tag_visible = bool(payload.get("devTagVisible", player.dev_tag_visible))
         player.last_update = now
         return True
