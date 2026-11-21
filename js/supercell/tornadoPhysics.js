@@ -108,7 +108,8 @@ function addVortexWind(t, px, py, pz, acc, dom) {
   const z = Math.max(0, py - (t.group.position.y || 0));
   const zr = z / H;
   const hv = (1 - 0.45 * sstep(zr, 0.4, 1.2)) * (1 - sstep(zr, 1.2, 2.2));
-  const vt = (rho < 1 ? rho : Math.pow(rho, -0.75)) * Vmax * hv * fade * 0.92;     // tangential
+  const surf = 0.82 + 0.18 * sstep(z, 0, 12);          // boundary-layer drag near the ground
+  const vt = (rho < 1 ? rho : Math.pow(rho, -0.75)) * Vmax * hv * fade * 0.92 * surf;
   const rx = dx / r, rz = dz / r, sd = t.spinDirection || 1;
   // Stronger near-ground inflow restores the inward pull that was present in
   // main.js's previous force model; aerodynamic drag converts it into vehicle force.
@@ -306,7 +307,8 @@ export function createTornadoVehiclePhysics({ vehicle, getTornadoes, getTornadoR
       vortexAccelZ *= scale;
     }
     const W0 = Math.hypot(wind.x, wind.y, wind.z);
-    const kG = Math.exp(-dt / 0.9), sG = Math.sqrt(1 - kG * kG);     // Ornstein-Uhlenbeck gusts, tau 0.9 s
+    const tau = clamp(40 / Math.max(W0, 12), 0.35, 2.5);
+    const kG = Math.exp(-dt / tau), sG = Math.sqrt(1 - kG * kG);
     S.gx = S.gx * kG + randn() * sG; S.gy = S.gy * kG + randn() * sG; S.gz = S.gz * kG + randn() * sG;
     S.gr = S.gr * kG + randn() * sG; S.gp = S.gp * kG + randn() * sG; S.gyaw = S.gyaw * kG + randn() * sG;
     if (W0 > 1) {

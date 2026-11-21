@@ -64,6 +64,8 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 500), new THREE.MeshS
 ground.rotation.x = -PI / 2; ground.position.z = -100; ground.receiveShadow = true; scene.add(ground);
 const road = new THREE.Mesh(new THREE.PlaneGeometry(14, 300), new THREE.MeshStandardMaterial({ map: roadTex, roughness: .55, metalness: .1 }));
 road.rotation.x = -PI / 2; road.position.set(0, .02, -100); road.receiveShadow = true; scene.add(road);
+Object.assign(road.material, { roughness: .22, metalness: .25 });
+road.material.color.setScalar(.8);
 for (const s of [-1, 1]) { const sh = new THREE.Mesh(new THREE.PlaneGeometry(3, 300), mt(0x3a3a35, 0, 1)); sh.rotation.x = -PI / 2; sh.position.set(s * 8.5, .015, -100); sh.receiveShadow = true; scene.add(sh); }
 
 const poolM = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: .55, fog: false,
@@ -117,11 +119,11 @@ scene.add(new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0
 const bolt = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(16 * 3), 3)), new THREE.LineBasicMaterial({ color: 0xcfe6ff, fog: false }));
 bolt.frustumCulled = false; bolt.visible = false; scene.add(bolt);
 const lightning = new THREE.PointLight(0xaedcff, 0, 250); scene.add(lightning);
-let flash = 0, dbl = false, nextStrike = rf(2, 4);
+let flash = 0, pulses = 0, pulseT = 0, nextStrike = rf(2, 4);
 const strike = () => {
   let x = rf(-20, 50); const p = bolt.geometry.attributes.position;
   for (let k = 0; k < 16; k++) { p.setXYZ(k, x, 60 - k * 4, -85 + rf(-3, 3)); x += rf(-4, 4); }
-  p.needsUpdate = true; flash = 1; dbl = Math.random() < .5; lightning.position.set(x, 30, -60);
+  p.needsUpdate = true; pulses = 1 + (Math.random() * 3 | 0); pulseT = rf(.05, .12); lightning.position.set(x, 30, -60);
 };
 
 // ---------------------------------------------------------------- full-sky storm cloud layer (same shader as main.js)
@@ -195,6 +197,59 @@ for (const s of [-.7, .7]) { const l = new THREE.SpotLight(0xfff1d0, 80, 70, PI 
 const tl = new THREE.PointLight(0xff2a1a, 3, 9); tl.position.set(0, 1, 5); car.add(tl);
 car.position.set(3.5, 0, 7); scene.add(car);
 
+// red tail-light streaks on the wet road
+const tailRef = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: .4, fog: false,
+  map: ctex(32, 128, (g, w, h) => { const r = g.createLinearGradient(0, 0, 0, h); r.addColorStop(0, 'rgba(255,40,28,.7)'); r.addColorStop(1, 'rgba(255,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, w, h); }, false) });
+for (const x of [-.8, .8]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(.7, 5), tailRef); p.rotation.x = -PI / 2; p.position.set(x, .07, 7.6); p.renderOrder = 3; car.add(p); }
+
+// visible headlight beams (the rain and fog scatter them)
+const shaftGeo = new THREE.ConeGeometry(1, 1, 24, 1, true).translate(0, -.5, 0).rotateX(-PI / 2);
+const shaftMat = new THREE.MeshBasicMaterial({ color: 0xffe6b0, transparent: true, opacity: .16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+  alphaMap: ctex(8, 128, (g, w, h) => { const r = g.createLinearGradient(0, 0, 0, h); r.addColorStop(0, '#fff'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, w, h); }, false) });
+for (const s of [-.7, .7]) { const m = new THREE.Mesh(shaftGeo, shaftMat); m.scale.set(4, 4, 38); m.position.set(s, .9, -4.3); m.rotation.set(.03, PI, 0); m.frustumCulled = false; m.renderOrder = 6; car.add(m); }
+
+// rain splashes on the road
+const SPL = 140, spl = Array.from({ length: SPL }, () => ({ x: 0, z: 0, a: 9, l: .3 }));
+const splMesh = new THREE.InstancedMesh(new THREE.RingGeometry(.6, 1, 12).rotateX(-PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xcfe0ee, transparent: true, opacity: .35, depthWrite: false }), SPL);
+splMesh.frustumCulled = false; scene.add(splMesh);
+let splI = 0, splAcc = 0;
+function updateSplashes(dt) {
+  splAcc += dt * 90;
+  while (splAcc >= 1) { splAcc--; const s = spl[splI++ % SPL]; s.x = rf(-7, 7); s.z = rf(-60, 18); s.a = 0; s.l = rf(.25, .45); }
+  for (let i = 0; i < SPL; i++) {
+    const s = spl[i]; s.a += dt;
+    _o.position.set(s.x, .06, s.z); _o.rotation.set(0, 0, 0);
+    _o.scale.setScalar(s.a < s.l ? .08 + s.a / s.l * .5 : 1e-4);
+    _o.updateMatrix(); splMesh.setMatrixAt(i, _o.matrix);
+  }
+  splMesh.instanceMatrix.needsUpdate = true;
+}
+
+// tyre spray thrown up behind the TIV
+const SP = 260, spP = new Float32Array(SP * 3), spV = new Float32Array(SP * 3), spL = new Float32Array(SP);
+const sprayGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(spP, 3));
+const sprayTex = ctex(64, 64, (g, w) => { const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+  r.addColorStop(0, 'rgba(255,255,255,.8)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, w, w); }, false);
+const spray = new THREE.Points(sprayGeo, new THREE.PointsMaterial({ map: sprayTex, color: 0xaeb9c3, size: 1.6, transparent: true, opacity: .28, depthWrite: false }));
+spray.frustumCulled = false; scene.add(spray);
+let spC = 0;
+function updateSpray(dt) {
+  for (let n = 0; n < 4; n++) {
+    const i = spC++ % SP, side = (i & 1) ? 1 : -1;
+    spP.set([car.position.x + side * 1.35 + rf(-.2, .2), .25, car.position.z + 3.4], i * 3);
+    spV.set([side * rf(.3, 2), rf(.8, 3.5), rf(10, 22)], i * 3); spL[i] = rf(.5, 1.1);
+  }
+  for (let i = 0; i < SP; i++) {
+    const k = i * 3;
+    if (spL[i] <= 0) { spP[k + 1] = -50; continue; }
+    spL[i] -= dt; spV[k + 1] -= 6 * dt;
+    spP[k] += spV[k] * dt; spP[k + 1] += spV[k + 1] * dt; spP[k + 2] += spV[k + 2] * dt;
+    if (spP[k + 1] < .05) { spP[k + 1] = .05; spV[k + 1] = 0; }
+  }
+  sprayGeo.attributes.position.needsUpdate = true;
+}
+
 // ---------------------------------------------------------------- loop
 const clock = new THREE.Clock(), tm = ['tmWind', 'tmEF', 'tmDist'].map($), mouse = { x: 0, y: 0 };
 let el = 0, tmT = 0;
@@ -205,12 +260,13 @@ addEventListener('pointermove', e => { mouse.x = e.clientX / innerWidth - .5; mo
   roadTex.offset.y += ROAD_SPEED * dt / TILE;
   segs.forEach(s => { s.position.z += ROAD_SPEED * dt; if (s.position.z > L + 48) s.position.z -= NSEG * L; });
   car.position.y = Math.sin(el * 5) * .03; car.rotation.z = Math.sin(el * 2.5) * .008; car.rotation.y = Math.sin(el * .6) * .01;
-  wheels.forEach(w => w.rotation.x -= 20 * dt);
+  wheels.forEach(w => w.rotation.x -= (ROAD_SPEED / 0.72) * dt);
   const on = Math.floor(el * 4) % 2; lamps.redBeacon.emissiveIntensity = on ? 4 : .3; lamps.amberBeacon.emissiveIntensity = on ? .3 : 3;
 
   // lightning (updated first so the clouds and funnel can light up with it)
   if ((nextStrike -= dt) <= 0) { strike(); nextStrike = rf(3, 7); }
-  flash = Math.max(0, flash - dt * 4); if (flash < .3 && dbl) { dbl = false; flash = .9; }
+  flash = Math.max(0, flash - dt * 7);
+  if (pulses > 0 && (pulseT -= dt) <= 0) { pulses--; flash = rf(.55, 1); pulseT = rf(.04, .14); }
   bolt.visible = flash > .25; lightning.intensity = flash * 2500; hemi.intensity = 1.1 + flash * 2.5;
   scene.background.copy(BG).lerp(BGF, flash * .8); scene.fog.color.copy(scene.background);
 
@@ -236,9 +292,16 @@ addEventListener('pointermove', e => { mouse.x = e.clientX / innerWidth - .5; mo
 
   // supercell deck + wall cloud
   cellRig.update(dt, [cell], cloudLight);
+  updateSplashes(dt); updateSpray(dt);
 
   dbd.forEach((d, i) => { d.a += d.s * dt; _o.position.set(Math.cos(d.a) * d.r, d.h, Math.sin(d.a) * d.r); _o.rotation.set(el * 2 * d.k, el * 3 * d.k, 0); _o.scale.setScalar(d.k * 2.2); _o.updateMatrix(); debris.setMatrixAt(i, _o.matrix); }); debris.instanceMatrix.needsUpdate = true;
-  for (let i = 0; i < RN; i++) { const j = i * 6; rp[j] -= 6 * dt; rp[j + 3] -= 6 * dt; rp[j + 1] -= 55 * dt; rp[j + 4] -= 55 * dt; if (rp[j + 1] < 0) { rp[j + 1] += 40; rp[j + 4] += 40; } if (rp[j] < -40) { rp[j] += 80; rp[j + 3] += 80; } }
+  for (let i = 0; i < RN; i++) {
+    const j = i * 6, dx = -6 * dt, dy = -55 * dt, dz = 14 * dt;
+    rp[j] += dx; rp[j + 3] += dx; rp[j + 1] += dy; rp[j + 4] += dy; rp[j + 2] += dz; rp[j + 5] += dz;
+    if (rp[j + 1] < 0) { rp[j + 1] += 40; rp[j + 4] += 40; }
+    if (rp[j] < -40) { rp[j] += 80; rp[j + 3] += 80; }
+    if (rp[j + 2] > 20) { rp[j + 2] -= 140; rp[j + 5] -= 140; }
+  }
   rainGeo.attributes.position.needsUpdate = true;
   const shake = flash * .03;
   camera.position.set(-2.5 + mouse.x * 1.2 + Math.sin(el * 2.5) * .1 + (Math.random() - .5) * shake, 5 - mouse.y * .6 + Math.sin(el * 1.5) * .06 + (Math.random() - .5) * shake, 24);

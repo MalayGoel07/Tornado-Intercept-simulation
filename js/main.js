@@ -625,6 +625,8 @@ if (gameStarted === "true") {
   sessionStorage.removeItem("gameStarted");
 }
 let actx=null, tornadoLP=null, tornadoPan=null, tornadoGain=null;
+let windGain = null, windFilter = null;
+let screechGain = null, screechFilter = null;
 function initSpatialAudio(){
   if(actx) return;
   actx=new (window.AudioContext||window.webkitAudioContext)();
@@ -661,6 +663,46 @@ function updateTornadoAudio(dt){
   else tornadoAudio.volume=THREE.MathUtils.clamp(_tVol*audioLevel('tornado'),0,1);
   if(_tVol>0.003){ if(tornadoAudio.paused) tornadoAudio.play().catch(()=>{}); }
   else if(!tornadoAudio.paused) tornadoAudio.pause();
+}
+function ensureWindAudio() {
+  if (windGain || !actx) return;
+  const len = actx.sampleRate * 2, buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
+  const src = actx.createBufferSource(); src.buffer = buf; src.loop = true;
+  windFilter = actx.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.Q.value = 0.6;
+  windGain = actx.createGain(); windGain.gain.value = 0;
+  src.connect(windFilter); windFilter.connect(windGain); windGain.connect(actx.destination);
+  src.start();
+}
+function updateWindAudio(dt) {
+  if (!audioUnlocked) return;
+  ensureWindAudio();
+  if (!windGain) return;
+  const speed = Math.abs(vehicle.velocity) / VEHICLE_TIERS[currentTierIndex].speed;
+  const t = THREE.MathUtils.clamp(speed * 0.6 + Math.max(rainAmount * 0.3, supFog * 0.5) + _tVol * 0.8, 0, 1);
+  windFilter.frequency.value = THREE.MathUtils.lerp(250, 1400, t);
+  const target = t * t * 0.5 * audioLevel('vehicle');
+  windGain.gain.value += (target - windGain.gain.value) * (1 - Math.exp(-3 * dt));
+}
+function ensureScreechAudio() {
+  if (screechGain || !actx) return;
+  const len = actx.sampleRate, buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  const src = actx.createBufferSource(); src.buffer = buf; src.loop = true;
+  screechFilter = actx.createBiquadFilter(); screechFilter.type = 'bandpass'; screechFilter.Q.value = 6;
+  screechGain = actx.createGain(); screechGain.gain.value = 0;
+  src.connect(screechFilter); screechFilter.connect(screechGain); screechGain.connect(actx.destination);
+  src.start();
+}
+function updateScreechAudio(dt) {
+  if (!audioUnlocked) return;
+  ensureScreechAudio();
+  if (!screechGain) return;
+  const speedK = THREE.MathUtils.clamp(Math.abs(vehicle.velocity) / VEHICLE_TIERS[currentTierIndex].speed, 0, 1);
+  screechFilter.frequency.value = THREE.MathUtils.lerp(1300, 2300, speedK) + Math.sin(performance.now() * 0.011) * 80;
+  const target = tireSlipIntensity * (tireSlipOnRoad ? 1 : 0.4) * 0.22 * audioLevel('vehicle');
+  screechGain.gain.value += (target - screechGain.gain.value) * (1 - Math.exp(-12 * dt));
 }
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -713,6 +755,7 @@ const originalHemiGroundColor = new THREE.Color(originalHemiGround);
 let hemiTargetIntensity = 1.1;
 const daySkyColor = clearSkyColor.clone();
 let dayTimeHours = 10;
+let adaptedExposure = 1.0;
 let serverClockOffsetMs = 0;
 let nightFactor = 0;
 let enhancedTwilight = 0;
@@ -975,14 +1018,34 @@ function createRiverBankRails() {
 }
 const groundSize = 2200;
 const groundMaterial = terrain.groundMaterial;
+const WET_CELL_MAX = 12, WET_TRAIL_MAX = 32, WET_MAP_SIZE = 128;
+const wetMapPixels = new Uint8Array(WET_MAP_SIZE * WET_MAP_SIZE);
+const wetMapTexture = new THREE.DataTexture(wetMapPixels, WET_MAP_SIZE, WET_MAP_SIZE, THREE.RedFormat, THREE.UnsignedByteType);
+wetMapTexture.magFilter = THREE.LinearFilter;
+wetMapTexture.minFilter = THREE.LinearFilter;
+wetMapTexture.generateMipmaps = false;
+wetMapTexture.needsUpdate = true;
+const wetFootprintUniforms = {
+  uWetMap: { value: wetMapTexture },
+  uWetMapBounds: { value: new THREE.Vector4(WORLD_BOUNDS.minX, WORLD_BOUNDS.minZ,
+    WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX, WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ) }
+};
+const WET_FIELD_GLSL = `
+uniform sampler2D uWetMap;
+uniform vec4 uWetMapBounds;
+float stormWetAt(vec2 p) {
+  vec2 uv = (p - uWetMapBounds.xy) / uWetMapBounds.zw;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
+  return texture2D(uWetMap, clamp(uv, 0.0, 1.0)).r;
+}`;
 const waterUniforms = {
-  uTime: { value: 0 },
-  uRain: { value: 0 }
+  uTime: { value: 0 }
 };
 function applyWaterSurfaceShader(material) {
   material.onBeforeCompile = shader => {
     shader.uniforms.uWaterTime = waterUniforms.uTime;
-    shader.uniforms.uWaterRain = waterUniforms.uRain;
+    shader.uniforms.uWetMap = wetFootprintUniforms.uWetMap;
+    shader.uniforms.uWetMapBounds = wetFootprintUniforms.uWetMapBounds;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute float waterDepth;
@@ -997,12 +1060,12 @@ vWaterDepth = waterDepth;`);
 varying vec3 vWaterWorld;
 varying float vWaterDepth;
 uniform float uWaterTime;
-uniform float uWaterRain;
+${WET_FIELD_GLSL}
 float waterWave(vec2 p) {
   float t = uWaterTime;
   float broad = sin(p.x * 0.12 + t * 0.55) * 0.45 + sin(p.y * 0.16 - t * 0.42) * 0.35;
   float detail = sin((p.x + p.y) * 0.48 + t * 0.9) * 0.12;
-  float rain = sin(p.x * 1.35 + t * 2.4) * sin(p.y * 1.55 - t * 2.1) * uWaterRain * 0.08;
+  float rain = sin(p.x * 1.35 + t * 2.4) * sin(p.y * 1.55 - t * 2.1) * stormWetAt(p) * 0.08;
   return broad + detail + rain;
 }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -3140,8 +3203,9 @@ const rain = new THREE.Mesh(rainGeo, rainMaterial);
 rain.frustumCulled = false;
 rainGroup.add(rain);
 rainGroup.visible = false;
-rainGroup.rotation.z = 0.08;
 scene.add(rainGroup);
+const _rainTilt = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
+const _tmpQ = new THREE.Quaternion();
 
 
 function moveToward(cur,target,maxStep){
@@ -3206,6 +3270,11 @@ function updateRain(dt){
     rainAudio.currentTime=0;
   }
   rainGroup.position.set(vehicle.position.x,0,vehicle.position.z);
+  const fall = 33;
+  const vx = Math.sin(vehicle.heading) * vehicle.velocity + vehicle.externalVelocity.x;
+  const vz = Math.cos(vehicle.heading) * vehicle.velocity + vehicle.externalVelocity.z;
+  _rainTilt.set(vx / fall + 0.08, 1, vz / fall).normalize();
+  rainGroup.quaternion.slerp(_tmpQ.setFromUnitVectors(_UP, _rainTilt), 1 - Math.exp(-6 * dt));
 }
 const SPLASH_MAX=80, splashes=Array.from({length:SPLASH_MAX},()=>({x:0,y:0,z:0,age:9,life:0.4}));
 const splashGeo=new THREE.RingGeometry(0.6,1,16); splashGeo.rotateX(-Math.PI/2);
@@ -3530,12 +3599,14 @@ function updateDayNightCycle(dt){
   }
 }
 let groundWetness = 0;
-const wetUniforms = { uWet: { value: 0 } };
+const wetUniforms = { uWet: { value: 0 }, ...wetFootprintUniforms };
 function applyWetShader(material, o = {}) {
   const darken = (o.darken ?? 0.28).toFixed(3), rough = (o.rough ?? 0.05).toFixed(3), metal = (o.metal ?? 0.55).toFixed(3);
   const scale = o.scale ?? 0.045;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWet = wetUniforms.uWet;
+    shader.uniforms.uWetMap = wetUniforms.uWetMap;
+    shader.uniforms.uWetMapBounds = wetUniforms.uWetMapBounds;
     shader.uniforms.uPuddleScale = { value: scale };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vWetXZ;')
@@ -3545,16 +3616,18 @@ function applyWetShader(material, o = {}) {
 varying vec2 vWetXZ;
 uniform float uWet;
 uniform float uPuddleScale;
+${WET_FIELD_GLSL}
 float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(wHash(i), wHash(i+vec2(1.0,0.0)), f.x), mix(wHash(i+vec2(0.0,1.0)), wHash(i+vec2(1.0,1.0)), f.x), f.y); }
-float puddleMask(vec2 p){ float n = wNoise(p*uPuddleScale)*0.65 + wNoise(p*uPuddleScale*2.7)*0.35;
-  return smoothstep(0.5, 0.68, n) * smoothstep(0.0, 0.6, uWet); }`)
+float puddleMask(vec2 p, float wet){ float n = wNoise(p*uPuddleScale)*0.65 + wNoise(p*uPuddleScale*2.7)*0.35;
+  return smoothstep(0.5, 0.68, n) * smoothstep(0.0, 0.6, wet); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-float wetPud = puddleMask(vWetXZ);
-diffuseColor.rgb *= 1.0 - uWet * 0.18 - wetPud * ${darken};`)
+float localWet = stormWetAt(vWetXZ);
+float wetPud = puddleMask(vWetXZ, localWet);
+diffuseColor.rgb *= 1.0 - localWet * 0.18 - wetPud * ${darken};`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor, mix(roughnessFactor, 0.28, uWet * 0.7), 0.7);
+roughnessFactor = mix(roughnessFactor, mix(roughnessFactor, 0.28, localWet * 0.7), 0.7);
 roughnessFactor = mix(roughnessFactor, ${rough}, wetPud);`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
 metalnessFactor = mix(metalnessFactor, ${metal}, wetPud);`);
@@ -3564,6 +3637,7 @@ metalnessFactor = mix(metalnessFactor, ${metal}, wetPud);`);
 }
 applyWetShader(roadMaterial, { darken: 0.3, rough: 0.05, metal: 0.55, scale: 0.06 });
 applyWetShader(groundMaterial, { darken: 0.22, rough: 0.16, metal: 0.15, scale: 0.02 });
+for (const material of roadKit.materials) applyWetShader(material, { darken: 0.3, rough: 0.05, metal: 0.55, scale: 0.06 });
 terrain.installGroundShader();
 
 const wetEnvScene = new THREE.Scene();
@@ -3571,7 +3645,8 @@ const wetEnvSky = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 12), sunsetSky
 wetEnvSky.frustumCulled = false;
 wetEnvScene.add(wetEnvSky);
 const wetPMREM = new THREE.PMREMGenerator(renderer);
-let wetEnvTarget = null, wetEnvTimer = 0;
+let wetEnvTarget = null, wetMapTimer = 0;
+const wetTrailPoints = [], wetCellLastPositions = new Map();
 const wetMaterials = () => [roadMaterial, groundMaterial, ...roadKit.materials];
 function setWetEnv(texture) {
   for (const material of wetMaterials()) material.envMap = texture;
@@ -3580,34 +3655,57 @@ function primeWetEnv() {
   if (wetEnvTarget) return;
   wetEnvTarget = wetPMREM.fromScene(wetEnvScene, 0, 1, 100);
   setWetEnv(wetEnvTarget.texture);
-  for (const material of wetMaterials()) material.envMapIntensity = 0;
+  for (const material of wetMaterials()) material.envMapIntensity = material === groundMaterial ? 0.25 : 0.65;
 }
 function updateWetGround(dt) {
   waterUniforms.uTime.value += dt;
-  waterUniforms.uRain.value = rainAmount;
   if (rainAmount > groundWetness) groundWetness = Math.min(rainAmount, groundWetness + dt * 0.3);
   else groundWetness = Math.max(rainAmount, groundWetness - dt * 0.012);
   const w = groundWetness;
   wetUniforms.uWet.value = w;
-  groundMaterial.roughness = THREE.MathUtils.lerp(0.92, 0.62, w);
-  groundMaterial.metalness = THREE.MathUtils.lerp(0.02, 0.08, w);
-  roadMaterial.roughness = THREE.MathUtils.lerp(0.95, 0.24, w);
-  roadMaterial.metalness = THREE.MathUtils.lerp(0, 0.12, w);
-  const k = THREE.MathUtils.smoothstep(w, 0.05, 0.6);
-  roadMaterial.envMapIntensity = k * 2.2;
-  groundMaterial.envMapIntensity = k * 0.45;
-  for (const m of roadKit.materials) {
-    m.roughness = THREE.MathUtils.lerp(0.93, 0.24, w);
-    m.envMapIntensity = k * 2.2;
+  const cells = localStorm.getCells();
+  const seen = new Set();
+  const activeWetCells = [];
+  for (let i = 0; i < Math.min(cells.length, WET_CELL_MAX); i++) {
+    const cell = cells[i];
+    if (!(cell.radius > 0) || !(cell.intensity > 0.02)) continue;
+    activeWetCells.push({ x: cell.x, z: cell.z, radius: cell.radius * 0.95, strength: cell.intensity });
+    const key = cell.id ?? cell.tornadoRef ?? i;
+    seen.add(key);
+    const prev = wetCellLastPositions.get(key);
+    if (!prev || Math.hypot(cell.x - prev.x, cell.z - prev.z) >= Math.max(70, cell.radius * 0.12)) {
+      wetTrailPoints.push({ x: cell.x, z: cell.z, radius: Math.max(90, cell.radius * 0.38), strength: cell.intensity, age: 0 });
+      wetCellLastPositions.set(key, { x: cell.x, z: cell.z });
+    }
   }
-  if (w <= 0.05) return;
-  wetEnvTimer += dt;
-  if (wetEnvTimer < 120) return;
-  wetEnvTimer = 0;
-  const next = wetPMREM.fromScene(wetEnvScene, 0, 1, 100);
-  setWetEnv(next.texture);
-  if (wetEnvTarget) wetEnvTarget.dispose();
-  wetEnvTarget = next;
+  for (const key of wetCellLastPositions.keys()) if (!seen.has(key)) wetCellLastPositions.delete(key);
+  for (let i = wetTrailPoints.length - 1; i >= 0; i--) {
+    wetTrailPoints[i].age += dt;
+    if (wetTrailPoints[i].age >= 300) wetTrailPoints.splice(i, 1);
+  }
+  while (wetTrailPoints.length > WET_TRAIL_MAX) wetTrailPoints.shift();
+  wetMapTimer += dt;
+  if (wetMapTimer < 0.5) return;
+  wetMapTimer = 0;
+  const minX = WORLD_BOUNDS.minX, minZ = WORLD_BOUNDS.minZ;
+  const spanX = WORLD_BOUNDS.maxX - minX, spanZ = WORLD_BOUNDS.maxZ - minZ;
+  for (let y = 0; y < WET_MAP_SIZE; y++) for (let x = 0; x < WET_MAP_SIZE; x++) {
+    const px = minX + (x / (WET_MAP_SIZE - 1)) * spanX;
+    const pz = minZ + (y / (WET_MAP_SIZE - 1)) * spanZ;
+    let wet = 0;
+    for (const cell of activeWetCells) {
+      const t = THREE.MathUtils.clamp((Math.hypot(px - cell.x, pz - cell.z) - cell.radius * 0.2) / (cell.radius * 0.8), 0, 1);
+      const a = (1 - t * t * (3 - 2 * t)) * cell.strength;
+      wet = 1 - (1 - wet) * (1 - a);
+    }
+    for (const point of wetTrailPoints) {
+      const t = THREE.MathUtils.clamp((Math.hypot(px - point.x, pz - point.z) - point.radius * 0.35) / (point.radius * 0.65), 0, 1);
+      const a = (1 - t * t * (3 - 2 * t)) * point.strength * (1 - point.age / 300);
+      wet = 1 - (1 - wet) * (1 - a);
+    }
+    wetMapPixels[y * WET_MAP_SIZE + x] = Math.round(THREE.MathUtils.clamp(wet, 0, 1) * 255);
+  }
+  wetMapTexture.needsUpdate = true;
 }
 let supFog = 0;
 let supCover = 0;
@@ -3719,7 +3817,11 @@ function updateWeather(dt) {
     hemiLight.groundColor.copy(hemiGroundColor);
   }
   hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, hemiTargetIntensity, Math.min(1, dt * 8));
-  renderer.toneMappingExposure = THREE.MathUtils.lerp(0.85, 1.15, THREE.MathUtils.clamp(Math.sin(((dayTimeHours - 6) / 24) * Math.PI * 2), 0, 1)) + lightningFlash * 2.5;
+  const targetExposure = THREE.MathUtils.lerp(0.85, 1.15, THREE.MathUtils.clamp(Math.sin(((dayTimeHours - 6) / 24) * Math.PI * 2), 0, 1))
+    * (1 - supFog * 0.12);
+  adaptedExposure += (targetExposure - adaptedExposure) * (1 - Math.exp(-1.2 * dt));
+  renderer.toneMappingExposure = adaptedExposure + lightningFlash * 2.5;
+  sun.shadow.radius = THREE.MathUtils.lerp(3, 7, Math.max(supCover, rainStormAmount));
   for (let i = lightningStrikes.length - 1; i >= 0; i--) {
     const strike = lightningStrikes[i];
     strike.life -= dt;
@@ -5093,7 +5195,7 @@ function updateVehicleLightsButton() {
   if (!lightsToggleButton) return;
   lightsToggleButton.classList.toggle('is-on', vehicleLightsOn);
   lightsToggleButton.setAttribute('aria-pressed', String(vehicleLightsOn));
-  lightsToggleButton.title = vehicleLightsOn ? 'Turn headlights and blinkers off' : 'Turn headlights and blinkers on';
+  lightsToggleButton.title = vehicleLightsOn ? 'Turn headlights and blinkers off (G)' : 'Turn headlights and blinkers on (G)';
 }
 lightsToggleButton?.addEventListener('click', () => {
   vehicleLightsOn = !vehicleLightsOn;
@@ -5149,6 +5251,7 @@ const wiperButton = document.createElement('button');
 wiperButton.id = 'wiperButton';
 wiperButton.type = 'button';
 wiperButton.innerHTML = '<span class="wLamp"></span><span class="wLabel"></span>';
+wiperButton.title = 'Change wiper mode (Z)';
 
 (function mountWiperButton() {
   const meter = document.getElementById('healthMeter');
@@ -5624,6 +5727,7 @@ function bumpVehicle(nx, nz) {
  const externalNormalSpeed = vehicle.externalVelocity.x * nx + vehicle.externalVelocity.z * nz;
  const impactSpeed = Math.max(0, -(driveNormalSpeed + externalNormalSpeed));
  if (impactSpeed < 0.15) return;
+ vehicleSlide *= 1 - Math.min(0.7, impactSpeed / 20);
 
  // Remove the velocity into the obstacle and return a small, damped rebound.
  if (externalNormalSpeed < 0) {
@@ -5711,6 +5815,9 @@ const forwardDirection=_tFwd.set(Math.sin(vehicle.heading),0,Math.cos(vehicle.he
   createVehicleSmokeParticle(rearPosition,velocity,size,life);
 }
 let bodyPitch=0,bodyPitchV=0,bodyRoll=0,bodyRollV=0;
+let vehicleSlide = 0;
+let tireSlipIntensity = 0, tireSlipOnRoad = true;
+const SLIDE_GRIP_G = 4.2;
 function spring(x,v,target,k,c,dt){v+=((target-x)*k-v*c)*dt;return [x+v*dt,v];}
 function updateVehicleSmoke(dt) {
   const speed = Math.abs(vehicle.velocity);
@@ -5742,7 +5849,58 @@ function updateVehicleSmoke(dt) {
     }
   }
 }
+let wheelDustTimer = 0;
+function updateWheelDust(dt) {
+  const speed = Math.abs(vehicle.velocity);
+  const x = vehicle.position.x, z = vehicle.position.z;
+  const dry = groundWetness < 0.25;
+  const off = !isPointOnRoad(x, z, 1.2) && !isPointOnRuralRoad(x, z, 1.2) && !isOnBypassDeck() && !isRiverOrLakeAt(x, z);
+  const grounded = vehicle.position.y <= getDrivingSurfaceY(x, z, vehicle.position.y) + 0.6;
+  if (!dry || !off || !grounded || speed < 8) { wheelDustTimer = 0; return; }
+  wheelDustTimer += dt;
+  const interval = 0.9 / THREE.MathUtils.clamp(speed / 15, 0.5, 3);
+  if (wheelDustTimer < interval) return;
+  wheelDustTimer = 0;
+  for (const side of [-1, 1]) {
+    const p = new THREE.Vector3(side * 0.9, 0.25, 2.2);
+    vehicleGroup.localToWorld(p);
+    const v = _tFwd.set(-Math.sin(vehicle.heading), 0, -Math.cos(vehicle.heading)).multiplyScalar(speed * 0.08);
+    v.x += THREE.MathUtils.randFloatSpread(0.8);
+    v.z += THREE.MathUtils.randFloatSpread(0.8);
+    v.y = THREE.MathUtils.randFloat(0.6, 1.4);
+    createVehicleSmokeParticle(p, v, THREE.MathUtils.randFloat(0.9, 1.6), THREE.MathUtils.randFloat(0.7, 1.2));
+    const last = vehicleSmokeParticles[vehicleSmokeParticles.length - 1];
+    last.mesh.material.color.setHex(0x9b8465);
+    last.mesh.material.blending = THREE.NormalBlending;
+  }
+}
+const _slipP = new THREE.Vector3(), _slipV = new THREE.Vector3();
+let tireSmokeTimer = 0;
+function updateTireSmoke(dt) {
+  const k = tireSlipIntensity;
+  if (k < 0.05 || vehicleSmokeParticles.length > 260) { tireSmokeTimer = 0; return; }
+  tireSmokeTimer += dt;
+  if (tireSmokeTimer < 0.06 / (0.4 + k)) return;
+  tireSmokeTimer = 0;
+  const rear = (SMOKE_SETTINGS[currentTierIndex]?.rearOffset ?? 2.55) * 0.84;
+  const track = Math.min(1.5, rear * 0.36);
+  const h = vehicle.heading, dirt = !tireSlipOnRoad && groundWetness < 0.3;
+  for (const side of [-1, 1]) {
+    _slipP.set(side * track, 0.18, rear);
+    vehicleGroup.localToWorld(_slipP);
+    _slipV.set(Math.cos(h) * vehicleSlide * 0.15 + THREE.MathUtils.randFloatSpread(0.8),
+               THREE.MathUtils.randFloat(0.5, 1.3),
+               -Math.sin(h) * vehicleSlide * 0.15 + THREE.MathUtils.randFloatSpread(0.8));
+    createVehicleSmokeParticle(_slipP, _slipV, THREE.MathUtils.randFloat(1.0, 1.8) * (0.6 + k), THREE.MathUtils.randFloat(0.5, 0.9));
+    if (dirt) {
+      const p = vehicleSmokeParticles[vehicleSmokeParticles.length - 1];
+      p.mesh.material.color.setHex(0xa38b6a);
+      p.mesh.material.blending = THREE.NormalBlending;
+    }
+  }
+}
 function applyVehicleTier(index) {
+  vehicleSlide = 0;
   if (playerSaveLoaded && currentTierIndex !== index) {
     const outgoingState = vehicleStates[String(currentTierIndex)];
     if (outgoingState) {
@@ -6974,7 +7132,17 @@ let cameraYaw = 0;
 let cameraPitch = 0.3;
 let lastPointerX = 0;
 let lastPointerY = 0;
-window.addEventListener('keydown', (e) => {if(!gameReady)return;keys[e.code] = true;if (e.code === 'Space') setBrakePedal(true);if (e.code === 'KeyE') toggleEngine();if (e.code === 'KeyQ') pressDeployButton();});
+window.addEventListener('keydown', (e) => {
+  if (!gameReady) return;
+  keys[e.code] = true;
+  if (e.code === 'Space') setBrakePedal(true);
+  if (e.code === 'KeyE') toggleEngine();
+  if (e.code === 'KeyQ') pressDeployButton();
+  if (e.repeat || e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if (e.code === 'KeyZ') wiperButton.click();
+  if (e.code === 'KeyG') lightsToggleButton?.click();
+  if (e.code === 'KeyM') stormRadar.toggle();
+});
 window.addEventListener('keyup', (e) => { if (gameReady) { keys[e.code] = false; if (e.code === 'Space') setBrakePedal(false); } });
 const joystick = document.getElementById('joystick');
 const joystickKnob = document.getElementById('joystickKnob');
@@ -7476,23 +7644,29 @@ function updateTireTrails(dt) {
   if (tireTrailMesh.instanceColor) tireTrailMesh.instanceColor.needsUpdate = true;
 }
 function updateSkidMarks(dt, steering, onRoad, groundY) {
+  const speed = Math.abs(vehicle.velocity), slip = Math.abs(vehicleSlide);
   const braking = brakePedalHeld || keys['KeyS'] || keys['ArrowDown'] || keys['ShiftLeft'] || keys['ShiftRight'] || virtualInput.forward < -0.1;
-  const brakingTrail = onRoad && braking && Math.abs(vehicle.velocity) > 3 && vehicle.position.y <= groundY + 0.8;
-  if (!brakingTrail) { skidMarkTimer = 0; return; }
+  const paved = onRoad || isOnBypassDeck();
+  const grounded = vehicle.position.y <= groundY + 0.8;
+  const brakingTrail = paved && braking && speed > 3 && grounded;
+  const slidingTrail = paved && slip > 2 && speed > 6 && grounded;
+  if (!brakingTrail && !slidingTrail) { skidMarkTimer = 0; return; }
   skidMarkTimer += dt;
-  if (skidMarkTimer < 0.075) return;
+  if (skidMarkTimer < 0.06) return;
   const sampleTime = skidMarkTimer;
   skidMarkTimer = 0;
-  const fx = Math.sin(vehicle.heading), fz = Math.cos(vehicle.heading);
-  const rx = Math.cos(vehicle.heading), rz = -Math.sin(vehicle.heading);
-  const segmentLength = THREE.MathUtils.clamp(Math.abs(vehicle.velocity) * sampleTime + 0.28, 0.45, 1.5);
-  for (const side of [-1, 1]) {
-    skidMarkPosition.set(
-      vehicle.position.x - fx * 2.15 + rx * side * 0.78,
-      Math.max(groundY, getDrivingSurfaceY(vehicle.position.x - fx * 2.15 + rx * side * 0.78, vehicle.position.z - fz * 2.15 + rz * side * 0.78, groundY)) + 0.025,
-      vehicle.position.z - fz * 2.15 + rz * side * 0.78
-    );
-    skidMarkEuler.set(0, vehicle.heading, 0);
+  const h = vehicle.heading, fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
+  const vx = fx * vehicle.velocity + rx * vehicleSlide, vz = fz * vehicle.velocity + rz * vehicleSlide;
+  const travel = Math.hypot(vx, vz), travelAngle = Math.atan2(vx, vz);
+  const rear = (SMOKE_SETTINGS[currentTierIndex]?.rearOffset ?? 2.55) * 0.84;
+  const track = Math.min(1.5, rear * 0.36);
+  const axles = slip > 5 ? [-rear, rear * 0.85] : [-rear];
+  const segmentLength = THREE.MathUtils.clamp(travel * sampleTime + 0.28, 0.45, 2.2);
+  for (const along of axles) for (const side of [-1, 1]) {
+    const px = vehicle.position.x + fx * along + rx * side * track;
+    const pz = vehicle.position.z + fz * along + rz * side * track;
+    skidMarkPosition.set(px, Math.max(groundY, getDrivingSurfaceY(px, pz, groundY)) + 0.025, pz);
+    skidMarkEuler.set(0, travelAngle, 0);
     skidMarkRotation.setFromEuler(skidMarkEuler);
     skidMarkScale.set(1, 1, segmentLength);
     skidMarkMatrix.compose(skidMarkPosition, skidMarkRotation, skidMarkScale);
@@ -7502,7 +7676,7 @@ function updateSkidMarks(dt, steering, onRoad, groundY) {
 }
 
 function updateVehicle(dt) {
-  if (repairSystem.isDestroyed()) return;
+  if (repairSystem.isDestroyed()) { tireSlipIntensity = 0; vehicleSlide = 0; return; }
 
   vehicle.collisionBounds = vehicleCollisionBounds[currentTierIndex] || null;
   const previousPosition = _prevPos.copy(vehicle.position);
@@ -7532,6 +7706,8 @@ const isDeployedOrTransitioning = currentTierIndex === DOM3_TIER_INDEX ? dom3Dep
 const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning;
   const controlsLocked = locked || !canDrive;
   const traction = vehicleTornadoPhysics?.getTraction() ?? 1;
+  const wetK = THREE.MathUtils.smoothstep(groundWetness, 0.05, 0.6);
+  const gripScale = THREE.MathUtils.lerp(1, 0.6, wetK) * (onRoad || onElevatedSurface ? 1 : 0.85);
   const deployed = isCurrentVehicleDeployed();
   const forwardInput = virtualInput.forward;
   const accelerating = keys['KeyW'] || keys['ArrowUp'] || forwardInput > 0.1;
@@ -7554,16 +7730,20 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
     if (!engineStarted) vehicle.velocity = 0;
     else if (brakePedal) {
       // Brake only: bleed speed toward 0, never cross into reverse.
-      const brakeRate = tier.brake ?? tier.acceleration * 1.4;
+      const brakeRate = (tier.brake ?? tier.acceleration * 1.4) * gripScale;
       vehicle.velocity = Math.sign(vehicle.velocity) * Math.max(0, Math.abs(vehicle.velocity) - brakeRate * dt);
     }
-    else if (accelerating) vehicle.velocity += tier.acceleration * accelerationScale * traction * dt;
+    else if (accelerating) vehicle.velocity += tier.acceleration * accelerationScale * traction * gripScale * dt;
     else if (braking) {
-      const brakeRate = vehicle.velocity > 0.5 ? (tier.brake ?? tier.acceleration * 1.4) : tier.acceleration;
+      const brakeRate = (vehicle.velocity > 0.5 ? (tier.brake ?? tier.acceleration * 1.4) : tier.acceleration) * gripScale;
       vehicle.velocity -= brakeRate * dt;
     } else {
       const coastRate = (tier.coast ?? tier.deceleration / tier.weight) + Math.abs(vehicle.velocity) * 0.025;
       vehicle.velocity = Math.sign(vehicle.velocity) * Math.max(0, Math.abs(vehicle.velocity) - coastRate * dt);
+    }
+    if (engineStarted) {
+      const r = vehicle.velocity / tier.speed;
+      vehicle.velocity -= Math.sign(r) * r * r * tier.acceleration * 0.9 * dt;
     }
     vehicle.velocity = THREE.MathUtils.clamp(vehicle.velocity, -tier.speed * 0.5, tier.speed);
   } else {
@@ -7573,7 +7753,7 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
   if (!onRoad && !onElevatedSurface && vehicle.velocity > offRoadSpeedLimit) {
     const overspeed = vehicle.velocity - offRoadSpeedLimit;
     const driveAcceleration = accelerating && engineStarted && !controlsLocked
-      ? tier.acceleration * accelerationScale * traction : 0;
+      ? tier.acceleration * accelerationScale * traction * gripScale : 0;
     // Off-road drag eases speed toward 75% and balances throttle at the target.
     vehicle.velocity = Math.max(
       offRoadSpeedLimit,
@@ -7604,8 +7784,29 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
   updateEngineToggleButton();
 
   const steerScale = THREE.MathUtils.clamp(1 - Math.abs(vehicle.velocity) / tier.speed * 0.6, 0.35, 1);
+  // ---- tyre slip: past the grip limit the excess cornering force becomes a slide ----
+  const wetSlip = THREE.MathUtils.smoothstep(groundWetness, 0.05, 0.6);
+  const slipSurface = (onRoad || onElevatedSurface ? 1 : 0.78) * THREE.MathUtils.lerp(1, 0.55, wetSlip) * Math.max(0.25, traction);
+  const yawDemand = (!controlsLocked && Math.abs(vehicle.velocity) > 0.05)
+    ? steering * tier.turn * steerScale * Math.sign(vehicle.velocity) : 0;
+  const latDemand = vehicle.velocity * yawDemand;
+  const slipGrip = SLIDE_GRIP_G * 9.81 * slipSurface * ((brakePedal && Math.abs(vehicle.velocity) > 20) ? 0.65 : 1);
+  const slipExcess = Math.max(0, Math.abs(latDemand) - slipGrip);
+  const understeer = slipExcess > 0 ? THREE.MathUtils.lerp(1, slipGrip / Math.abs(latDemand), 0.5) : 1;
+
+  if (!canDrive || locked || vehicle.position.y > groundY + 0.4 || Math.abs(vehicle.velocity) < 3) {
+    vehicleSlide = moveToward(vehicleSlide, 0, 30 * dt);
+  } else {
+    if (slipExcess > 0) vehicleSlide -= Math.sign(latDemand) * slipExcess * dt;
+    vehicleSlide = moveToward(vehicleSlide, 0, (3 + 0.12 * slipGrip) * dt);
+    vehicleSlide *= Math.exp(-0.5 * dt);
+    const maxSlide = Math.min(16, Math.abs(vehicle.velocity) * 0.3);
+    vehicleSlide = THREE.MathUtils.clamp(vehicleSlide, -maxSlide, maxSlide);
+    const scrub = Math.min(Math.abs(vehicle.velocity), Math.abs(vehicleSlide) * 0.6 * dt);
+    vehicle.velocity -= Math.sign(vehicle.velocity) * scrub;
+  }
   if (!controlsLocked && Math.abs(vehicle.velocity) > 0.05) {
-    vehicle.heading += steering * tier.turn * steerScale * dt * Math.sign(vehicle.velocity);
+    vehicle.heading += steering * tier.turn * steerScale * THREE.MathUtils.lerp(1, 0.82, wetK) * dt * Math.sign(vehicle.velocity) * understeer;
   }
 
   const deployProgress = currentTierIndex === DEV_TIER_INDEX ? devDeploymentProgress
@@ -7627,7 +7828,8 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
     vehicleTornadoPhysicsTier = currentTierIndex;
   }
   const physics = vehicleTornadoPhysics.step({
-    dt, tier: currentTierIndex, groundY, mu: onRoad ? 0.9 : 0.72,
+    dt, tier: currentTierIndex, groundY,
+    mu: (onRoad ? 0.9 : 0.72) * (1 - 0.35 * THREE.MathUtils.smoothstep(groundWetness, 0.05, 0.6)),
     locked, parked: false, deployProgress, maxHealth: vehicle.maxHealth, deployed
   });
 
@@ -7646,10 +7848,13 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
   );
   const speedAbs = Math.abs(vehicle.velocity) / tier.speed;
   [bodyPitch, bodyPitchV] = spring(bodyPitch, bodyPitchV, accelNow * 0.03, 50, 9, dt);
-  [bodyRoll, bodyRollV] = spring(bodyRoll, bodyRollV, -steering * speedAbs * 0.05 / Math.sqrt(tier.weight), 60, 9, dt);
+  [bodyRoll, bodyRollV] = spring(bodyRoll, bodyRollV,
+    (-steering * speedAbs * 0.05 + THREE.MathUtils.clamp(vehicleSlide, -14, 14) * 0.003) / Math.sqrt(tier.weight), 60, 9, dt);
 
   vehicle.position.x += Math.sin(vehicle.heading) * vehicle.velocity * dt;
   vehicle.position.z += Math.cos(vehicle.heading) * vehicle.velocity * dt;
+  vehicle.position.x += Math.cos(vehicle.heading) * vehicleSlide * dt;
+  vehicle.position.z -= Math.sin(vehicle.heading) * vehicleSlide * dt;
   vehicle.position.addScaledVector(vehicle.externalVelocity, dt);
   if (vehicle.position.y <= groundY) {
     const landingSpeed = Math.max(0, -vehicle.externalVelocity.y);
@@ -7700,6 +7905,11 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
     }
   }
 
+  const slipGrounded = vehicle.position.y <= correctedSurfaceY + 0.5;
+  const hardBrake = (brakePedal && vehicle.velocity > 25) ? 0.45 * THREE.MathUtils.clamp((vehicle.velocity - 25) / 30, 0, 1) : 0;
+  tireSlipOnRoad = onRoad || isOnBypassDeck();
+  tireSlipIntensity = slipGrounded ? Math.max(THREE.MathUtils.clamp((Math.abs(vehicleSlide) - 1.5) / 9, 0, 1), hardBrake) : 0;
+  impactShake = Math.max(impactShake, tireSlipIntensity * 0.08);
   updateSkidMarks(dt, steering, onRoad, correctedSurfaceY);
 
   const deploymentTransitioning =
@@ -7725,6 +7935,7 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
   if (vehicle.health <= 0 && !repairSystem.isDestroyed()) repairSystem.destroyVehicle();
 }
 function respawnVehicle() {
+  vehicleSlide = 0;
   coins = Math.max(0, coins - 500);
   updateCoinsUI();
   vehicle.position.copy(vehicleSpawnPoint);
@@ -7757,6 +7968,7 @@ function updateTornadoDebrisSystem(tornado, dt) {
   for (const m of sys.meshes) m.instanceMatrix.needsUpdate = true;
 }
 
+const _funSun = new THREE.Vector3();
 function updateTornadoVisuals(tornado, dt) {
   if (tornado.hpShroud) {
     const u = tornado.hpShroud.material.uniforms;
@@ -7779,7 +7991,8 @@ function updateTornadoVisuals(tornado, dt) {
   const cloudStrength = THREE.MathUtils.clamp(tornado.touchdownProgress, 0, 1) *
     Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
   outerU.uOpacity.value = tornado.baseFunnelOpacity * cloudStrength * (0.4 + tornado.lifecycleStrength * 0.6);
-  driveFunnel(tornado, dt, THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8);
+  _funSun.copy(sun.position).sub(sun.target.position).normalize();
+  driveFunnel(tornado, dt, THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8, _funSun, sun.color);
   const dustStrength = THREE.MathUtils.smoothstep(tornado.touchdownProgress, 0.45, 1) * Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
   const rotationSpeed = 0.6 + tornado.lifecycleStrength * 1.9 + tornado.class.size * 0.15;
   tornado.funnel.rotation.y += dt * rotationSpeed * tornado.spinDirection;
@@ -8701,6 +8914,7 @@ function updateMinimap() {
   minimapCtx.restore();
 }
 minimapCanvas.addEventListener('click', () => stormRadar.toggle());
+minimapCanvas.title = 'Toggle storm map (M)';
 const cameraBasePosition = new THREE.Vector3();
 const cameraShakeOffset = new THREE.Vector3();
 const _cameraOffset = new THREE.Vector3();
@@ -8749,6 +8963,11 @@ function updateCamera(dt) {
   if (shakeAmount > 0) {
     const shake = SCREEN_SHAKE_STRENGTH * Math.min(shakeAmount, 1);
     cameraShakeOffset.set(THREE.MathUtils.randFloatSpread(shake), THREE.MathUtils.randFloatSpread(shake), THREE.MathUtils.randFloatSpread(shake));
+  }
+  const targetFov = 65 + THREE.MathUtils.clamp(Math.abs(vehicle.velocity) / VEHICLE_TIERS[currentTierIndex].speed, 0, 1) * 8 + impactShake * 3;
+  if (Math.abs(camera.fov - targetFov) > 0.01) {
+    camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-4 * dt));
+    camera.updateProjectionMatrix();
   }
   camera.position.copy(cameraBasePosition);
   camera.position.add(cameraShakeOffset);
@@ -9100,6 +9319,9 @@ function animate() {
   updateTireWaterSpray(dt);
   updateTireTrails(dt);
   updateVehicleSmoke(dt);
+  updateTireSmoke(dt);
+  updateScreechAudio(dt);
+  updateWheelDust(dt);
   updateTornado(dt);
   updateWindmills(dt);
   if (LAB_DISH_YAW) LAB_DISH_YAW.rotation.y += dt * 0.25;
@@ -9119,6 +9341,7 @@ function animate() {
   updateDayNightCycle(dt);
   updateStarTwinkle(clock.elapsedTime);
   updateWeather(dt);
+  updateWindAudio(dt);
   vegetation.update(dt);
   updateProbes(dt);
   syncServerTornadoes(dt);

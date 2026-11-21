@@ -403,6 +403,9 @@ export function createVegetation(deps) {
   const FLIGHT_SPEED = { EF1: 0, EF2: 2, EF3: 10, EF4: 50, EF5: 100, EF6: 140 };
   const FLIGHT_LIFT = { EF1: 20, EF2: 30, EF3: 40, EF4: 60, EF5: 80, EF6: 115 };
   const FLIGHT_TIME = 6;
+  const MAX_TREE_FLIGHTS = 48;
+  const MAX_TREE_LAUNCHES_PER_FRAME = 2;
+  const UPROOT_MS = { pine: 45, round: 50, bush: 30 };
 
   // ---------------------------------------------------------------- tree instancing
   const flightMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
@@ -601,11 +604,13 @@ export function createVegetation(deps) {
     const tang = new THREE.Vector3(-radial.z, 0, radial.x).multiplyScalar(t.spinDirection || 1);
     const speed = FLIGHT_SPEED[t.class?.name] || 0, lift = FLIGHT_LIFT[t.class?.name] || 18;
     const mesh = new THREE.Mesh(v.geo, flightMat);
-    mesh.position.copy(rec.position); mesh.rotation.y = rec.yaw; mesh.scale.setScalar(rec.scale);
+    mesh.position.copy(rec.position); mesh.rotation.y = rec.yaw;
+    mesh.scale.set(rec.scale, rec.scale * (v.def.bush ? 1 : 1.35), rec.scale);
     mesh.castShadow = true;
     scene.add(mesh);
     rec.userData.flight = {
       life: FLIGHT_TIME, mesh,
+      grounded: false,
       velocity: radial.clone().multiplyScalar(speed).addScaledVector(tang, speed * 0.25).add(new THREE.Vector3(0, lift, 0)),
       spin: new THREE.Vector3(THREE.MathUtils.randFloatSpread(8), THREE.MathUtils.randFloatSpread(8), THREE.MathUtils.randFloatSpread(8))
     };
@@ -755,18 +760,29 @@ export function createVegetation(deps) {
   let respawnTimer = 0, respawnPending = false;
   function update(dt) {
     U.uTime.value += dt;
-    U.uWindAmp.value = 0.010 + Math.min(1, getRain()) * 0.012;
+    const wet = Math.min(1, getRain());
+    U.uWindAmp.value = 0.010 + wet * 0.012;
+    for (const v of variants) v.mat.color.setScalar(1 - 0.18 * wet);
+    flightMat.color.setScalar(1 - 0.18 * wet);
     updateTornadoUniforms();
 
     const tor = getTornadoes();
-    if (tor.length) {
+    const launchBudget = Math.min(MAX_TREE_LAUNCHES_PER_FRAME, MAX_TREE_FLIGHTS - flights.length);
+    if (tor.length && launchBudget > 0) {
       _hit.length = 0;
-      for (let i = 0; i < registry.length; i++) {
+      for (let i = 0; i < registry.length && _hit.length / 2 < launchBudget; i++) {
         const r = registry[i];
         if (r.userData.flight) continue;
         for (let k = 0; k < tor.length; k++) {
           const t = tor[k], dx = r.position.x - t.group.position.x, dz = r.position.z - t.group.position.z;
-          if (dx * dx + dz * dz <= t.dangerRadius * t.dangerRadius) { _hit.push(r, t); break; }
+          const d2 = dx * dx + dz * dz;
+          if (d2 > t.dangerRadius * t.dangerRadius) continue;
+          const R = Math.max(t.coreRadius || 10, 8), rho = Math.sqrt(d2) / R;
+          const vloc = (t.evolutionWindMS ?? t.class?.windMS ?? 40) * (t.lifecycleStrength ?? 1)
+                     * (rho < 1 ? rho : Math.pow(rho, -0.75));
+          const thr = UPROOT_MS[variants[r.vi].def.kind] * (0.85 + 0.2 * r.scale);
+          const rate = sstep(vloc, thr * 0.75, thr * 1.4) * 2.5;
+          if (rate > 0 && Math.random() < 1 - Math.exp(-rate * dt)) { _hit.push(r, t); break; }
         }
       }
       for (let i = 0; i < _hit.length; i += 2) {
@@ -776,15 +792,20 @@ export function createVegetation(deps) {
     }
     for (let i = flights.length - 1; i >= 0; i--) {
       const rec = flights[i], f = rec.userData.flight;
-      f.life -= dt;
-      f.mesh.position.addScaledVector(f.velocity, dt);
-      f.velocity.y -= 8 * dt;
-      f.mesh.rotation.x += f.spin.x * dt; f.mesh.rotation.y += f.spin.y * dt; f.mesh.rotation.z += f.spin.z * dt;
-      if (f.life <= 0) {
-        scene.remove(f.mesh);
-        flights.splice(i, 1);
-        removeRecord(rec);
-      }
+      const p = f.mesh.position;
+      if (!f.grounded) {
+        p.addScaledVector(f.velocity, dt);
+        f.velocity.y -= 9.8 * dt;
+        f.mesh.rotation.x += f.spin.x * dt; f.mesh.rotation.y += f.spin.y * dt; f.mesh.rotation.z += f.spin.z * dt;
+        const gy = terrainHeightAt(p.x, p.z) + 0.3;
+        if (p.y <= gy) {
+          p.y = gy;
+          if (f.velocity.y < -4) { f.velocity.y *= -0.2; f.velocity.x *= 0.5; f.velocity.z *= 0.5; f.spin.multiplyScalar(0.4); }
+          else { f.grounded = true; f.life = 25; f.mesh.rotation.set(0, rec.yaw, (rec.yaw > 3 ? -1 : 1) * 1.45); }
+        }
+      } else f.life -= dt;
+      if (f.life <= 0 && (f.grounded || p.y < -5)) { scene.remove(f.mesh); flights.splice(i, 1); removeRecord(rec); }
+      else if (!f.grounded) f.life = Math.max(f.life, 1);
     }
 
     respawnTimer += dt;

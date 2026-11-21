@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { CLOUD_NOISE_GLSL } from './cloudNoise.js';
+const _hue = new THREE.Color(), _grey = new THREE.Color(0xe4e9ee);
 
 // shared with main.js (replace its own `const tornadoFog = {...}` with this import)
 export const tornadoFog = {
@@ -75,6 +76,8 @@ void main(){
   float diff = max(dot(N, normalize(uSunDir)), 0.0) * 0.45 + 0.55;
   vec3 col = base * diff * uSunColor;
   col += (1.0 - ndv) * base * 0.22;                                                    // sunlit edges
+  float back = pow(max(dot(-V, normalize(uSunDir)), 0.0), 3.0);
+  col += uSunColor * base * back * (1.0 - core * 0.5) * 0.55;
   col *= mix(0.72, 1.05, n2);
   float deb = (1.0 - smoothstep(0.0, 0.42, h)) * uDebris;                              // lofted dirt darkens the base
   col = mix(col, vec3(0.26, 0.21, 0.16) * (0.7 + 0.6 * n2), deb * 0.8);
@@ -114,7 +117,7 @@ export function buildFunnelMaterial(opts) {
 }
 
 // call once per frame from updateTornadoVisuals (after the existing uniform block)
-export function driveFunnel(tornado, dt, light = 1) {
+export function driveFunnel(tornado, dt, light = 1, sunDir = null, sunColor = null) {
   const f = tornado.funnel;
   if (!f) return;
   f.renderOrder = 5;
@@ -126,6 +129,11 @@ export function driveFunnel(tornado, dt, light = 1) {
   u.uRope.value += (rope - u.uRope.value) * Math.min(1, dt * 1.5);
   u.uDebris.value = 0.35 + 0.65 * (tornado.lifecycleStrength ?? 1);
   u.uLight.value = light;
+  if (sunDir) u.uSunDir.value.copy(sunDir);
+  if (sunColor) {
+    _hue.copy(sunColor); _hue.multiplyScalar(1 / Math.max(_hue.r, _hue.g, _hue.b, 1e-3));
+    u.uSunColor.value.copy(_grey).lerp(_hue, 0.7);
+  }
   if (tornado.tornadoDust) tornado.tornadoDust.material.uniforms.uLight.value = light;
 }
 
