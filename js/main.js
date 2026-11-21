@@ -2,7 +2,7 @@ import './hud.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FilmPass } from 'three/addons/postprocessing/FilmPass.js';
@@ -280,7 +280,7 @@ const RAIN_START_CLOUD_LEVEL=0.55; // rain begins once clouds are this thick
 const RAIN_RAMP_UP=10;             // seconds rain takes to reach full
 const RAIN_RAMP_DOWN=6;
 
-const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.2, 5000);
+const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.5, 3000);
 const SCREEN_SHAKE_STRENGTH = 1;
 const SCREEN_SHAKE_CORE_BOOST = 5;
 const SCREEN_SHAKE_BY_CLASS = {EF1: 0.5,EF2: 0.75,EF3: 1,EF4: 1.25,EF5: 1.5, EF6:3};
@@ -294,7 +294,7 @@ renderer.toneMappingExposure = 1.15;
 // color continues to come from the time- and weather-driven scene fog.
 THREE.ShaderChunk.fog_pars_vertex += '\n#ifdef USE_FOG\nvarying float vFogWorldHeight;\n#endif\n';
 THREE.ShaderChunk.fog_pars_fragment += '\n#ifdef USE_FOG\nvarying float vFogWorldHeight;\n#endif\n';
-THREE.ShaderChunk.fog_vertex += '\n#ifdef USE_FOG\nvFogWorldHeight = (modelMatrix * vec4(transformed, 1.0)).y;\n#endif\n';
+THREE.ShaderChunk.fog_vertex += '\n#ifdef USE_FOG\nvFogWorldHeight = cameraPosition.y + (mvPosition.xyz * mat3(viewMatrix)).y;\n#endif\n';
 THREE.ShaderChunk.fog_fragment = `
 #ifdef USE_FOG
   float fogFactor;
@@ -319,30 +319,15 @@ const windDust = createWindDust(renderer.domElement.parentElement);
 const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, composerTarget);
 const renderPass = new RenderPass(scene, camera);
-const gtaoPass = new GTAOPass(scene, camera, Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
-gtaoPass.updateGtaoMaterial({ radius: 1.5, distanceExponent: 1, thickness: 1, scale: 1, samples: 12 });
-gtaoPass.updatePdMaterial({ samples: 12 });
-// GTAOPass normally hides lines and points during its normal/depth render.
-// Transparent meshes (glass, rain and cloud shells) also need to be excluded:
-// drawing them as opaque normal-map surfaces creates blocky AO artifacts.
-gtaoPass._overrideVisibility = function () {
-  const cache = this._visibilityCache;
-  this.scene.traverse(object => {
-    const isOverlay = object.isPoints || object.isLine || object.isLine2 || object.isSprite;
-    const materials = Array.isArray(object.material) ? object.material : [object.material];
-    const isTransparentMesh = object.isMesh && materials.some(material => material?.transparent || material?.opacity < 1);
-    if ((isOverlay || isTransparentMesh) && object.visible) {
-      object.visible = false;
-      cache.push(object);
-    }
-  });
-};
-function resizeGtaoPass() {
+const ssaoPass = new SSAOPass(scene, camera, Math.floor(window.innerWidth * 0.3), Math.floor(window.innerHeight * 0.3));
+ssaoPass.kernelRadius = 2;
+ssaoPass.minDistance = 0.005;
+ssaoPass.maxDistance = 0.06;
+function resizeSSAOPass() {
   const pixelRatio = renderer.getPixelRatio();
-  const qualityScale = graphicsQuality === 'low' ? 0.3 : graphicsQuality === 'mid' ? 0.4 : 0.5;
-  gtaoPass.setSize(
-    Math.max(1, Math.floor(window.innerWidth * pixelRatio * qualityScale)),
-    Math.max(1, Math.floor(window.innerHeight * pixelRatio * qualityScale))
+  ssaoPass.setSize(
+    Math.max(1, Math.floor(window.innerWidth * pixelRatio * 0.3)),
+    Math.max(1, Math.floor(window.innerHeight * pixelRatio * 0.3))
   );
 }
 // Keep bloom focused on emissive lights and the brightest highlights, with minimal scene-wide lift.
@@ -385,12 +370,12 @@ const gradeStormTint = new THREE.Vector3(0.88, 0.97, 1.02);
 const gradeWarmTint = new THREE.Vector3(1.04, 0.94, 0.84);
 const gradeTintTarget = new THREE.Vector3(1, 1, 1);
 const filmPass = new FilmPass(0.1, false); // (intensity, grayscale)
-gtaoPass.enabled = false;
+ssaoPass.enabled = true;
 vignettePass.enabled = false;
 filmPass.enabled = true;
 colorGradePass.enabled = false;
 composer.addPass(renderPass);
-composer.addPass(gtaoPass);
+composer.addPass(ssaoPass);
 composer.addPass(bloomPass);
 composer.addPass(colorGradePass);
 composer.addPass(vignettePass);
@@ -402,6 +387,7 @@ function updateSunsetSky(dt) {
   sunsetSkyUniforms.uTime.value += dt;
   sunsetSky.position.copy(camera.position);
   rainStormCloudSky.position.copy(camera.position);   // <-- the key fix
+  rainStormCloudSky.visible = false;
   sunsetSkyUniforms.uStorm.value=Math.max(rainAmount,rainStormAmount*0.85);
   rainStormUniforms.uCam.value.copy(camera.position);
   
@@ -681,7 +667,7 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   composer.setSize(window.innerWidth, window.innerHeight);
-  resizeGtaoPass();
+  resizeSSAOPass();
 });
 
 const originalHemiSky = 0xc9e2ff;
@@ -3383,7 +3369,7 @@ const wetEnvSky = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 12), sunsetSky
 wetEnvSky.frustumCulled = false;
 wetEnvScene.add(wetEnvSky);
 const wetPMREM = new THREE.PMREMGenerator(renderer);
-let wetEnvTarget = null, wetEnvTimer = 4;
+let wetEnvTarget = null, wetEnvTimer = 0;
 const wetMaterials = () => [roadMaterial, groundMaterial, ...roadKit.materials];
 function setWetEnv(texture) {
   for (const material of wetMaterials()) material.envMap = texture;
@@ -3391,7 +3377,6 @@ function setWetEnv(texture) {
 function primeWetEnv() {
   if (wetEnvTarget) return;
   wetEnvTarget = wetPMREM.fromScene(wetEnvScene, 0, 1, 100);
-  scene.environment = wetEnvTarget.texture;
   setWetEnv(wetEnvTarget.texture);
   for (const material of wetMaterials()) material.envMapIntensity = 0;
 }
@@ -3413,11 +3398,11 @@ function updateWetGround(dt) {
     m.roughness = THREE.MathUtils.lerp(0.93, 0.34, w);
     m.envMapIntensity = k * 1.7;
   }
+  if (w <= 0.05) return;
   wetEnvTimer += dt;
-  if (wetEnvTimer < 4) return;
+  if (wetEnvTimer < 120) return;
   wetEnvTimer = 0;
   const next = wetPMREM.fromScene(wetEnvScene, 0, 1, 100);
-  scene.environment = next.texture;
   setWetEnv(next.texture);
   if (wetEnvTarget) wetEnvTarget.dispose();
   wetEnvTarget = next;
@@ -6114,6 +6099,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   if (!parent && audioUnlocked && !overrides?.isDevEvent) playTornadoSpawnAlert();
  
   const group = new THREE.Group();
+  group.userData.noAO = true;
   const orbitAngle = Math.random() * Math.PI * 2;
   const orbitRadius = parent ? parent.dangerRadius * THREE.MathUtils.randFloat(0.55, 0.85) : 0;
   const path = !parent ? getTornadoSpawnAndDirection() : null;
@@ -6647,17 +6633,14 @@ function applyGraphicsQuality(quality) {
   sun.shadow.needsUpdate = true;
   composer.setPixelRatio(pixelRatio);
   composer.setSize(window.innerWidth, window.innerHeight);
-  resizeGtaoPass();
+  resizeSSAOPass();
 }
-// Keep GTAO off by default. It multiplies the already-composited frame, so
-// transparent smoke/cloud wisps and fine grass can inherit black AO patches.
-// The graphics setting can still be enabled manually for comparison.
-gtaoPass.enabled = false;
+ssaoPass.enabled = savedSettings.ssao === true;
 bloomPass.enabled = savedSettings.bloom !== false;
 graphicsQualitySelect.value = graphicsQuality;
 applyGraphicsQuality(graphicsQuality);
 shadowsToggle.checked = renderer.shadowMap.enabled;
-ssaoToggle.checked = gtaoPass.enabled;
+ssaoToggle.checked = ssaoPass.enabled;
 bloomToggle.checked = bloomPass.enabled;
 for (const [key, input, output] of [
   ['master', masterVolume, masterVolumeValue],
@@ -6674,12 +6657,12 @@ cameraSensitivity.value = String(THREE.MathUtils.clamp(Number(savedSettings.came
 cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`;
 renderDistance.value = String(renderDistanceMultiplier);
 renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
-const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, ssao:gtaoPass.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier }));
+const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, ssao:ssaoPass.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier }));
 settingsButton.addEventListener('click', () => {
   const open = settingsPanel.classList.toggle('hidden') === false;
   settingsButton.setAttribute('aria-expanded', String(open));
 });
-ssaoToggle.addEventListener('change', () => { gtaoPass.enabled = ssaoToggle.checked; saveSettings(); });
+ssaoToggle.addEventListener('change', () => { ssaoPass.enabled = ssaoToggle.checked; saveSettings(); });
 shadowsToggle.addEventListener('change', () => {
   shadowOverride = shadowsToggle.checked;
   renderer.shadowMap.enabled = shadowsToggle.checked;

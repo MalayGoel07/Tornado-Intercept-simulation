@@ -199,6 +199,7 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
 
     const frame = new THREE.Group();            // at the cell centre, rotated to the storm motion
     const deck = new THREE.Group();             // lifted to cloud-base height, scaled to the cell footprint
+    frame.userData.noAO = true;
     frame.add(deck);
 
     const tiers = TIERS.map((t) => {
@@ -215,6 +216,7 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
     frame.add(shaft);
 
     const wallGroup = new THREE.Group();
+    wallGroup.userData.noAO = true;
     wallGroup.add(mesh(GEO.wall, mk('wall', 0x4f5a5f, 1.0, 7)));
 
     scene.add(frame); scene.add(wallGroup);

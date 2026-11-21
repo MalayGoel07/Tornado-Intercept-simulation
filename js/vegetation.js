@@ -610,7 +610,7 @@ export function createVegetation(deps) {
   }
 
   // ---------------------------------------------------------------- grass
-  const grass = { ready: false, tiers: [], timer: 99, lastX: 1e9, lastZ: 1e9, enabled: true, lightScale: renderer.useLegacyLights === true ? 1 : 1 / Math.PI };
+  const grass = { ready: true, tiers: [], timer: 99, lastX: 1e9, lastZ: 1e9, enabled: false, lightScale: renderer.useLegacyLights === true ? 1 : 1 / Math.PI };
   const gU = {
     uCam: { value: new THREE.Vector3() }, uVeh: { value: new THREE.Vector3(0, 0, 1) }, uWet: { value: 0 },
     uSun: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
@@ -630,7 +630,7 @@ export function createVegetation(deps) {
   };
   const grassGroup = new THREE.Group();
   grassGroup.name = 'grass';
-  scene.add(grassGroup);
+  grassGroup.visible = false;
   const tuftTex = makeTuftTexture();
 
   const mulberry = (seed) => {
@@ -726,6 +726,7 @@ export function createVegetation(deps) {
 
   const _sunDir = new THREE.Vector3();
   function updateGrass(dt) {
+    return;
     if (!grass.ready && !initGrass()) return;
     const cam = getCamera().position, veh = getVehicle(), L = getLights(), k = grass.lightScale;
     const scale = getDistanceScale();

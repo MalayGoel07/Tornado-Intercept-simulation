@@ -830,6 +830,7 @@ export function addDevTag(group) {
   tag.scale.set(2.8, 0.88, 1);
   tag.renderOrder = 1000;
   tag.name = 'devTag';
+  tag.userData.noAO = true;
   group.add(tag);
 }
 let _localDevBuilt = false;
