@@ -302,7 +302,7 @@ function mivMaterials() {
     glass: new THREE.MeshPhysicalMaterial({ color: 0x1f3d63, metalness: 0.3, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03, transparent: true, opacity: 0.72, side: THREE.DoubleSide }),
     glassClear: new THREE.MeshStandardMaterial({ color: 0x2b4553, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.7, side: THREE.DoubleSide }),
     lamp: new THREE.MeshStandardMaterial({ color: 0xfff2d0, emissive: 0xffe0a0, emissiveIntensity: 0.9, roughness: 0.3 }),
-    redLamp: new THREE.MeshStandardMaterial({ color: 0xff2a2a, emissive: 0xff1010, emissiveIntensity: 0.9, roughness: 0.3 }),
+    redLamp: Object.assign(new THREE.MeshStandardMaterial({ color: 0xff2a2a, emissive: 0xff1010, emissiveIntensity: 0.9, roughness: 0.3 }), { userData: { vehicleTailLight: true, vehicleTailBaseIntensity: 0.9 } }),
     lens: new THREE.MeshStandardMaterial({ color: 0xffb030, emissive: 0xff9a10, emissiveIntensity: 1.0, roughness: 0.25 }),
     amber,
     grille: new THREE.MeshStandardMaterial({ map: mivGrilleTex(), roughness: 0.5, metalness: 0.5 }),

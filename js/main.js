@@ -3353,6 +3353,7 @@ float puddleMask(vec2 p){ float n = wNoise(p*uPuddleScale)*0.65 + wNoise(p*uPudd
 float wetPud = puddleMask(vWetXZ);
 diffuseColor.rgb *= 1.0 - uWet * 0.18 - wetPud * ${darken};`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, mix(roughnessFactor, 0.28, uWet * 0.7), 0.7);
 roughnessFactor = mix(roughnessFactor, ${rough}, wetPud);`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
 metalnessFactor = mix(metalnessFactor, ${metal}, wetPud);`);
@@ -3389,14 +3390,14 @@ function updateWetGround(dt) {
   wetUniforms.uWet.value = w;
   groundMaterial.roughness = THREE.MathUtils.lerp(0.92, 0.62, w);
   groundMaterial.metalness = THREE.MathUtils.lerp(0.02, 0.08, w);
-  roadMaterial.roughness = THREE.MathUtils.lerp(0.95, 0.34, w);
+  roadMaterial.roughness = THREE.MathUtils.lerp(0.95, 0.24, w);
   roadMaterial.metalness = THREE.MathUtils.lerp(0, 0.12, w);
   const k = THREE.MathUtils.smoothstep(w, 0.05, 0.6);
-  roadMaterial.envMapIntensity = k * 1.7;
+  roadMaterial.envMapIntensity = k * 2.2;
   groundMaterial.envMapIntensity = k * 0.45;
   for (const m of roadKit.materials) {
-    m.roughness = THREE.MathUtils.lerp(0.93, 0.34, w);
-    m.envMapIntensity = k * 1.7;
+    m.roughness = THREE.MathUtils.lerp(0.93, 0.24, w);
+    m.envMapIntensity = k * 2.2;
   }
   if (w <= 0.05) return;
   wetEnvTimer += dt;
@@ -3506,7 +3507,7 @@ function updateWeather(dt) {
 
   updateWetGround(dt);
   roofMaterial.roughness = THREE.MathUtils.lerp(1, 0.55, rainAmount);
-  bodyMat.roughness = THREE.MathUtils.lerp(0.38, 0.2, rainAmount);
+  bodyMat.roughness = THREE.MathUtils.lerp(0.34, 0.16, rainAmount);
   lightningLight.intensity = Math.max(0, lightningLight.intensity - dt * 38);
   lightningFlash = Math.max(0, lightningFlash - dt * 4.5);
   rainStormUniforms.uFlash.value=lightningFlash; 
@@ -3733,6 +3734,8 @@ const glassMat = new THREE.MeshStandardMaterial({color: 0x102b3e,metalness: 0.18
 const windshieldMat = new THREE.MeshStandardMaterial({color: 0x18384b,metalness: 0.12,roughness: 0.1,transparent: true,opacity: 0.8});
 const lightMat = new THREE.MeshStandardMaterial({color: 0xffe7a3,emissive: 0xff8a18,emissiveIntensity: 2});
 const redLightMat = new THREE.MeshStandardMaterial({color: 0xff1818,emissive: 0xff0000,emissiveIntensity: 2.2});
+redLightMat.userData.vehicleTailLight = true;
+redLightMat.userData.vehicleTailBaseIntensity = redLightMat.emissiveIntensity;
 const amberLightMat = new THREE.MeshStandardMaterial({color: 0xffb52e,emissive: 0xff6a00,emissiveIntensity: 1.5});
 const rotatingBeaconRotors = [];
 // ===================== ROTATING BEACON (realistic) =====================
@@ -4119,6 +4122,7 @@ function buildTwistexStyleCar(group) {
     rbox(0.5, 0.16, 0.06, 0.04, lightMat, s * 0.68, 0.80, -2.385);
     cyl(0.05, 0.05, 0.05, amberMat, s * 0.99, 0.80, -2.385, { x: Math.PI / 2 });
     rbox(0.56, 0.26, 0.05, 0.03, blackMat, s * 0.82, 0.80, 2.39);
+    rbox(0.44, 0.19, 0.04, 0.025, redLightMat, s * 0.82, 0.80, 2.43);
   }
   rbox(0.95, 0.14, 0.05, 0.03, blackMat, 0, 0.50, -2.41);
   rbox(0.95, 0.12, 0.05, 0.03, blackMat, 0, 0.74, -2.405);
@@ -4757,7 +4761,7 @@ vehicleStyleGroups.forEach(g => { g.position.y = 0; });
 chaserStabilizers = createChaserStabilizers(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]);
 const vehicleCollisionBounds = vehicleStyleGroups.map(group => measureVehicleFootprint(vehicleGroup, group));
 const vehicleLightBeams = [], vehicleWarningRotators = [];
-const vehicleLampLensMaterials = new Set(), vehicleLampReflectorMaterials = new Set(), emergencyBeaconMaterials = new Set();
+const vehicleLampLensMaterials = new Set(), vehicleLampReflectorMaterials = new Set(), emergencyBeaconMaterials = new Set(), vehicleTailLightMaterials = new Set();
 vehicleStyleGroups.forEach(group => group.traverse(object => {
   if (object.userData.vehicleBeam) vehicleLightBeams.push(object);
   if (object.userData.rotatingWarningLight) vehicleWarningRotators.push(object);
@@ -4766,6 +4770,7 @@ vehicleStyleGroups.forEach(group => group.traverse(object => {
     if (material?.userData?.vehicleLampLens) vehicleLampLensMaterials.add(material);
     if (material?.userData?.vehicleLampReflector) vehicleLampReflectorMaterials.add(material);
     if (material?.userData?.emergencyBeacon) emergencyBeaconMaterials.add(material);
+    if (material?.userData?.vehicleTailLight) vehicleTailLightMaterials.add(material);
   }
 }));
 function createDeployButton(id, text, background, onClick) {
@@ -5628,6 +5633,13 @@ function applyVehicleTier(index) {
     const existingDevTag=vehicleGroup.getObjectByName('devTag');
     if(!existingDevTag)addDevTag(vehicleGroup);
   }
+  vehicleGroup.traverse(object => {
+    if (!object.isMesh || !object.material) return;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    const opaque = materials.some(material => material && !material.transparent && material.opacity === 1);
+    object.castShadow = opaque;
+    object.receiveShadow = opaque;
+  });
 }
 scene.add(vehicleGroup);
 applyVehicleTier(0);
@@ -5802,7 +5814,7 @@ function applyTornadoEvolution(tornado, level, classNum, trend) {
     if (tornado.probeZone) tornado.probeZone.scale.set(ringScale, 1 / 3, ringScale);
   }
 }
-const TIV_UNDEPLOYED_REPEL = { EF1: 0, EF2: 0, EF3: 0, EF4: 28, EF5: 60, EF6: 100 };
+const TIV_UNDEPLOYED_REPEL = { EF1: 0, EF2: 0, EF3: 0, EF4: 40, EF5: 60, EF6: 100 };
 function chooseTornadoClass() {
   const roll = Math.random() * 100;
   let chanceTotal = 0;
@@ -6615,12 +6627,12 @@ const renderDistance = document.getElementById('renderDistance');
 const renderDistanceValue = document.getElementById('renderDistanceValue');
 let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || 1, 0.5, 2);
 const GRAPHICS_QUALITY = {
-  low: { maxPixelRatio: 0.7, shadows: false, shadowMapSize: 512, shadowType: THREE.PCFShadowMap },
+  low: { maxPixelRatio: 0.7, shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFSoftShadowMap },
   mid: { maxPixelRatio: 1, shadows: true, shadowMapSize: 768, shadowType: THREE.PCFShadowMap },
   high: { maxPixelRatio: 2, shadows: true, shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap }
 };
 let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : 'high';
-let shadowOverride = typeof savedSettings.shadows === 'boolean' ? savedSettings.shadows : null;
+let shadowOverride = true;
 function applyGraphicsQuality(quality) {
   const preset = GRAPHICS_QUALITY[quality] || GRAPHICS_QUALITY.high;
   const pixelRatio = Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio);
@@ -7113,7 +7125,8 @@ function getEffectiveRepel(tornado) {
     return Math.max(resistanceAdjusted, { EF3: 0, EF4: 45, EF5: 80, EF6: 130 }[tornado.class.name]) * deploymentForceScale;
   }
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV && ['EF4', 'EF5', 'EF6'].includes(tornado.class.name)) {
-    return Math.max(resistanceAdjusted, { EF4: 30, EF5: 60, EF6: 100 }[tornado.class.name]) * deploymentForceScale;
+    const tivRepel = { EF4: 65, EF5: 45, EF6: 100 }[tornado.class.name];
+    return Math.max(resistanceAdjusted, tivRepel) * (tivDeploymentState === 'deployed' ? 1 : deploymentForceScale);
   }
   return resistanceAdjusted * deploymentForceScale;
 }
@@ -8556,6 +8569,10 @@ function animate() {
   const beaconPhase = (clock.elapsedTime * 1.4) % 1;
   const redBeaconPulse = vehicleLightsOn && beaconPhase < 0.22 ? 1 : 0;
   const amberBeaconPulse = vehicleLightsOn && beaconPhase >= 0.3 && beaconPhase < 0.52 ? 1 : 0;
+  const brakeLightsOn = keys['KeyS'] || keys['Space'];
+  for (const material of vehicleTailLightMaterials) {
+    material.emissiveIntensity = brakeLightsOn ? material.userData.vehicleTailBaseIntensity : 0;
+  }
   for (const object of vehicleLightBeams) object.visible = vehicleLightsOn;
   for (const object of vehicleWarningRotators) object.rotation.y += dt * 8;
   for (const material of vehicleLampLensMaterials) material.emissiveIntensity = vehicleLightsOn ? material.userData.vehicleLampBaseIntensity : 0;

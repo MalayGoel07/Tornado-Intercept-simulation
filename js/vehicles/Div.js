@@ -303,7 +303,7 @@ function divMaterials() {
     rubber: std(0x08090a, 0, 0.95),
     glass: new THREE.MeshStandardMaterial({ color: 0x0e2230, metalness: 0.4, roughness: 0.08, transparent: true, opacity: 0.82 }),
     head: new THREE.MeshStandardMaterial({ color: 0xfff2c9, emissive: 0xffe9a0, emissiveIntensity: 1.1 }),
-    tail: new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xff0000, emissiveIntensity: 1.4 }),
+    tail: Object.assign(new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xff0000, emissiveIntensity: 1.4 }), { userData: { vehicleTailLight: true, vehicleTailBaseIntensity: 1.4 } }),
     beacon: new THREE.MeshStandardMaterial({ color: 0xff2a2a, emissive: 0xff0000, emissiveIntensity: 2.2 }),
     tire: std(0x0b0c0d, 0, 0.95),
     tread: std(0x1a1c1e, 0, 1),

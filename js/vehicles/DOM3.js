@@ -264,7 +264,7 @@ function dmMaterials() {
     chrome: std(0xd5d8da, 0.95, 0.16),
     glass: new THREE.MeshStandardMaterial({ color: 0x0b1c28, metalness: 0.4, roughness: 0.06, transparent: true, opacity: 0.8 }),
     head: new THREE.MeshStandardMaterial({ color: 0xfff2c9, emissive: 0xffe9a0, emissiveIntensity: 0.9, roughness: 0.2 }),
-    tail: new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xff0000, emissiveIntensity: 1.3 }),
+    tail: Object.assign(new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xff0000, emissiveIntensity: 1.3 }), { userData: { vehicleTailLight: true, vehicleTailBaseIntensity: 1.3 } }),
     tire: std(0x0b0c0d, 0, 0.95),
     tread: std(0x1a1c1e, 0, 1),
     rim: std(0x9aa1a6, 0.9, 0.3, { side: THREE.DoubleSide }),

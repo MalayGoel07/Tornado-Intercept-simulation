@@ -46,7 +46,7 @@ export const VEHICLE_PHYSICS = [
     anchor: { type: 'spikes', n: 4, hold: 1.05, pull: 0.1, contact: 0.55, spread: 0.32, slipFrac: 0.38, failScale: 1, baseMul: 1.2 } },
   { name: 'TIV', mass: 15000, L: 6.4, W: 2.7, H: 2.2, cgH: 0.80, cpH: 0.92, Af: 5.0, As: 13.5, Ap: 15.5,
     CdF: 0.50, CdS: 1.10, CdV: 2.60, Cl: 0.05, armor: { thr: 9000, perHP: 12000 }, impact: { e0: 22, perHP: 4 },
-    anchor: { type: 'spikes', n: 4, hold: 2.2, pull: 0.16, contact: 0.55, spread: 0.24, slipFrac: 0.45, failScale: 0.5, baseMul: 1.25 },
+    anchor: { type: 'spikes', n: 4, hold: 3.2, pull: 0.22, contact: 0.55, spread: 0.24, slipFrac: 0.45, failScale: 0.35, baseMul: 1.25 },
     liftMul: 0.7, dragMul: 0.85 },
   { name: 'Dow-6', mass: 8000, L: 8.9, W: 2.9, H: 3.4, cgH: 1.5, cpH: 1.9, Af: 8, As: 24, Ap: 24,
     CdF: 0.70, CdS: 1.30, CdV: 6.40, Cl: 0.30, armor: { thr: 3000, perHP: 7000 }, impact: { e0: 18, perHP: 2.5 },

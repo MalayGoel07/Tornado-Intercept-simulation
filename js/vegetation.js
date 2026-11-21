@@ -452,7 +452,9 @@ export function createVegetation(deps) {
 
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _col = new THREE.Color();
   function writeInstance(v, slot, pos, yaw, scale) {
-    _q.setFromAxisAngle(_up, yaw); _s.setScalar(scale); _m.compose(pos, _q, _s);
+    _q.setFromAxisAngle(_up, yaw);
+    _s.set(scale, scale * (v.def.bush ? 1 : 1.35), scale);
+    _m.compose(pos, _q, _s);
     v.mesh.setMatrixAt(slot, _m); v.dirty = true;
   }
   function hideInstance(v, slot) { _m.makeScale(0, 0, 0); v.mesh.setMatrixAt(slot, _m); v.dirty = true; }
