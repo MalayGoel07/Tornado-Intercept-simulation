@@ -22,6 +22,9 @@ TORNADO_TICK_INTERVAL = 1 / TORNADO_TICK_HZ
 DOW_DEPLOYMENT_INCOME_PER_SECOND = 50
 TIV_DEPLOYMENT_INCOME_PER_SECOND = 75
 AIV_DEPLOYMENT_INCOME_PER_SECOND = 37 
+DOM1_DOM2_DEPLOYMENT_INCOME_PER_SECOND = AIV_DEPLOYMENT_INCOME_PER_SECOND
+DOM3_DEPLOYMENT_INCOME_PER_SECOND = DOW_DEPLOYMENT_INCOME_PER_SECOND
+RAX_DEPLOYMENT_INCOME_PER_SECOND = DOW_DEPLOYMENT_INCOME_PER_SECOND
 TIV_INCOME_RANGE_PER_SIZE = 50
 
 async def _credit_player_coins(user_id: str, amount: int) -> None:
@@ -91,18 +94,21 @@ async def deployment_income_tick(sid):
         and tornadoes
     ):
         reward_rate = DOW_DEPLOYMENT_INCOME_PER_SECOND
-    elif player.vehicle_tier in (2, 3, 6) and player.deployment_state == "deployed":
+    elif player.vehicle_tier in (2, 3, 5, 6, 8, 9) and player.deployment_state == "deployed":
         in_range = any(
             math.hypot(player.x - tornado.x, player.z - tornado.z)
             <= TIV_INCOME_RANGE_PER_SIZE * tornado.size
             for tornado in tornadoes
         )
         if in_range:
-            reward_rate = (
-                AIV_DEPLOYMENT_INCOME_PER_SECOND
-                if player.vehicle_tier == 2
-                else TIV_DEPLOYMENT_INCOME_PER_SECOND
-            )
+            reward_rate = {
+                2: DOM1_DOM2_DEPLOYMENT_INCOME_PER_SECOND,
+                3: TIV_DEPLOYMENT_INCOME_PER_SECOND,
+                5: DOM3_DEPLOYMENT_INCOME_PER_SECOND,
+                6: TIV_DEPLOYMENT_INCOME_PER_SECOND,
+                8: DOM1_DOM2_DEPLOYMENT_INCOME_PER_SECOND,
+                9: RAX_DEPLOYMENT_INCOME_PER_SECOND,
+            }[player.vehicle_tier]
 
     if reward_rate == 0:
         player.deployment_income_elapsed = 0.0

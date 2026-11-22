@@ -223,7 +223,7 @@ export function createRadarMap(cfg) {
     }
     for (const [owner, player] of remotePlayers) {
       const position = player.display;
-      if (player.vehicleTier !== 4 && player.vehicleTier !== 6 || !position || !Number.isFinite(position.x) || !Number.isFinite(position.z)) continue;
+      if ((player.vehicleTier !== 4 && player.vehicleTier !== 6 && player.vehicleTier !== 9) || !position || !Number.isFinite(position.x) || !Number.isFinite(position.z)) continue;
       stations.push({ x: position.x, z: position.z, range: 1000, kind: 'sharedDow6', owner });
     }
   }

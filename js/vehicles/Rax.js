@@ -14,10 +14,8 @@
 //    - a group named "radarDishGroup" exists (main.js spins it while deployed)
 //    - wheels use the same userData contract as main.js addWheel
 //      (isVehicleWheel / spin / spinRadius / isFront / suspensionBaseY / suspensionRadius)
-//    - stabilizer legs are NOT built here (main.js createChaserStabilizers adds them).
-//      Hard-points stay where main.js expects them (x = +-1.55 / z = -3.5 and
-//      x = +-1.8 / z = 1.05); this truck is narrower than the DOW-6, so receiver
-//      brackets / an outrigger beam are modelled to reach those points.
+//    - two mid stabilizer legs are added by main.js createChaserStabilizers.
+//      Hard-points stay at x = +-1.8 / z = 1.05; an outrigger beam reaches them.
 //
 //  Light hooks understood by the main.js animate() loop:
 //    userData.vehicleLampLens      -> headlights follow the lights toggle
@@ -36,8 +34,8 @@ import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeom
 
 const PI = Math.PI;
 export const RAX_DIMS = Object.freeze({
-  tireR: 0.7, frontAxleZ: -2.45, rearAxles: [2.75], deckTop: 1.8, radarZ: 3.6, groupScale: 1,
-  stabilizerMounts: Object.freeze({ front: [1.55, -3.5], mid: [1.8, 1.05] })
+  tireR: 0.7, frontAxleZ: -2.45, rearAxles: [2.75], deckTop: 1.8, radarZ: 3.6, groupScale: 1.1,
+  stabilizerMounts: Object.freeze({ mid: [1.8, 1.05] })
 });
 const { tireR: TIRE_R, frontAxleZ: FRONT_AXLE_Z, rearAxles: REAR_AXLES, deckTop: DECK_TOP, radarZ: RADAR_Z } = RAX_DIMS;
 
@@ -332,6 +330,7 @@ export function buildRax(group, opts = {}) {
 
   const root = new THREE.Group();
   root.name = 'raxBody';
+  root.scale.y = 0.85; // slightly lower the cab and radar profile while leaving wheel placement unchanged
   group.add(root);
   const K = raxKit(root);
   const mesh = (parent, geo, mat, pos, rot) => {
@@ -429,7 +428,7 @@ export function buildRax(group, opts = {}) {
     K.rbox(0.36, 0.07, 0.04, M.amber, [s * 0.78, 1.65, -3.3], null, 0.015);
     K.rbox(0.3, 0.035, 0.04, M.drl, [s * 0.78, 1.7, -3.31], null, 0.01);
   }
-  // bumper, tow hooks, fog lamps, stabilizer receivers
+  // bumper, tow hooks, fog lamps
   K.rbox(2.5, 0.34, 0.44, M.plate, [0, 1.12, -3.45], null, 0.06);
   K.box(1.4, 0.04, 0.34, M.darkSteel, [0, 1.3, -3.45]);
   for (let i = 0; i < 7; i++) K.box(0.12, 0.012, 0.28, M.steel, [-0.54 + i * 0.18, 1.32, -3.45]);
@@ -438,9 +437,6 @@ export function buildRax(group, opts = {}) {
   for (const s of SIDES) {
     K.box(0.08, 0.14, 0.22, M.red, [s * 0.75, 0.9, -3.6]);
     K.cyl(0.07, 0.07, 0.04, 12, M.head, [s * 0.9, 1.12, -3.68], [PI / 2, 0, 0]);
-    K.box(0.35, 0.2, 0.2, M.darkSteel, [s * 1.4, 1.12, -3.5]);                                      // bumper -> stabilizer arm
-    K.box(0.2, 0.34, 0.2, M.dark, [s * 1.55, 1.2, -3.5]);                                            // front stabilizer receiver (hard-point)
-    K.cyl(0.03, 0.03, 0.06, 6, M.chrome, [s * 1.55, 1.4, -3.5]);
   }
 
   // ================= cab (crew cab) =================
@@ -608,7 +604,7 @@ export function buildRax(group, opts = {}) {
   radarGroup.position.set(0, DECK_TOP + 0.1, RADAR_Z);
   root.add(radarGroup);
   const sp = raxKit(radarGroup);
-  const TRUNNION_Y = 2.15, DISH_R = 1.2, DISH_DEPTH = 0.4, DISH_OFF = 0.42, DISH_TILT = 0.95;
+  const TRUNNION_Y = 2.15, DISH_R = 1.5, DISH_DEPTH = 0.4, DISH_OFF = 0.42, DISH_TILT = 0.95;
   sp.cyl(0.52, 0.56, 0.14, 20, M.plate, [0, 0.07, 0]);                                                 // base flange
   sp.rbox(0.56, 1.2, 0.56, M.pedestal, [0, 0.74, 0], null, 0.05);                                      // pedestal column
   for (const sx of SIDES) for (const sz of SIDES) sp.box(0.04, 1.1, 0.04, M.white, [sx * 0.29, 0.74, sz * 0.29]);

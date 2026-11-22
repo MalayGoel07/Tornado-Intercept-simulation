@@ -27,7 +27,7 @@ const wrapPi = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.P
 
 // ---------------------------------------------------------------------------------------------
 //  Vehicle data. Index = VEHICLE_TIERS index (0 Sedan, 1 Probe Truck, 2 DOM2,
-//  3 TIV-1, 4 TIV-2, 5 DOM3, 6 Dow-6, 7 DIV, 8 DOM1).
+//  3 TIV-1, 4 TIV-2, 5 DOM3, 6 Dow-6, 7 DIV, 8 DOM1, 9 RaXPol).
 //  mass kg | L,W,H m | cgH/cpH = centre-of-gravity / centre-of-pressure height m
 //  Af/As/Ap = frontal / side / plan area m^2 | Cd* drag coeffs | Cl lift coeff (roof + underbody)
 //  armor  : thr = joules a debris hit needs before it hurts, perHP = joules per hit-point above thr
@@ -75,6 +75,10 @@ export const VEHICLE_PHYSICS = [
   { name: 'DOM1', mass: 10000, L: 6.2, W: 2.9, H: 3.4, cgH: 1.15, cpH: 1.65, Af: 6.0, As: 16, Ap: 18,
     CdF: 0.68, CdS: 1.35, CdV: 3.5, Cl: 0.34, armor: { thr: 2500, perHP: 5000 }, impact: { e0: 15, perHP: 2.4 },
     anchor: { type: 'spikes', n: 2, hold: 0.52, pull: 0.035, contact: 0.58, spread: 0.35, slipFrac: 0.48, failScale: 1.3, baseMul: 1.05 } },
+  // 9 RaXPol: Dow-6 performance with lighter storm protection and deployable pads.
+  { name: 'RaXPol', mass: 7000, L: 8.0, W: 2.7, H: 4.0, cgH: 1.5, cpH: 2.1, Af: 6.0, As: 22, Ap: 22,
+    CdF: 0.70, CdS: 1.35, CdV: 6.6, Cl: 0.36, armor: { thr: 2200, perHP: 5500 }, impact: { e0: 15, perHP: 2.2 },
+    anchor: { type: 'pads', n: 4, hold: 0.42, pull: 0.0, contact: 0.78, spread: 0.12, slipFrac: 0.90, failScale: 1.0, baseMul: 1.4 } },
 ];
 for (const p of VEHICLE_PHYSICS) {
   p.halfTrack = p.W * 0.42;

@@ -15,6 +15,7 @@ import { buildMIV, deployAIVArms } from './vehicles/MIV3.js';
 import { buildDominator3, deployDom3Armor, updateDom3Rigs } from './vehicles/DOM3.js';
 import { buildDominator2, deployDom2Armor, updateDom2Rigs } from './vehicles/DOM2.js';
 import { buildDominator1, deployDom1Armor, updateDom1Rigs } from './vehicles/DOM1.js';
+import { buildRax } from './vehicles/Rax.js';
 import { createRadarMap } from './radarMap.js';
 import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
@@ -4022,12 +4023,19 @@ const DEV_TIER_INDEX = VEHICLE_TIERS.length;
 const DIV_VEHICLE_TIER = { ...DEV_VEHICLE_TIER, name: 'DIV' };
 VEHICLE_TIERS.push(DIV_VEHICLE_TIER);
 const DOM1_VEHICLE_TIER = {
-  name: 'DOM1', cost: 7500, speed: 40, acceleration: 25, coast: 0.62, brake: 48, weight: 8, resistance: 55, turn: 1.55,
+  name: 'DOM1', cost: 7500, speed: 40, acceleration: 25, coast: 0.62, brake: 48, weight: 8, resistance: 55, turn: 1.9,
   radarRange: 275, probeCapacity: 0, color: 0x741b24, maxHealth: 100,
   fuelCapacity: 7000, fuelConsumption: 1.15, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 0.9
 };
 const DOM1_TIER_INDEX = VEHICLE_TIERS.length;
 VEHICLE_TIERS.push(DOM1_VEHICLE_TIER);
+const RAX_VEHICLE_TIER = {
+  name: 'RaXPol', cost: 100000, speed: 50, acceleration: 18, coast: 0.6, brake: 50, weight: 8, resistance: 20, turn: 1.6,
+  radarRange: 1000, probeCapacity: 0, color: 0xf0f1f2, maxHealth: 100,
+  fuelCapacity: 10000, fuelConsumption: 1.2, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0
+};
+const RAX_TIER_INDEX = VEHICLE_TIERS.length;
+VEHICLE_TIERS.push(RAX_VEHICLE_TIER);
 const VEHICLE_TIER_ORDER_VERSION = 4;
 
 const PROBE_HP_BY_TYPE = {dot1: 100,dot5: 125,twistX: 250,radar: 120};
@@ -4187,6 +4195,8 @@ let chaserPassiveTimer = 0;
 let tivPassiveTimer = 0;
 let aivPassiveTimer = 0;
 let dom3PassiveTimer = 0;
+let dom2PassiveTimer = 0;
+let dom1PassiveTimer = 0;
 const vehicleGroup = new THREE.Group();
 const bodyMat = new THREE.MeshStandardMaterial({color: VEHICLE_TIERS[0].color,metalness: 0.42,roughness: 0.32});
 const trimMat = new THREE.MeshStandardMaterial({color: 0x171b20,metalness: 0.78,roughness: 0.24});
@@ -5166,13 +5176,15 @@ function buildHeavyDutyChaser(group, options = {}) {
   if (options.remote) createChaserStabilizers(group);
   return radarGroup;
 }
-function createChaserStabilizers(group) {
+function createChaserStabilizers(group, { midOnly = false } = {}) {
   const stabilizerGroup = new THREE.Group();
   const postMat = new THREE.MeshStandardMaterial({ color: 0x101316, metalness: 0.6, roughness: 0.4 });
   const padMat = new THREE.MeshStandardMaterial({ color: 0x2b3034, metalness: 0.6, roughness: 0.45 });
   const beaconMat = new THREE.MeshStandardMaterial({ color: 0xffb52e, emissive: 0xff6a00, emissiveIntensity: 1.5 });
   const fixed = chaserBatcher(stabilizerGroup);
-  const legPositions = [[-1.55, -3.5, false], [1.55, -3.5, false], [-1.8, 1.05, true], [1.8, 1.05, true]];
+  const legPositions = midOnly
+    ? [[-1.8, 1.05, true], [1.8, 1.05, true]]
+    : [[-1.55, -3.5, false], [1.55, -3.5, false], [-1.8, 1.05, true], [1.8, 1.05, true]];
   for (const [x, z, rear] of legPositions) {
     fixed.add(chaserRoundedBox(0.4, 0.6, 0.4, 0.05), postMat, chaserMatrix(x, rear ? 1.72 : 1.1, z));
     if (rear) fixed.add(new THREE.BoxGeometry(0.34, 0.22, 0.36), postMat, chaserMatrix(Math.sign(x) * 1.68, 1.72, z));
@@ -5261,6 +5273,11 @@ dom3DeploymentBody  = vehicleStyleGroups[DOM3_TIER_INDEX].userData.devDeployment
 buildDominator1(vehicleStyleGroups[DOM1_TIER_INDEX], addRotatingBeacon, { ground: ROAD_SURFACE_Y });
 dom1DeploymentArmor = vehicleStyleGroups[DOM1_TIER_INDEX].userData.devDeploymentArmor;
 dom1DeploymentBody = vehicleStyleGroups[DOM1_TIER_INDEX].userData.devDeploymentBody;
+buildRax(vehicleStyleGroups[RAX_TIER_INDEX], {
+  ground: ROAD_SURFACE_Y,
+  paintColor: RAX_VEHICLE_TIER.color,
+  addRotatingBeacon
+});
 
 vehicleStyleGroups.forEach(group => group.traverse(object => {
   if (object.userData.isVehicleWheel) vehicleWheels.push(object);
@@ -5268,6 +5285,8 @@ vehicleStyleGroups.forEach(group => group.traverse(object => {
 tivDeploymentArmor = createTIVDeploymentArmor(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV], tivOpts);
 vehicleStyleGroups.forEach(g => { g.position.y = 0; });
 chaserStabilizers = createChaserStabilizers(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]);
+const raxStabilizers = createChaserStabilizers(vehicleStyleGroups[RAX_TIER_INDEX], { midOnly: true });
+vehicleStyleGroups[RAX_TIER_INDEX].userData.applyDeploymentProgress = raxStabilizers.userData.applyDeploymentProgress;
 const vehicleCollisionBounds = vehicleStyleGroups.map(group => measureVehicleFootprint(vehicleGroup, group));
 const vehicleLightBeams = [], vehicleWarningRotators = [];
 const vehicleLampLensMaterials = new Set(), vehicleLampReflectorMaterials = new Set(), emergencyBeaconMaterials = new Set(), vehicleTailLightMaterials = new Set();
@@ -5308,7 +5327,7 @@ function isDeploymentBusyOrDeployed() {
   if (currentTierIndex === VEHICLE_TIER_INDEX.DOM2) return dom2DeploymentState !== 'retracted';
   if (currentTierIndex === DOM3_TIER_INDEX) return dom3DeploymentState !== 'retracted';
   if (currentTierIndex === DEV_TIER_INDEX) return devDeploymentState !== 'retracted';
-  if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6) return chaserDeploymentState !== 'retracted';
+  if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 || currentTierIndex === RAX_TIER_INDEX) return chaserDeploymentState !== 'retracted';
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) return tivDeploymentState !== 'retracted';
   if (currentTierIndex === VEHICLE_TIER_INDEX.AIV) return aivDeploymentState !== 'retracted';
   return false;
@@ -5353,7 +5372,7 @@ engineToggleButton?.addEventListener('click', toggleEngine);
 function pressDeployButton() {
   if (currentTierIndex === DOM1_TIER_INDEX) toggleDom1Deployment();
   else if (currentTierIndex === DEV_TIER_INDEX) toggleDevDeployment();
-  else if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6) toggleChaserDeployment();
+  else if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 || currentTierIndex === RAX_TIER_INDEX) toggleChaserDeployment();
   else if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) toggleTIVDeployment();
   else if (currentTierIndex === VEHICLE_TIER_INDEX.AIV) toggleAIVDeployment();
   else if (currentTierIndex === VEHICLE_TIER_INDEX.DOM2) toggleDom2Deployment();
@@ -5520,6 +5539,7 @@ function updateTIVDeploymentButton() {
   if (!tivDeploymentButton) return;
   const vehicleNameByTier = {
     [DOM1_TIER_INDEX]: 'DOM1',
+    [RAX_TIER_INDEX]: 'RaXPOL',
     [VEHICLE_TIER_INDEX.DOM2]: 'DOM2',
     [DOM3_TIER_INDEX]: 'DOM3',
     [VEHICLE_TIER_INDEX.AIV]: 'TIV-1',
@@ -5533,7 +5553,7 @@ function updateTIVDeploymentButton() {
   const state = getCurrentDeploymentState();
   const progress = getCurrentDeploymentProgress();
   const duration = currentTierIndex === VEHICLE_TIER_INDEX.AIV ? AIV_DEPLOY_TIME
-    : currentTierIndex === VEHICLE_TIER_INDEX.DOW6 ? CHASER_DEPLOY_TIME
+    : currentTierIndex === VEHICLE_TIER_INDEX.DOW6 || currentTierIndex === RAX_TIER_INDEX ? CHASER_DEPLOY_TIME
     : currentTierIndex === VEHICLE_TIER_INDEX.TIV ? TIV_DEPLOY_TIME : DEV_DEPLOY_TIME;
   if (state === 'retracted') setDeploymentButtonState(tivDeploymentButton, !engineStarted ? 'START ENGINE' : deployBlocked ? 'STOP TO DEPLOY' : `${vehicleName} OFF`, 'retracted', !engineStarted || deployBlocked);
   else if (state === 'deploying') setDeploymentButtonState(tivDeploymentButton, `${vehicleName} ARMING ${Math.ceil(duration - progress * duration)}s`, 'transitioning', true);
@@ -5597,7 +5617,7 @@ function updateAIVDeploymentButton(){
   else if(aivDeploymentState==='retracting')setDeploymentButtonState(aivDeploymentButton,`TIV-1 DISARMING ${Math.ceil(aivDeploymentProgress*AIV_DEPLOY_TIME)}s`,'transitioning',true);
 }
 function toggleChaserDeployment(){
-  if (currentTierIndex !== VEHICLE_TIER_INDEX.DOW6) return;
+  if (currentTierIndex !== VEHICLE_TIER_INDEX.DOW6 && currentTierIndex !== RAX_TIER_INDEX) return;
   if (chaserDeploymentState === 'deploying' || chaserDeploymentState === 'retracting') return;
   if (chaserDeploymentState === 'retracted') {
     if (!engineStarted || !canStartDeploy()) return;
@@ -5609,14 +5629,15 @@ function toggleChaserDeployment(){
   }
 }
 function updateChaserDeployment(dt){
-  if(!chaserStabilizers)return;
+  const stabilizers = currentTierIndex === RAX_TIER_INDEX ? raxStabilizers : chaserStabilizers;
+  if(!stabilizers)return;
   const startY=2.0;
   const endY=1.3;
-  const setLegsY=y=>{chaserStabilizers.children.forEach(child=>{if(child.userData.isChaserStabilizerLeg)child.position.y=y;});};
-  if(currentTierIndex!==VEHICLE_TIER_INDEX.DOW6){chaserStabilizers.visible=true;chaserDeploymentState='retracted';chaserDeploymentProgress=0;setLegsY(startY);return;}
+  const setLegsY=y=>{stabilizers.children.forEach(child=>{if(child.userData.isChaserStabilizerLeg)child.position.y=y;});};
+  if(currentTierIndex!==VEHICLE_TIER_INDEX.DOW6 && currentTierIndex!==RAX_TIER_INDEX){chaserDeploymentState='retracted';chaserDeploymentProgress=0;setLegsY(startY);return;}
   if(chaserDeploymentState==='deploying'){
     chaserDeploymentProgress=THREE.MathUtils.clamp(chaserDeploymentProgress+dt/CHASER_DEPLOY_TIME,0,1);
-    chaserStabilizers.visible=true;
+    stabilizers.visible=true;
     setLegsY(THREE.MathUtils.lerp(startY,endY,THREE.MathUtils.smoothstep(chaserDeploymentProgress,0,1)));
     updateChaserDeploymentButton();
     if(chaserDeploymentProgress>=1){chaserDeploymentState='deployed';setLegsY(endY);vehicle.velocity=0;}
@@ -5624,18 +5645,18 @@ function updateChaserDeployment(dt){
   }
   if(chaserDeploymentState==='retracting'){
     chaserDeploymentProgress=THREE.MathUtils.clamp(chaserDeploymentProgress-dt/CHASER_DEPLOY_TIME,0,1);
-    chaserStabilizers.visible=true;
+    stabilizers.visible=true;
     setLegsY(THREE.MathUtils.lerp(startY,endY,THREE.MathUtils.smoothstep(chaserDeploymentProgress,0,1)));
     updateChaserDeploymentButton();
     if(chaserDeploymentProgress<=0){chaserDeploymentState='retracted';chaserDeploymentProgress=0;setLegsY(startY);updateChaserDeploymentButton();}
     return;
   }
-  if(chaserDeploymentState==='deployed'){chaserStabilizers.visible=true;setLegsY(endY);vehicle.velocity=0;updateChaserDeploymentButton();return;}
-  if(chaserDeploymentState==='retracted'){chaserStabilizers.visible=true;setLegsY(startY);updateChaserDeploymentButton();}
+  if(chaserDeploymentState==='deployed'){stabilizers.visible=true;setLegsY(endY);vehicle.velocity=0;updateChaserDeploymentButton();return;}
+  if(chaserDeploymentState==='retracted'){stabilizers.visible=true;setLegsY(startY);updateChaserDeploymentButton();}
 }
 function updateChaserDeploymentButton(){
   if(!chaserDeploymentButton)return;
-  if(currentTierIndex!==VEHICLE_TIER_INDEX.DOW6){chaserDeploymentButton.style.display='none';return;}
+  if(currentTierIndex!==VEHICLE_TIER_INDEX.DOW6 && currentTierIndex!==RAX_TIER_INDEX){chaserDeploymentButton.style.display='none';return;}
   chaserDeploymentButton.style.display='block';
   if(chaserDeploymentState==='retracted')setDeploymentButtonState(chaserDeploymentButton,!engineStarted?'START ENGINE':deployBlocked?'STOP TO DEPLOY':'STABILIZERS: OFF','retracted',!engineStarted||deployBlocked);
   else if(chaserDeploymentState==='deploying')setDeploymentButtonState(chaserDeploymentButton,`STABILIZERS ARMING ${Math.ceil(CHASER_DEPLOY_TIME-chaserDeploymentProgress*CHASER_DEPLOY_TIME)}s`,'transitioning',true);
@@ -5718,7 +5739,8 @@ function getCurrentDeploymentState() {
     case DEV_TIER_INDEX:          return devDeploymentState;
     case VEHICLE_TIER_INDEX.DOM2:return dom2DeploymentState;
     case DOM3_TIER_INDEX:         return dom3DeploymentState;
-    case VEHICLE_TIER_INDEX.DOW6: return chaserDeploymentState;
+    case VEHICLE_TIER_INDEX.DOW6:
+    case RAX_TIER_INDEX:          return chaserDeploymentState;
     case VEHICLE_TIER_INDEX.TIV:  return tivDeploymentState;
     case VEHICLE_TIER_INDEX.AIV:  return aivDeploymentState;
     default:                      return 'retracted';
@@ -5730,7 +5752,8 @@ function getCurrentDeploymentProgress() {
     case DEV_TIER_INDEX:          return devDeploymentProgress;
     case VEHICLE_TIER_INDEX.DOM2:return dom2DeploymentProgress;
     case DOM3_TIER_INDEX:         return dom3DeploymentProgress;
-    case VEHICLE_TIER_INDEX.DOW6: return chaserDeploymentProgress;
+    case VEHICLE_TIER_INDEX.DOW6:
+    case RAX_TIER_INDEX:          return chaserDeploymentProgress;
     case VEHICLE_TIER_INDEX.TIV:  return tivDeploymentProgress;
     case VEHICLE_TIER_INDEX.AIV:  return aivDeploymentProgress;
     default:                      return 0;
@@ -5871,6 +5894,11 @@ const remotePlayerRenderer = createRemotePlayerRenderer(scene, {
   [VEHICLE_TIER_INDEX.DOW6]: buildHeavyDutyChaser,
   [DEV_TIER_INDEX]: buildDevInterceptor,
   [DOM1_TIER_INDEX]: (group, opts) => buildDominator1(group, addRotatingBeacon, { ground: ROAD_SURFACE_Y, ...opts }),
+  [RAX_TIER_INDEX]: (group, opts) => {
+    buildRax(group, { ground: ROAD_SURFACE_Y, paintColor: RAX_VEHICLE_TIER.color, addRotatingBeacon, ...opts });
+    const stabilizers = createChaserStabilizers(group, { midOnly: true });
+    group.userData.applyDeploymentProgress = stabilizers.userData.applyDeploymentProgress;
+  },
 });
 const remoteProbeRenderer = createRemoteProbeRenderer(scene);
 const tornadoByServerId = new Map();
@@ -6024,6 +6052,7 @@ const SMOKE_SETTINGS = [
   { rate: 0.045, size: 0.7, life: 0.25, spread: 0.4, rise: 1.4, rearOffset: 5.0, yOffset: 0.7 },
   { rate: 0.05, size: 0.5, life: 0.2, spread: 0.4, rise: 1.4, rearOffset: 3.3, yOffset: 0.65 },
   { rate: 0.052, size: 0.56, life: 0.2, spread: 0.35, rise: 1.35, rearOffset: 3.0, yOffset: 0.65 }, // DOM1
+  { rate: 0.05, size: 0.72, life: 0.24, spread: 0.4, rise: 1.4, rearOffset: 3.7, yOffset: 0.7 }, // RaXPol
 ];
 function createSmokeTexture() {
   const canvas = document.createElement('canvas');
@@ -6166,6 +6195,7 @@ function updateTireSmoke(dt) {
 }
 function applyVehicleTier(index) {
   vehicleSlide = 0;
+  const previousTierIndex = currentTierIndex;
   if (playerSaveLoaded && currentTierIndex !== index) {
     const outgoingState = vehicleStates[String(currentTierIndex)];
     if (outgoingState) {
@@ -6267,6 +6297,12 @@ function applyVehicleTier(index) {
     leftTailLight.position.set(-0.92, 0.98, 2.9);
     rightTailLight.position.set(0.92, 0.98, 2.9);
   }
+  if (index === RAX_TIER_INDEX) {
+    leftHeadlight.position.set(-0.82, 0.82, -2.45);
+    rightHeadlight.position.set(0.82, 0.82, -2.45);
+    leftTailLight.position.set(-0.82, 0.82, 4.5);
+    rightTailLight.position.set(0.82, 0.82, 4.5);
+  }
   if (index === DOM3_TIER_INDEX) {
   leftHeadlight.position.set(-1.4, 1.0, -4.5);  rightHeadlight.position.set(1.4, 1.0, -4.5);
 }
@@ -6278,11 +6314,14 @@ function applyVehicleTier(index) {
   }
   updateTIVDeploymentButton();
   updateChaserDeploymentButton();
-  if (index !== VEHICLE_TIER_INDEX.DOW6) {
+  const switchedStabilizerVehicle = (previousTierIndex === VEHICLE_TIER_INDEX.DOW6 && index === RAX_TIER_INDEX)
+    || (previousTierIndex === RAX_TIER_INDEX && index === VEHICLE_TIER_INDEX.DOW6);
+  if ((index !== VEHICLE_TIER_INDEX.DOW6 && index !== RAX_TIER_INDEX) || switchedStabilizerVehicle) {
     chaserDeploymentState = 'retracted';
     chaserDeploymentProgress = 0;
     chaserPassiveTimer = 0;
-    if (chaserStabilizers) chaserStabilizers.visible = false;
+    chaserStabilizers?.userData.applyDeploymentProgress(0);
+    raxStabilizers?.userData.applyDeploymentProgress(0);
   }
   if (index !== VEHICLE_TIER_INDEX.TIV) {
     tivDeploymentState = 'retracted';
@@ -6339,9 +6378,9 @@ scene.add(vehicleGroup);
 applyVehicleTier(0);
 const TORNADO_DANGER_RADIUS = 63.5;
 const TORNADO_PROBE_RADIUS = 44.5;
-const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.95, 0.9, 0.85, 0.3, 1, 0.2, 0.95];
-const damageRadiusByTier   = [1, 0.875, 0.8, 0.75, 0.5, 0.4, 1, 0.4, 0.9];
-const nearbyRadiusByTier   = [1.5, 1.25, 1.15, 1.0, 1.0, 1.0, 1.5, 1.0, 1.25];
+const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.95, 0.9, 0.85, 0.3, 1, 0.2, 0.95, 1];
+const damageRadiusByTier   = [1, 0.875, 0.8, 0.75, 0.5, 0.4, 1, 0.4, 0.9, 1];
+const nearbyRadiusByTier   = [1.5, 1.25, 1.15, 1.0, 1.0, 1.0, 1.5, 1.0, 1.25, 1.5];
 const TORNADO_CHECK_INTERVAL = 120;
 const TORNADO_EXTRA_SPAWN_CHANCE_1 = 0.50;
 const TORNADO_EXTRA_SPAWN_CHANCE_2 = 0.1;
@@ -6421,11 +6460,11 @@ const TORNADO_VEHICLE_DAMAGE = {
   }
 };
 const TORNADO_CLASSES = [
-  { name:'EF1', chance:15, size:1.0, windMS:38, reward:200, repel:1, repelByTier:[1,0.5,0,0,0,0,0.5,0,0], coreDecelerationByTier:[1,0.5,0.35,0.25,0.25,0.25,0.375,0.1,0.25] },
-  { name:'EF2', chance:20, size:1.5, windMS:54, reward:800, repel:2, repelByTier:[12,8,3,3,2,2.5,7,0,5], coreDecelerationByTier:[2,1.5,1.25,1,0.75,0.875,1.25,0.25,0.9] },
-  { name:'EF3', chance:35, size:2.5, windMS:67, reward:1500, repel:10, repelByTier:[35,25,14,14,8,11,25,0,11], coreDecelerationByTier:[6,4,3.5,3,2,2.5,3.5,0.5,2.5], coreRepel:180 },
-  { name:'EF4', chance:25, size:4.0, windMS:83, reward:3000, repel:50, repelByTier:[100,80,55,55,35,45,80,0,40], coreDecelerationByTier:[12,8,7,6,4,5,7,0.75,5], coreRepel:300 },
-  { name:'EF5', chance:5, size:6.0, windMS:100, reward:5000, repel:100, repelByTier:[220,200,170,170,150,160,120,0,120], coreDecelerationByTier:[18,14,12,10,8,9,12,1,8], coreRepel:600 },
+  { name:'EF1', chance:15, size:1.0, windMS:38, reward:200, repel:1, repelByTier:[1,0.5,0,0,0,0,0.5,0,0,0.5], coreDecelerationByTier:[1,0.5,0.35,0.25,0.25,0.25,0.375,0.1,0.25,0.3] },
+  { name:'EF2', chance:20, size:1.5, windMS:54, reward:800, repel:2, repelByTier:[12,8,3,3,2,2.5,7,0,5,8], coreDecelerationByTier:[2,1.5,1.25,1,0.75,0.875,1.25,0.25,0.9,1.1] },
+  { name:'EF3', chance:35, size:2.5, windMS:67, reward:1500, repel:10, repelByTier:[35,25,14,14,8,11,25,0,11,18], coreDecelerationByTier:[6,4,3.5,3,2,2.5,3.5,0.5,2.5,3.2], coreRepel:180 },
+  { name:'EF4', chance:25, size:4.0, windMS:83, reward:3000, repel:50, repelByTier:[100,80,55,55,35,45,80,0,40,65], coreDecelerationByTier:[12,8,7,6,4,5,7,0.75,5,7], coreRepel:300 },
+  { name:'EF5', chance:5, size:6.0, windMS:100, reward:5000, repel:100, repelByTier:[220,200,170,170,150,160,120,0,120,180], coreDecelerationByTier:[18,14,12,10,8,9,12,1,8,12], coreRepel:600 },
 ];
 function getTornadoVehicleDamage(tornado, inDangerZone) {
   if (currentTierIndex === DEV_TIER_INDEX) {
@@ -6461,18 +6500,27 @@ function getTornadoVehicleDamage(tornado, inDangerZone) {
     const state = dom1DeploymentState === 'deployed' ? 'deployed' : 'undeployed';
     return (TORNADO_VEHICLE_DAMAGE[tornado.class.name]?.dom2?.[state]?.[zone] ?? 0) * 1.15;
   }
+  if (currentTierIndex === RAX_TIER_INDEX) {
+    if (tornado.isDevEvent) {
+      const table = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
+      return (table?.[RAX_TIER_INDEX] ?? 0) * (chaserDeploymentState === 'deployed' ? 0.8 : 1);
+    }
+    const state = chaserDeploymentState === 'deployed' ? 'deployed' : 'undeployed';
+    const zone = inDangerZone ? 'core' : 'nearby';
+    return (TORNADO_VEHICLE_DAMAGE[tornado.class.name]?.dow6?.[state]?.[zone] ?? 0) * 1.2;
+  }
 const efTable = TORNADO_VEHICLE_DAMAGE[tornado.class.name];
   if (!efTable) {
     const legacyTable = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
     return legacyTable?.[currentTierIndex] ?? 0;
   }
-  const vehicleKey = ['sedan', 'probeTruck', null, 'aiv', 'tiv', null, 'dow6', null][currentTierIndex];
+  const vehicleKey = ['sedan', 'probeTruck', null, 'aiv', 'tiv', null, 'dow6', null, null, 'dow6'][currentTierIndex];
   const vehicleTable = efTable[vehicleKey];
   if (!vehicleTable) return 0;
   if (vehicleKey === 'sedan' || vehicleKey === 'probeTruck') {
     return vehicleTable[inDangerZone ? 'core' : 'nearby'] ?? 0;
   }
-  const deployed = vehicleKey === 'aiv'
+  const deployed = currentTierIndex === RAX_TIER_INDEX ? chaserDeploymentState === 'deployed' : vehicleKey === 'aiv'
     ? aivDeploymentState === 'deployed'
     : vehicleKey === 'tiv'
       ? tivDeploymentState === 'deployed'
@@ -7817,6 +7865,7 @@ function tornadoHitting(x,z){
   return null;
 }
 function isCurrentVehicleDeployed() {
+  if (currentTierIndex === RAX_TIER_INDEX) return chaserDeploymentState === 'deployed';
   if (currentTierIndex === DOM1_TIER_INDEX) return dom1DeploymentState === 'deployed';
   if (currentTierIndex === VEHICLE_TIER_INDEX.DOM2) return dom2DeploymentState === 'deployed';
   if (currentTierIndex === VEHICLE_TIER_INDEX.AIV) return aivDeploymentState === 'deployed';
@@ -8014,13 +8063,14 @@ function updateVehicle(dt) {
   const previousVelocity = vehicle.velocity;
   const tier = VEHICLE_TIERS[currentTierIndex];
   const groundY = getDrivingSurfaceY(vehicle.position.x, vehicle.position.z, vehicle.position.y)
-    + (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 ? getDOW6StabilizerLift(chaserDeploymentProgress) : 0);
+    + (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 || currentTierIndex === RAX_TIER_INDEX ? getDOW6StabilizerLift(chaserDeploymentProgress) : 0);
   const onRoad = isPointOnRoad(vehicle.position.x, vehicle.position.z, 1.2)
     || isPointOnRuralRoad(vehicle.position.x, vehicle.position.z, 1.2);
   const onElevatedSurface = groundY > ROAD_SURFACE_Y + 0.5;
   const offRoadSpeedLimit = tier.speed * 0.75;
   const locked = (
     currentTierIndex === DOM1_TIER_INDEX && dom1DeploymentState !== 'retracted' ||
+    currentTierIndex === RAX_TIER_INDEX && chaserDeploymentState !== 'retracted' ||
     currentTierIndex === VEHICLE_TIER_INDEX.DOM2 && dom2DeploymentState !== 'retracted' ||
     currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'retracted' ||
     currentTierIndex === DEV_TIER_INDEX && devDeploymentState !== 'retracted' ||
@@ -8030,6 +8080,7 @@ function updateVehicle(dt) {
   );
   // canDrive: false when vehicle is not retracted (deploying, deployed, or retracting), same as TIV2
 const isDeployedOrTransitioning = currentTierIndex === DOM1_TIER_INDEX ? dom1DeploymentState !== 'retracted'
+    : currentTierIndex === RAX_TIER_INDEX ? chaserDeploymentState !== 'retracted'
     : currentTierIndex === DOM3_TIER_INDEX ? dom3DeploymentState !== 'retracted'
     : currentTierIndex === VEHICLE_TIER_INDEX.DOM2 ? dom2DeploymentState !== 'retracted'
     : currentTierIndex === VEHICLE_TIER_INDEX.TIV ? tivDeploymentState !== 'retracted'
@@ -8144,6 +8195,7 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
   }
 
   const deployProgress = currentTierIndex === DOM1_TIER_INDEX ? dom1DeploymentProgress
+    : currentTierIndex === RAX_TIER_INDEX ? chaserDeploymentProgress
     : currentTierIndex === DEV_TIER_INDEX ? devDeploymentProgress
     : currentTierIndex === VEHICLE_TIER_INDEX.DOM2 ? dom2DeploymentProgress
     : currentTierIndex === VEHICLE_TIER_INDEX.DOW6 ? chaserDeploymentProgress
@@ -8215,7 +8267,7 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
   resolveBypassCollision();
   resolveRiverBarrierCollision();
   const correctedSurfaceY = getDrivingSurfaceY(vehicle.position.x, vehicle.position.z, vehicle.position.y)
-    + (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 ? getDOW6StabilizerLift(chaserDeploymentProgress) : 0);
+    + (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 || currentTierIndex === RAX_TIER_INDEX ? getDOW6StabilizerLift(chaserDeploymentProgress) : 0);
   if (vehicle.position.y < correctedSurfaceY) {
     vehicle.position.y = correctedSurfaceY;
     if (vehicle.externalVelocity.y < 0) vehicle.externalVelocity.y = 0;
@@ -8250,6 +8302,7 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
 
   const deploymentTransitioning =
     currentTierIndex === DOM1_TIER_INDEX && dom1DeploymentState !== 'retracted' && dom1DeploymentState !== 'deployed' ||
+    currentTierIndex === RAX_TIER_INDEX && chaserDeploymentState !== 'retracted' && chaserDeploymentState !== 'deployed' ||
     currentTierIndex === VEHICLE_TIER_INDEX.DOM2 && dom2DeploymentState !== 'retracted' && dom2DeploymentState !== 'deployed' ||
     currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState !== 'retracted' && tivDeploymentState !== 'deployed' ||
     currentTierIndex === DEV_TIER_INDEX && devDeploymentState !== 'retracted' && devDeploymentState !== 'deployed' ||
@@ -9384,11 +9437,8 @@ function updateSpeedometerNeedle(speed){
   speedoEls.needle.style.transform = `translateX(-50%) rotate(${angle}deg)`;
 }
 
-let cachedRadarDishGroup=null;
 function getRadarDishGroup(){
-  if(!cachedRadarDishGroup||!cachedRadarDishGroup.parent)
-    cachedRadarDishGroup=vehicleGroup.getObjectByName("radarDishGroup")||null;
-  return cachedRadarDishGroup;
+  return vehicleStyleGroups[currentTierIndex]?.getObjectByName("radarDishGroup") || null;
 }
 function snapshotForSave(){
   const savedVehicleStates = {};
@@ -9607,7 +9657,7 @@ function animate() {
     const pulse = material.userData.beaconColor === 'red' ? redBeaconPulse : amberBeaconPulse;
     material.emissiveIntensity = material.userData.beaconBaseIntensity * pulse;
   }
-  if (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState === 'deployed') {
+  if ((currentTierIndex === VEHICLE_TIER_INDEX.DOW6 || currentTierIndex === RAX_TIER_INDEX) && chaserDeploymentState === 'deployed') {
     chaserPassiveTimer += dt;
     if (chaserPassiveTimer >= 1.0) {
       const secondsPassed = Math.floor(chaserPassiveTimer);
@@ -9637,8 +9687,22 @@ function animate() {
       networkSystem.requestDeploymentIncome();
     }
   } else dom3PassiveTimer = 0;
+  if (currentTierIndex === VEHICLE_TIER_INDEX.DOM2 && dom2DeploymentState === 'deployed') {
+    dom2PassiveTimer += dt;
+    if (dom2PassiveTimer >= 1.0) {
+      dom2PassiveTimer -= Math.floor(dom2PassiveTimer);
+      networkSystem.requestDeploymentIncome();
+    }
+  } else dom2PassiveTimer = 0;
+  if (currentTierIndex === DOM1_TIER_INDEX && dom1DeploymentState === 'deployed') {
+    dom1PassiveTimer += dt;
+    if (dom1PassiveTimer >= 1.0) {
+      dom1PassiveTimer -= Math.floor(dom1PassiveTimer);
+      networkSystem.requestDeploymentIncome();
+    }
+  } else dom1PassiveTimer = 0;
   const radar = getRadarDishGroup();
-  if (radar && currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState === 'deployed') radar.rotation.y += 0.03;
+  if (radar && (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 || currentTierIndex === RAX_TIER_INDEX) && chaserDeploymentState === 'deployed') radar.rotation.y += dt * 1.8;
   updateTIVDeployment(dt);
   updateAIVDeployment(dt);
   updateChaserDeployment(dt);
