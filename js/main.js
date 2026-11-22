@@ -52,6 +52,8 @@ import { tornadoFog, buildFunnelMaterial, createFunnelGeometry, createDebrisClou
 import {buildDow6} from './vehicles/Dow6.js';
 import { createTerrain } from './terrain_slight.js';
 import { createVegetation } from './vegetation.js';
+import { createGarage } from './garage.js';
+import { createProbeShop } from './probeShop.js';
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
 
 const gameLoadingScreen = document.getElementById('gameLoadingScreen');
@@ -7314,55 +7316,52 @@ function updateCoinsUI() {
   document.getElementById('coinCount').textContent = coins; 
   queueSave(userId, snapshotForSave);
 }
-function renderProbeShop(){
-  const capacity=VEHICLE_TIERS[currentTierIndex].probeCapacity;
-  document.getElementById('probeShopCapacity').textContent=`Capacity: ${getOwnedProbeCount()} / ${capacity} probes · Active: ${PROBE_TYPES.find(probe=>probe.id===activeProbeType).name}`;
-  const shopList=document.getElementById('probeShopList');
-  shopList.innerHTML='';
-  PROBE_TYPES.forEach(probe=>{
-    const card=document.createElement('div');
-    card.className='probeCard'+(probe.id===activeProbeType?' active':'');
-    const atCapacity=getOwnedProbeCount()>=capacity;
-    const radarLimitReached=probe.id==='radar'&&getOwnedRadarCount()>=MAX_RADAR_PROBES;
-    const cannotBuy=atCapacity||radarLimitReached||coins<probe.cost;
-    card.innerHTML=`
-      <h3>${probe.name}</h3>
-      <p>Owned: ${inventoryForVehicle().filter(unit=>unit.type===probe.id).length} in stock · ${probeMarkers.filter(p=>p.vehicleTierIndex===currentTierIndex&&p.probeType===probe.id).length} deployed</p>
-      <p>Cost: ${probe.cost} coins</p>
-      <p>Data value: x${(probeResearch.specs[probe.id]||{dataValue:1}).dataValue.toFixed(2)} · Battery: ${(probeResearch.specs[probe.id]||{life:60}).life}s</p>
-      <p>Earns from data quality</p>
-      <button type="button" ${cannotBuy?'disabled':''}>${radarLimitReached?'Max 3 Owned':probe.id===activeProbeType?'Selected · Buy 1':'Select · Buy 1'}</button>
-    `;
-    card.addEventListener('click',event=>{
-      if(event.target.tagName==='BUTTON')return;
-      activeProbeType=probe.id;
-      probeResearch.preview(activeProbeType);
-      renderProbeShop();
-    });
-    card.querySelector('button').addEventListener('click',()=>{
-      activeProbeType=probe.id;
-      probeResearch.preview(activeProbeType);
-      if(getOwnedProbeCount()<capacity&&coins>=probe.cost&&!radarLimitReached){
-        coins-=probe.cost;
-        inventoryForVehicle().push(createProbeInventoryUnit(probe.id));
-        updateCoinsUI();
-        renderProbeInventory();
-      }
-      renderProbeShop();
-    });
-    shopList.appendChild(card);
-  });
-}
-function toggleProbeShop() {
-  const shop = document.getElementById('probeShop');
-  shop.classList.toggle('hidden');
-  if (!shop.classList.contains('hidden')) renderProbeShop();
-}
+const PROBE_FAMILIES = [
+  { label: 'DOT', items: [
+    { id: 'dot1', label: 'Dot-1' },
+    { id: 'dot5', label: 'Dot-5' }
+  ] },
+  { label: 'TWIST-X', items: [{ id: 'twistX', label: 'Twist-X' }] },
+  { label: 'RADAR', items: [{ id: 'radar', label: 'Radar', note: 'Remote sensing from long range. No core depth or pressure data. Limited to 3 owned.' }] }
+];
+const probeShop = createProbeShop({
+  families: PROBE_FAMILIES,
+  getStats: (id) => {
+    const type = PROBE_TYPES.find((p) => p.id === id);
+    const spec = probeResearch.specs[id] || { dataValue: 1, life: 60 };
+    return { cost: type.cost, payout: type.payout, dataValue: spec.dataValue, life: spec.life, hp: PROBE_HP_BY_TYPE[id], remote: !!spec.remote };
+  },
+  getCoins: () => coins,
+  getCapacity: () => VEHICLE_TIERS[currentTierIndex].probeCapacity,
+  getOwned: () => getOwnedProbeCount(),
+  getStock: (id) => inventoryForVehicle().filter((u) => u.type === id).length,
+  getDeployed: (id) => probeMarkers.filter((p) => p.vehicleTierIndex === currentTierIndex && p.probeType === id).length,
+  getVehicleName: () => VEHICLE_TIERS[currentTierIndex].name,
+  getActive: () => activeProbeType,
+  getBuyState: (id) => {
+    const type = PROBE_TYPES.find((p) => p.id === id);
+    if (getOwnedProbeCount() >= VEHICLE_TIERS[currentTierIndex].probeCapacity) return { ok: false, reason: 'Vehicle full' };
+    if (id === 'radar' && getOwnedRadarCount() >= MAX_RADAR_PROBES) return { ok: false, reason: 'Max 3 radar owned' };
+    if (coins < type.cost) return { ok: false, reason: `Need ©${type.cost - coins} more` };
+    return { ok: true };
+  },
+  onSelect: (id) => { activeProbeType = id; probeResearch.preview(id); },
+  onBuy: (id) => {
+    const type = PROBE_TYPES.find((p) => p.id === id);
+    coins -= type.cost;
+    inventoryForVehicle().push(createProbeInventoryUnit(id));
+    updateCoinsUI();
+    renderProbeInventory();
+  },
+  buildPreview: (id) => buildProbe(id)
+});
+const renderProbeShop = () => probeShop.refresh();
+function toggleProbeShop() { probeShop.toggle(); }
 
 document.getElementById('garageButton').addEventListener('click', toggleGarage);
 document.getElementById('probeShopButton').addEventListener('click', toggleProbeShop);
 document.getElementById('garageClose').addEventListener('click', toggleGarage);
-document.getElementById('probeShopClose').addEventListener('click', toggleProbeShop);
+
 
 const menuToggle = document.getElementById('menuToggle');
 const hudMenu = document.getElementById('hudMenu');
@@ -7598,8 +7597,68 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   lastPointerY = e.clientY;
 });
 renderer.domElement.style.cursor = 'grab';
-const garageEl = document.getElementById('garage');
-const garageListEl = document.getElementById('garageList');
+const GARAGE_FAMILIES = [
+  { label: 'TIV', vehicles: [
+    { tier: VEHICLE_TIER_INDEX.AIV, label: 'TIV-1', deploy: true },
+    { tier: VEHICLE_TIER_INDEX.TIV, label: 'TIV-2', deploy: true },
+    { tier: DEV_TIER_INDEX, label: 'DIV', deploy: true, dev: true }
+  ] },
+  { label: 'DOW', vehicles: [{ tier: VEHICLE_TIER_INDEX.DOW6, label: 'DOW-6', deploy: true }] },
+  { label: 'RAX', vehicles: [{ tier: RAX_TIER_INDEX, label: 'RaXPol', deploy: true }] },
+  { label: 'DOM', vehicles: [
+    { tier: DOM1_TIER_INDEX, label: 'DOM1', deploy: true },
+    { tier: VEHICLE_TIER_INDEX.DOM2, label: 'DOM2', deploy: true },
+    { tier: DOM3_TIER_INDEX, label: 'DOM3', deploy: true }
+  ] },
+  { label: 'N-STORMS', vehicles: [
+    { tier: VEHICLE_TIER_INDEX.SEDAN, label: 'Sedan' },
+    { tier: VEHICLE_TIER_INDEX.PROBE_TRUCK, label: 'Probe Truck' }
+  ] }
+];
+function buildGaragePreview(tier) {
+  const group = new THREE.Group();
+  group.userData.remoteVehicle = true;
+  const ground = ROAD_SURFACE_Y;
+  switch (tier) {
+    case VEHICLE_TIER_INDEX.SEDAN: buildTwistexStyleCar(group); break;
+    case VEHICLE_TIER_INDEX.PROBE_TRUCK: buildProbeTruck(group, { remote: true }); break;
+    case VEHICLE_TIER_INDEX.DOM2: buildDominator2(group, addRotatingBeacon, { ground }); break;
+    case VEHICLE_TIER_INDEX.AIV: buildMIV(group); break;
+    case VEHICLE_TIER_INDEX.TIV: buildTIV(group, tivOpts); break;
+    case DOM3_TIER_INDEX: buildDominator3(group, addRotatingBeacon, { ground }); break;
+    case VEHICLE_TIER_INDEX.DOW6: buildDow6(group); break;
+    case DEV_TIER_INDEX: buildDevInterceptor(group, addRotatingBeacon, { ground }); break;
+    case DOM1_TIER_INDEX: buildDominator1(group, addRotatingBeacon, { ground }); break;
+    case RAX_TIER_INDEX: buildRax(group, { ground, paintColor: RAX_VEHICLE_TIER.color, addRotatingBeacon }); break;
+  }
+  return group;
+}
+const garage = createGarage({
+  tiers: VEHICLE_TIERS,
+  families: GARAGE_FAMILIES,
+  getCoins: () => coins,
+  getCurrentTier: () => currentTierIndex,
+  isUnlocked: isTierUnlocked,
+  hasDevAccess: () => hasDevVehicleAccess(),
+  buildPreview: buildGaragePreview,
+  onEquip: (i) => {
+    if (isTierUnlocked(i) && Number(currentTierIndex) !== i) {
+      applyVehicleTier(i);
+      queueSave(userId, snapshotForSave);
+    }
+  },
+  onPurchase: (i) => {
+    const tier = VEHICLE_TIERS[i];
+    if (isTierUnlocked(i) || coins < tier.cost) return false;
+    coins -= tier.cost;
+    unlockedTiers.push(i);
+    unlockedTiers = normalizeUnlockedTiers(unlockedTiers);
+    applyVehicleTier(i);
+    updateCoinsUI();
+    queueSave(userId, snapshotForSave);
+    return true;
+  }
+});
 const REDEEM_CODES = {
   'BETATESTCHASERS': { unlockAll: true, message: 'All vehicle tiers unlocked!' },
   'THANKSFORPLAYING': {
@@ -7669,70 +7728,12 @@ function createCodeRedeemUI() {
   const feedback = document.createElement('div');
   feedback.id = 'codeRedeemFeedback';
   feedback.style.cssText = 'font-size:12px;min-height:14px;margin:0 0 12px;padding:0 2px;';
-  garageListEl.parentNode.insertBefore(wrap, garageListEl);
-  garageListEl.parentNode.insertBefore(feedback, garageListEl);
+  garage.redeemSlot.appendChild(wrap);
+  garage.redeemSlot.appendChild(feedback);
 }
 createCodeRedeemUI();
-function renderGarage() {
-  garageListEl.innerHTML = '';
-  unlockedTiers = normalizeUnlockedTiers(unlockedTiers);
-
-  // Keep the stable tier IDs used by saves and physics while displaying DOM1 before DOM2.
-  const garageTierOrder = [0, 1, DOM1_TIER_INDEX, ...VEHICLE_TIERS.map((_, i) => i).filter(i => i >= 2 && i !== DOM1_TIER_INDEX)];
-  garageTierOrder.forEach((i) => {
-    const tier = VEHICLE_TIERS[i];
-    if (tier.devOnly && !hasDevVehicleAccess()) return;
-
-    const unlocked = isTierUnlocked(i);
-    const equipped = Number(i) === Number(currentTierIndex);
-    const card = document.createElement('div');
-    card.className = 'vehicleCard' + (unlocked ? '' : ' locked') + (equipped ? ' equipped' : '');
-    card.style.pointerEvents = 'auto';
-    card.style.position = 'relative';
-
-    card.innerHTML = `
-      <h3>${tier.name}</h3>
-      <p>Speed: ${tier.speed}</p>
-      <p>Health: ${tier.maxHealth || 100} HP</p>
-      <p>Armor rating: ${tier.resistance}${tier === DIV_VEHICLE_TIER ? ' · 2× TIV plating' : ''}</p>
-      <p>Radar range: ${tier.radarRange}m</p>
-      <p>Probe capacity: ${tier.probeCapacity}</p>
-      <p>${unlocked ? (equipped ? 'Equipped' : 'Tap to equip') : 'Cost: ' + tier.cost + ' coins'}</p>
-    `;
-
-    card.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-
-      // Re-check against the live unlock state instead of the value captured
-      // when this card was rendered.
-      if (isTierUnlocked(i)) {
-        if (Number(currentTierIndex) !== i) {
-          applyVehicleTier(i);
-          queueSave(userId, snapshotForSave);
-        }
-        renderGarage();
-        return;
-      }
-
-      if (coins >= tier.cost) {
-        coins -= tier.cost;
-        if (!isTierUnlocked(i)) unlockedTiers.push(i);
-        unlockedTiers = normalizeUnlockedTiers(unlockedTiers);
-        applyVehicleTier(i);
-        updateCoinsUI();
-        queueSave(userId, snapshotForSave);
-        renderGarage();
-      }
-    });
-
-    garageListEl.appendChild(card);
-  });
-}
-function toggleGarage() {
-  garageEl.classList.toggle('hidden');
-  if (!garageEl.classList.contains('hidden')) renderGarage();
-}
+const renderGarage = () => garage.refresh();
+function toggleGarage() { garage.toggle(); }
 const isInRedZone=()=>tornadoes.some(tornado=>vehicle.position.distanceTo(tornado.group.position)<=tornado.dangerRadius);
 function tryRepairVehicle(){
   const cost=getRepairCost();

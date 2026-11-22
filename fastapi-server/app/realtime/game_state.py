@@ -134,7 +134,9 @@ class GameRoom:
         deployment_state = str(payload.get("deploymentState", player.deployment_state))
         if deployment_state not in {"retracted", "deploying", "deployed", "retracting"}:
             deployment_state = player.deployment_state
-        if tier != player.vehicle_tier or deployment_state != player.deployment_state:
+        if tier != player.vehicle_tier:
+            # Only reset elapsed when vehicle tier actually changes,
+            # not just because deployment state changed
             player.deployment_income_elapsed = 0.0
             player.last_deployment_income_at = time.monotonic()
 

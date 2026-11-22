@@ -548,20 +548,9 @@ const HTML = String.raw`
   </aside>
 </div>
 
-<div id="garage" class="modal hidden">
-  <div class="plate modal-plate">
-    <header class="modal-head"><h2>Vehicle bay</h2><button id="garageClose" class="close-btn">Close</button></header>
-    <div id="garageList"></div>
-  </div>
-</div>
 
-<div id="probeShop" class="modal hidden">
-  <div class="plate modal-plate">
-    <header class="modal-head"><h2>Probe stores</h2><button id="probeShopClose" class="close-btn">Close</button></header>
-    <p id="probeShopCapacity" class="modal-sub"></p>
-    <div id="probeShopList"></div>
-  </div>
-</div>
+
+
 `;
 
 // ====================================================================================

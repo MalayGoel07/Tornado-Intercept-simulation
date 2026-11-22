@@ -111,7 +111,8 @@ async def deployment_income_tick(sid):
             }[player.vehicle_tier]
 
     if reward_rate == 0:
-        player.deployment_income_elapsed = 0.0
+        # Do NOT reset elapsed time - income progress should persist
+        # as long as vehicle remains deployed. Only credit when conditions met.
         return
 
     player.deployment_income_elapsed += elapsed
