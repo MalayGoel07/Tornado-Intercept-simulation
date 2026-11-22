@@ -27,11 +27,13 @@ def _finite_number(value, default: float) -> float:
 VEHICLE_MAX_SPEEDS = {
     0: 70,   # Sedan
     1: 60,   # Probe Truck
-    2: 50,   # AIV
-    3: 50,   # TIV
-    4: 45,   # Dow-6
-    5: 100,  # dev vehicle — generous, not meant to be tight
-    6: 60
+    2: 50,   # DOM2
+    3: 45,   # TIV-1
+    4: 50,   # TIV-2
+    5: 55,   # DOM3
+    6: 45,   # Dow-6
+    7: 75,   # DIV developer vehicle
+    8: 40,   # DOM1
 }
 
 @dataclass

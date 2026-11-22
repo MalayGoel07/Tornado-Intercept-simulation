@@ -33,11 +33,11 @@ export const DEV_VEHICLE_TIER = {
   refuelSpeedMultiplier: 1,
 };
 
-export function buildEF6Class(devTierIndex = 5) {
-  const damageByTier = [100, 90, 40, 20, 60, 8];
-  const nearbyDamageByTier = [ 50,  30, 15, 8, 22, 3];
-  const coreDecelerationByTier = [45, 32, 20, 10, 26, 4];
-  const repelByTier = [420, 340, 240, 170, 200, 680];
+export function buildEF6Class(devTierIndex = 7) {
+  const damageByTier = [100, 90, 55, 40, 20, 30, 60, 8, 28];
+  const nearbyDamageByTier = [50, 30, 22, 15, 8, 12, 25, 3, 14];
+  const coreDecelerationByTier = [45, 32, 26, 20, 10, 15, 26, 4, 8];
+  const repelByTier = [420, 340, 290, 240, 170, 205, 200, 680, 110];
   damageByTier[devTierIndex] = 8;
   nearbyDamageByTier[devTierIndex] = 3;
   coreDecelerationByTier[devTierIndex] = 4;
@@ -712,6 +712,6 @@ function applyWeatherOverride() {
     getState,
     getEF6Tornado,
     getCountdownRemaining,
-    EF6_CLASS: buildEF6Class(5),
+    EF6_CLASS: buildEF6Class(7),
   };
 }

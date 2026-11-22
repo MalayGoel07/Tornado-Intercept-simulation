@@ -193,7 +193,7 @@ export function createTerrain(deps) {
 
   const groundTexture = createGroundTexture();
   const detailTexture = createDetailTexture();
-  const groundMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, map: groundTexture, vertexColors: true, roughness: 0.92, metalness: 0.02 });
+  const groundMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, map: groundTexture, vertexColors: true, roughness: 0.56, metalness: 0.02 });
 
   function installGroundShader() {
     const m = groundMaterial;
