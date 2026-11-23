@@ -6948,6 +6948,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   tornado.evolutionTrend = 0;
   if (tornado.evolve) Object.assign(tornado, rollEvolutionParams(tornado.peakLevel));
   applyTornadoEvolution(tornado, tornado.evolutionLevel, tornado.classNum, 0);
+  if (!tornado.baseFunnelScale) tornado.baseFunnelScale = tornado.funnel.scale.clone();  // dev events never set this
  
   if (overrides) {
     tornado.serverId = overrides.id;
@@ -8350,7 +8351,7 @@ function updateTornadoVisuals(tornado, dt) {
   tornado.funnel.rotation.y += dt * rotationSpeed * tornado.spinDirection;
   if (tornado.tornadoDust) tornado.tornadoDust.rotation.y += dt * rotationSpeed * 0.8 * tornado.spinDirection;
   const spawnScale = (tornado.state === 'forming' || tornado.state === 'touchdown') ? cloudStrength : 1;
-  const bfs = tornado.baseFunnelScale ?? tornado.funnel.scale;
+  const bfs = tornado.baseFunnelScale ?? (tornado.baseFunnelScale = tornado.funnel.scale.clone());
   tornado.funnel.scale.set(bfs.x * spawnScale, bfs.y * spawnScale, bfs.z * spawnScale);
   if (tornado.hpShroud) {
     tornado.hpShroud.position.y = tornado.funnel.position.y;
