@@ -534,7 +534,7 @@ export function createProbeResearch(cfg){
     const vp=getVehiclePosition();
     const near=Math.hypot(vp.x-p.mesh.position.x,vp.z-p.mesh.position.z)<=RETRIEVE_RANGE;
     el.retrieve.disabled=!near;
-    setText(el.retrieve,near?'RETRIEVE PROBE (E)':'RETRIEVE (get within 7 m)');
+    setText(el.retrieve,near?'RETRIEVE PROBE (E)':'RETRIEVE (get within 15 m)');
   }
 
   function queueResult(res){showResult(res);}
@@ -596,7 +596,7 @@ export function createProbeResearch(cfg){
 
     for(const p of probeMarkers){
       if(!p.research||p.research.done||!p.mesh)continue;
-      const d=Math.hypot(vp.x-p.mesh.position.x,vp.mesh.position.z-p.mesh.position.z);
+      const d=Math.hypot(vp.x-p.mesh.position.x, vp.z-p.mesh.position.z);
       if(d<=bd){
         bd=d;
         best=p;

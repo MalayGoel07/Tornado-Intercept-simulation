@@ -24,7 +24,7 @@ const TUNE = {
   mergeDuration: 12, mergeContactMargin: 60,
   radiusScale: 3,                      // multiplies the cell footprint (shelf, tower, precip); wall cloud stays tied to the tornado
   towerBase: 390, towerPerR: 0.55,     // tower height (m) = towerBase + towerPerR * radius
-  precipFrac: 0.34,
+  precipFrac: 0.5,
   disableWall: true        // set false to re-enable the supercell wall cloud
 };
 
@@ -154,16 +154,21 @@ void main(){
   if (a < 0.01) discard;
   gl_FragColor = linearToOutputTexel(vec4(col, a));
 }`,
-  shaft: HEAD + `
+   shaft: HEAD + `
 void main(){
   vec3 N = faceN();
   float ndv = clamp(dot(N, normalize(vVW)), 0.0, 1.0);
   float y = vLocal.y;                                            // 0 ground .. 1 cloud base
   float streak = cnFbm(vec2((vLocal.x + vLocal.z) * 9.0 + uSeed, y * 0.7 - uTime * 1.8));
-  float body = smoothstep(0.30, 0.70, cnFbm(vec2(vLocal.x * 2.2 + vLocal.z * 1.7 + uSeed, y * 1.1)));
-  float a = body * (0.5 + 0.5 * streak) * (0.4 + 0.6 * smoothstep(0.0, 0.15, y)) * (1.0 - smoothstep(0.82, 1.0, y));
-  a *= pow(ndv, 0.5);
-  vec3 col = mix(uColor, vec3(0.78, 0.86, 0.80), smoothstep(0.55, 0.95, body * streak * 1.6)) * uLight;   // greenish hail core
+  float body = smoothstep(0.16, 0.52, cnFbm(vec2(vLocal.x * 2.2 + vLocal.z * 1.7 + uSeed, y * 1.1)));   // was 0.30-0.70: far less patchy
+  float a = body * (0.65 + 0.35 * streak);
+  a *= 0.55 + 0.45 * smoothstep(0.0, 0.2, y);                    // hazy near the ground, not invisible
+  a *= 1.0 - smoothstep(0.93, 1.0, y);                           // blends into the cloud base
+  a *= smoothstep(0.0, 0.35, ndv);                               // soft silhouette edges
+  vec3 pale = vec3(0.70, 0.76, 0.73) * uLight;                   // pale veil in the lower part
+  vec3 dark = uColor * 0.55 * uLight;                            // dark just under the base
+  vec3 col = mix(pale, dark, smoothstep(0.35, 1.0, y));
+  col = mix(col, vec3(0.78, 0.86, 0.80) * uLight, smoothstep(0.6, 0.95, body * streak * 1.6) * 0.5);   // greenish hail core
   a *= uOpacity * uFade;
   if (a < 0.01) discard;
   gl_FragColor = linearToOutputTexel(vec4(col, a));
@@ -212,7 +217,7 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
     const tower = mesh(GEO.tower, mk('tower', 0xffffff, 1.0, 3, {}, TOWER_VERT));
     deck.add(tower);
 
-    const shaft = mesh(GEO.shaft, mk('shaft', 0x7d8a90, 0.55, 1));
+    const shaft = mesh(GEO.shaft, mk('shaft', 0x8a9794, 0.9, 1));
     frame.add(shaft);
 
     const wallGroup = new THREE.Group();
@@ -277,8 +282,8 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
 
       // precip core: rear-flank curtain beside the updraft, rain-free base left clear
       const Rs = TUNE.precipFrac * rig.R;
-      rig.shaft.position.set(-0.32 * rig.R, 0, 0.30 * rig.R);
-      rig.shaft.scale.set(Rs, Math.max(1, rig.base), Rs);
+      rig.shaft.position.set(-0.30 * rig.R, 0, 0.28 * rig.R);
+      rig.shaft.scale.set(Rs * 1.5, Math.max(1, rig.base + 40), Rs * 0.9);   // wide along the storm motion, reaches up into the cloud base
 
       // wall cloud hangs from the shelf at the tornado, bottom lands on the funnel top
       const drop = Math.max(0.01, (rig.base - (funnelTop - 5)) * wall);

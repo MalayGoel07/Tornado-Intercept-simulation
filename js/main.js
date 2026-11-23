@@ -7,7 +7,6 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FilmPass } from 'three/addons/postprocessing/FilmPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { toCreasedNormals, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildTIV, createTIVDeploymentArmor, deployTIVArmor } from './vehicles/TIV2.js';
@@ -105,7 +104,7 @@ function wakeTransforms(object) {
 const keepAlive = [];
 
 const clearSkyColor = new THREE.Color(0x77abe9);
-const stormSkyColor = new THREE.Color(0x07101d);
+const stormSkyColor = new THREE.Color(0x0a0b0b);
 
 // Keep a dark fallback background behind the sky shader.
 scene.background = new THREE.Color(0x17233f);
@@ -171,10 +170,10 @@ const sunsetSkyMaterial = new THREE.ShaderMaterial({
       color += sin(uTime * 0.025 + h * 8.0) * 0.008 * (1.0 - h);
 
       // storm darkening
-      color = mix(color, vec3(0.025, 0.055, 0.095), uStorm * 0.72);
+      color = mix(color, vec3(0.04, 0.05, 0.05), uStorm * 0.72);
 
       // supercell overcast: desaturate toward a flat grey, lighter at the horizon, darker overhead
-      vec3 supGrey = mix(vec3(0.36, 0.39, 0.42), vec3(0.15, 0.17, 0.20), smoothstep(0.0, 0.65, h));
+      vec3 supGrey = mix(vec3(0.36, 0.40, 0.38), vec3(0.15, 0.18, 0.17), smoothstep(0.0, 0.65, h));
       supGrey *= 1.0 - uNight * 0.85;
       color = mix(color, supGrey, uSup * 0.92);
 
@@ -337,53 +336,12 @@ function resizeSSAOPass() {
 }
 // Keep bloom focused on emissive lights and the brightest highlights, with minimal scene-wide lift.
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.32, 0.42, 1.2);
-const vignettePass = new ShaderPass(VignetteShader);
-vignettePass.uniforms['offset'].value = 1.0;   // bigger = vignette starts further out
-vignettePass.uniforms['darkness'].value = 1.1; // bigger = darker edges
-
-// Simple color grade (replace ColorGradePass)
-const ColorGradeShader = {
-  uniforms: {
-    tDiffuse: { value: null },
-    saturation: { value: 1.0 },
-    contrast: { value: 1.05 },
-    tint: { value: new THREE.Vector3(1.0, 1.0, 1.0) }
-  },
-  vertexShader: `
-    varying vec2 vUv;
-    void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }
-  `,
-  fragmentShader: `
-    uniform sampler2D tDiffuse;
-    uniform float saturation, contrast;
-    uniform vec3 tint;
-    varying vec2 vUv;
-    void main(){
-      vec4 c = texture2D(tDiffuse, vUv);
-      float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-      c.rgb = mix(vec3(l), c.rgb, saturation);
-      c.rgb = (c.rgb - 0.5) * contrast + 0.5;
-      c.rgb *= tint;
-      gl_FragColor = c;
-    }
-  `
-};
-const colorGradePass = new ShaderPass(ColorGradeShader);
-const gradeNeutralTint = new THREE.Vector3(1, 1, 1);
-const gradeCoolTint = new THREE.Vector3(0.84, 0.91, 1.04);
-const gradeStormTint = new THREE.Vector3(0.88, 0.97, 1.02);
-const gradeWarmTint = new THREE.Vector3(1.04, 0.94, 0.84);
-const gradeTintTarget = new THREE.Vector3(1, 1, 1);
 const filmPass = new FilmPass(0.1, false); // (intensity, grayscale)
 ssaoPass.enabled = true;
-vignettePass.enabled = false;
 filmPass.enabled = true;
-colorGradePass.enabled = false;
 composer.addPass(renderPass);
 composer.addPass(ssaoPass);
 composer.addPass(bloomPass);
-composer.addPass(colorGradePass);
-composer.addPass(vignettePass);
 composer.addPass(filmPass);
 composer.addPass(new OutputPass()); // applies your ACES tone mapping + sRGB
 
@@ -886,10 +844,10 @@ scene.add(rimLight);
 const nightSkyColor = new THREE.Color(0x03050a);
 const duskSkyColor = new THREE.Color(0x2c2138);
 const daySunColor = sun.color.clone();
-const nightSunColor = new THREE.Color(0x1c2c55);
+const nightSunColor = new THREE.Color(0x2a2a2c);
 const duskSunColor = new THREE.Color(0xff9d5c);
-const nightHemiSky = new THREE.Color(0x0c1220);
-const nightHemiGround = new THREE.Color(0x05070a);
+const nightHemiSky  = new THREE.Color(0x101010);
+const nightHemiGround = new THREE.Color(0x060606);
 const duskHemiSky = new THREE.Color(0x5c4058);
 const hemiSkyColor = new THREE.Color(originalHemiSky);
 const hemiGroundColor = new THREE.Color(originalHemiGround);
@@ -3643,9 +3601,9 @@ function triggerThunder(){
   thunderTimer=THREE.MathUtils.randFloat(10,40)/1.2;
 }
 const SKY_KEYS = [
-  { h: 0,    z: 0x02040c, m: 0x050a1a, o: 0x0a1230 }, // midnight
-  { h: 4,    z: 0x050818, m: 0x0e1533, o: 0x1b1f45 }, // late night
-  { h: 5,    z: 0x0d1435, m: 0x3b2a5c, o: 0x8a4a6e }, // pre-dawn purple
+  { h: 0,    z: 0x030303, m: 0x050505, o: 0x0a0a0b },
+  { h: 4,    z: 0x040405, m: 0x0a0a0c, o: 0x151517 },
+  { h: 5,    z: 0x0a0a10, m: 0x2e2630, o: 0x6a4a4e },
   { h: 5.75, z: 0x1f2f66, m: 0xb45a7a, o: 0xff7a45 }, // dawn: pink + orange/red
   { h: 6.5,  z: 0x3a6fc0, m: 0xe89a9a, o: 0xffc27a }, // sunrise: soft pink, gold
   { h: 8,    z: 0x3f7fd6, m: 0x8fbdea, o: 0xcfe4f2 }, // morning blue
@@ -3654,9 +3612,9 @@ const SKY_KEYS = [
   { h: 17.5, z: 0x3a5fa8, m: 0xd9a08a, o: 0xffc36b }, // golden hour
   { h: 18.25,z: 0x2b3a82, m: 0xd0507a, o: 0xff5a2e }, // sunset: red + pink
   { h: 19,   z: 0x1a2260, m: 0x7a3a7a, o: 0xd9603f }, // dusk: purple + red-orange
-  { h: 19.75,z: 0x0c1236, m: 0x2e2456, o: 0x6a3a6a }, // twilight
-  { h: 21,   z: 0x040714, m: 0x080e22, o: 0x101838 }, // night
-  { h: 24,   z: 0x02040c, m: 0x050a1a, o: 0x0a1230 }  // wraps to midnight
+  { h: 19.75,z: 0x0a0a0d, m: 0x1e1a22, o: 0x4a3a42 },
+  { h: 21,   z: 0x030304, m: 0x060607, o: 0x0c0c0e },
+  { h: 24,   z: 0x030303, m: 0x050505, o: 0x0a0a0b }
 ];
 const skyZenith = new THREE.Color();
 const skyMid = new THREE.Color();
@@ -3668,24 +3626,51 @@ const sunMeshNightColor = new THREE.Color(0xfff2c0);
 const moonLightColor = new THREE.Color(0xe8ecff);
 const clockEl = document.getElementById('clockValue');
 let lastClockText = '';
+const SKY_N = SKY_KEYS.length - 1;               // last key (24h) duplicates key 0
+const SKY_KEY_RGB = SKY_KEYS.map(k => ({
+  z: new THREE.Color(k.z).toArray(),
+  m: new THREE.Color(k.m).toArray(),
+  o: new THREE.Color(k.o).toArray()
+}));
+function skyKey(i) {                              // ring access, time shifted by whole days
+  const w = Math.floor(i / SKY_N), k = ((i % SKY_N) + SKY_N) % SKY_N;
+  return { h: SKY_KEYS[k].h + w * 24, rgb: SKY_KEY_RGB[k] };
+}
+// keep tangent from creating overshoot (Fritsch–Carlson style)
+function limitTangent(m, d) {
+  if (d === 0 || m * d <= 0) return 0;
+  return Math.sign(d) * Math.min(Math.abs(m), 3 * Math.abs(d));
+}
 function sampleSkyColors(hour) {
   let i = 0;
-  while (i < SKY_KEYS.length - 2 && hour >= SKY_KEYS[i + 1].h) i++;
-  const a = SKY_KEYS[i], b = SKY_KEYS[i + 1];
-  const t = THREE.MathUtils.smoothstep(hour, a.h, b.h);
-  skyZenith.copy(_kA.setHex(a.z)).lerp(_kB.setHex(b.z), t);
-  skyMid.copy(_kA.setHex(a.m)).lerp(_kB.setHex(b.m), t);
-  skyHorizon.copy(_kA.setHex(a.o)).lerp(_kB.setHex(b.o), t);
+  while (i < SKY_N - 1 && hour >= SKY_KEYS[i + 1].h) i++;
+  const p0 = skyKey(i - 1), p1 = skyKey(i), p2 = skyKey(i + 1), p3 = skyKey(i + 2);
+  const span = p2.h - p1.h, t = (hour - p1.h) / span, t2 = t * t, t3 = t2 * t;
+  const h00 = 2*t3 - 3*t2 + 1, h10 = t3 - 2*t2 + t, h01 = -2*t3 + 3*t2, h11 = t3 - t2;
+  for (const [key, out] of [['z', skyZenith], ['m', skyMid], ['o', skyHorizon]]) {
+    const v = [0, 0, 0];
+    for (let c = 0; c < 3; c++) {
+      const a = p1.rgb[key][c], b = p2.rgb[key][c], d = b - a;
+      const m1 = limitTangent((b - p0.rgb[key][c]) / (p2.h - p0.h) * span, d);
+      const m2 = limitTangent((p3.rgb[key][c] - a) / (p3.h - p1.h) * span, d);
+      v[c] = THREE.MathUtils.clamp(h00*a + h10*m1 + h01*b + h11*m2, 0, 1);
+    }
+    out.setRGB(v[0], v[1], v[2]);
+  }
 }
 function updateDayNightCycle(dt){
   const sharedWorldSeconds = (Date.now() + serverClockOffsetMs) / 1000;
   dayTimeHours = (10 + (sharedWorldSeconds % DAY_LENGTH_SECONDS) * (24 / DAY_LENGTH_SECONDS)) % 24;
   const angle=((dayTimeHours-6)/24)*Math.PI*2;
-  const sunHeight=Math.sin(angle);
-  const dayFactor=THREE.MathUtils.clamp(sunHeight,0,1);
-  const eveningWindow=THREE.MathUtils.smoothstep(dayTimeHours,15.5,16.5)*(1-THREE.MathUtils.smoothstep(dayTimeHours,16.5,18.0));
-  const twilightFactor=THREE.MathUtils.clamp(1-Math.abs(sunHeight)*1.6,0,1);
-  enhancedTwilight=THREE.MathUtils.clamp(twilightFactor+eveningWindow*0.55,0,1);
+  const sunHeight = Math.sin(angle);
+  // smooth ReLU instead of clamp(sin,0,1): no kink at sunrise/sunset
+  const softRelu = (x, k) => 0.5 * (x + Math.sqrt(x * x + k * k));
+  const dayFactor = THREE.MathUtils.clamp(softRelu(sunHeight, 0.07), 0, 1);
+
+  const eveningWindow = THREE.MathUtils.smoothstep(dayTimeHours, 15.5, 16.5) * (1 - THREE.MathUtils.smoothstep(dayTimeHours, 16.5, 18.0));
+  // gaussian bump instead of the |x| cusp, soft-union with the evening window
+  const twilightFactor = Math.exp(-((sunHeight / 0.36) ** 2));
+  enhancedTwilight = 1 - (1 - twilightFactor) * (1 - eveningWindow * 0.55);
   sun.color.copy(daySunColor).lerp(duskSunColor,enhancedTwilight).lerp(nightSunColor,1-dayFactor);
   const SUN_HEIGHT=440;
   _sunOff.set(Math.cos(angle)*SUN_ORBIT_RADIUS, sunHeight*SUN_HEIGHT, 40).setLength(150);
@@ -3698,14 +3683,15 @@ function updateDayNightCycle(dt){
   sun.position.set(shadowX, 0, shadowZ).add(_sunOff);
   sun.target.updateMatrixWorld();
   sun.intensity=THREE.MathUtils.lerp(0.05,2.2,dayFactor);
+  rimLight.intensity = THREE.MathUtils.lerp(0.05, 1, dayFactor);
   sunMesh.material.color.setHex(0xff7a30).lerp(sunMeshNightColor,THREE.MathUtils.clamp(sunHeight*2.5,0,1));
   moonMesh.material.color.copy(moonLightColor);
   hemiSkyColor.copy(nightHemiSky).lerp(daySkyColorTarget,dayFactor).lerp(duskHemiSky,enhancedTwilight*0.5);
   hemiGroundColor.copy(nightHemiGround).lerp(dayGroundColorTarget,dayFactor);
   hemiTargetIntensity=THREE.MathUtils.lerp(0.14,0.56,dayFactor);
   ambientLight.intensity=THREE.MathUtils.lerp(0.05,0.16,dayFactor);
-  nightFactor=THREE.MathUtils.clamp(1-dayFactor*1.35,0,1);
-  scene.environmentIntensity = THREE.MathUtils.lerp(0.15, 0.8, 1 - nightFactor);
+  nightFactor = 1 - THREE.MathUtils.smoothstep(dayFactor, 0, 0.74);
+  scene.environmentIntensity = THREE.MathUtils.lerp(0.15, 0.8, 1 - nightFactor) * (1 - supFog * 0.5);
   lampGlowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0.35,3.5,nightFactor);
   litWindowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0,0.45,nightFactor);
   sampleSkyColors(dayTimeHours);
@@ -3714,10 +3700,10 @@ function updateDayNightCycle(dt){
   sunsetSkyUniforms.uHorizon.value.copy(skyHorizon);
   sunsetSkyUniforms.uSunDir.value.set(Math.cos(angle),sunHeight*0.8,0.1).normalize();
   sunsetSkyUniforms.uGlow.value=enhancedTwilight;
-  sunsetSkyUniforms.uNight.value=1-THREE.MathUtils.clamp(sunHeight*3+0.5,0,1);
+  sunsetSkyUniforms.uNight.value = 1 - THREE.MathUtils.smoothstep(sunHeight, -0.2, 0.2);
   daySkyColor.copy(skyHorizon);
   stars.position.copy(vehicle.position);
-  stars.material.opacity = THREE.MathUtils.clamp(1 - dayFactor * 1.5, 0, 1) * (1 - supCover);
+  stars.material.opacity = (1 - THREE.MathUtils.smoothstep(dayFactor, 0, 0.667)) * (1 - supCover);
 
   // same direction the sky shader uses for its sun glow, so they line up
   _celestialDir.set(Math.cos(angle), sunHeight*0.8, 0.1).normalize();
@@ -3746,6 +3732,7 @@ const wetUniforms = { uWet: { value: 0 }, ...wetFootprintUniforms };
 function applyWetShader(material, o = {}) {
   const darken = (o.darken ?? 0.28).toFixed(3), rough = (o.rough ?? 0.05).toFixed(3), metal = (o.metal ?? 0.55).toFixed(3);
   const scale = o.scale ?? 0.045;
+  const wr = (o.wetRough ?? 0.14).toFixed(3);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWet = wetUniforms.uWet;
     shader.uniforms.uWetMap = wetUniforms.uWetMap;
@@ -3770,16 +3757,16 @@ float localWet = stormWetAt(vWetXZ);
 float wetPud = puddleMask(vWetXZ, localWet);
 diffuseColor.rgb *= 1.0 - localWet * 0.18 - wetPud * ${darken};`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor, mix(roughnessFactor, 0.14, localWet * 0.7), 0.7);
+roughnessFactor = mix(roughnessFactor, mix(roughnessFactor, ${wr}, localWet * 0.7), 0.7);
 roughnessFactor = mix(roughnessFactor, ${rough}, wetPud);`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
 metalnessFactor = mix(metalnessFactor, ${metal}, wetPud);`);
   };
-  material.customProgramCacheKey = () => 'wet' + darken + rough + metal + scale;
+  material.customProgramCacheKey = () => 'wet' + darken + rough + metal + scale + wr;
   material.needsUpdate = true;
 }
 applyWetShader(roadMaterial, { darken: 0.3, rough: 0.05, metal: 0.55, scale: 0.06 });
-applyWetShader(groundMaterial, { darken: 0.22, rough: 0.035, metal: 0.15, scale: 0.02 });
+applyWetShader(groundMaterial, { darken: 0.15, rough: 0.3, metal: 0.0, scale: 0.06, wetRough: 0.45 });
 for (const material of roadKit.materials) applyWetShader(material, { darken: 0.3, rough: 0.05, metal: 0.55, scale: 0.06 });
 terrain.installGroundShader();
 
@@ -3794,11 +3781,19 @@ const wetMaterials = () => [roadMaterial, groundMaterial, ...roadKit.materials];
 function setWetEnv(texture) {
   for (const material of wetMaterials()) material.envMap = texture;
 }
+let skyEnvTimer = 0;
+function refreshSkyEnvironment() {
+  const next = wetPMREM.fromScene(wetEnvScene, 0, 1, 100);
+  const old = wetEnvTarget;
+  wetEnvTarget = next;
+  scene.environment = next.texture;     // vehicles, buildings, everything with no envMap of its own
+  setWetEnv(next.texture);              // keeps road/ground wet reflections in sync
+  old?.dispose();
+}
 function primeWetEnv() {
   if (wetEnvTarget) return;
-  wetEnvTarget = wetPMREM.fromScene(wetEnvScene, 0, 1, 100);
-  setWetEnv(wetEnvTarget.texture);
-  for (const material of wetMaterials()) material.envMapIntensity = material === groundMaterial ? 0.75 : 0.65;
+  refreshSkyEnvironment();
+  for (const material of wetMaterials()) material.envMapIntensity = material === groundMaterial ? 0.25 : 0.65;
 }
 function updateWetGround(dt) {
   waterUniforms.uTime.value += dt;
@@ -3898,35 +3893,6 @@ function updateWeather(dt) {
   supFog += (supTarget - supFog) * (1 - Math.exp(-(supTarget > supFog ? 0.25 : 0.15) * dt));
   supCover += (supCoverTarget - supCover) * (1 - Math.exp(-0.5 * dt));
   sunsetSkyUniforms.uSup.value = supFog;
-
-  const stormGrade = THREE.MathUtils.clamp(Math.max(supFog, rainStormAmount * 0.55, rainAmount * 0.45), 0, 1);
-  const gradeBlend = 1 - Math.exp(-2.5 * dt);
-  colorGradePass.uniforms.saturation.value = THREE.MathUtils.lerp(
-    colorGradePass.uniforms.saturation.value,
-    1 - Math.min(0.34, stormGrade * 0.2 + nightFactor * 0.18),
-    gradeBlend
-  );
-  colorGradePass.uniforms.contrast.value = THREE.MathUtils.lerp(
-    colorGradePass.uniforms.contrast.value,
-    1.05 + stormGrade * 0.08,
-    gradeBlend
-  );
-  gradeTintTarget.copy(gradeNeutralTint)
-    .lerp(gradeCoolTint, nightFactor * 0.28)
-    .lerp(gradeStormTint, stormGrade * 0.14)
-    .lerp(gradeWarmTint, enhancedTwilight * (1 - nightFactor) * 0.18);
-  colorGradePass.uniforms.tint.value.lerp(gradeTintTarget, gradeBlend);
-
-  const nearestTornado = getNearestTornado();
-  const tornadoProximity = nearestTornado
-    ? 1 - THREE.MathUtils.smoothstep(nearestTornado.distance, nearestTornado.tornado.dangerRadius * 0.7, nearestTornado.tornado.dangerRadius * 3.5)
-    : 0;
-  vignettePass.uniforms.offset.value = THREE.MathUtils.lerp(
-    vignettePass.uniforms.offset.value, 1 - tornadoProximity * 0.12, gradeBlend
-  );
-  vignettePass.uniforms.darkness.value = THREE.MathUtils.lerp(
-    vignettePass.uniforms.darkness.value, 1.05 + tornadoProximity * 0.8 + lightningFlash * 0.15, gradeBlend
-  );
 
   // darker grey so fog matches the dim storm lighting, and a longer, softer ramp
   _supFogGrey.setHex(0x454d53).multiplyScalar(THREE.MathUtils.lerp(1, 0.15, nightFactor));
@@ -4193,12 +4159,7 @@ function getDOW6StabilizerLift(progress) {
 let chaserDeploymentState = 'retracted';
 let chaserDeploymentProgress = 0;
 let chaserStabilizers = null;
-let chaserPassiveTimer = 0;
-let tivPassiveTimer = 0;
-let aivPassiveTimer = 0;
-let dom3PassiveTimer = 0;
-let dom2PassiveTimer = 0;
-let dom1PassiveTimer = 0;
+let passiveIncomeTimer = 0;
 const vehicleGroup = new THREE.Group();
 const bodyMat = new THREE.MeshStandardMaterial({color: VEHICLE_TIERS[0].color,metalness: 0.42,roughness: 0.32});
 const trimMat = new THREE.MeshStandardMaterial({color: 0x171b20,metalness: 0.78,roughness: 0.24});
@@ -6252,7 +6213,6 @@ function applyVehicleTier(index) {
     updateDom3DeploymentButton();
     chaserDeploymentState='retracted';
     chaserDeploymentProgress=0;
-    chaserPassiveTimer=0;
     if(chaserStabilizers)chaserStabilizers.visible=false;
     tivDeploymentState='retracted';
     tivDeploymentProgress=0;
@@ -6321,7 +6281,7 @@ function applyVehicleTier(index) {
   if ((index !== VEHICLE_TIER_INDEX.DOW6 && index !== RAX_TIER_INDEX) || switchedStabilizerVehicle) {
     chaserDeploymentState = 'retracted';
     chaserDeploymentProgress = 0;
-    chaserPassiveTimer = 0;
+    
     chaserStabilizers?.userData.applyDeploymentProgress(0);
     raxStabilizers?.userData.applyDeploymentProgress(0);
   }
@@ -9373,7 +9333,7 @@ function updateCamera(dt) {
 const TREE_RENDER_DISTANCE=200;
 const BUILDING_LOD_DISTANCE=200;
 const BUILDING_LOD_FAR_DISTANCE=300;
-const STREETLIGHT_RENDER_DISTANCE=260;
+const STREETLIGHT_RENDER_DISTANCE=500;
 
 function updateBuildingLOD(){
   const cameraPosition=vehicleGroup.position;
@@ -9617,10 +9577,14 @@ if (DEV_UID_ALLOWLIST.includes(userId)) mountDevGiftPanel();
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
-  for(const beacon of towerBeacons){
-    const pulse=Math.max(0,Math.sin(clock.elapsedTime*Math.PI*2*0.8+beacon.userData.twinklePhase));
-    beacon.material.emissiveIntensity=0.15+3.5*pulse**10;
+
+  // ---- tower beacons ----
+  for (const beacon of towerBeacons) {
+    const pulse = Math.max(0, Math.sin(clock.elapsedTime * Math.PI * 2 * 0.8 + beacon.userData.twinklePhase));
+    beacon.material.emissiveIntensity = 0.15 + 3.5 * pulse ** 10;
   }
+
+  // ---- vehicle rotating beacons + spotlights ----
   for (const rotor of rotatingBeaconRotors) rotor.rotation.y += dt * 8;
   let activeBeaconIndex = 0;
   for (const source of rotatingBeaconSources) {
@@ -9640,6 +9604,8 @@ function animate() {
     spot.intensity = 105;
   }
   for (let i = activeBeaconIndex; i < rotatingBeaconSpots.length; i++) rotatingBeaconSpots[i].intensity = 0;
+
+  // ---- vehicle lamp state ----
   const beaconPhase = (clock.elapsedTime * 1.4) % 1;
   const redBeaconPulse = vehicleLightsOn && beaconPhase < 0.22 ? 1 : 0;
   const amberBeaconPulse = vehicleLightsOn && beaconPhase >= 0.3 && beaconPhase < 0.52 ? 1 : 0;
@@ -9647,63 +9613,35 @@ function animate() {
   const tailReflectionStrength = THREE.MathUtils.clamp((wetUniforms.uWet.value - 0.04) / 0.35, 0, 1);
   tailReflectionMaterial.opacity = 0.42 * tailReflectionStrength * (brakeLightsOn ? 1 : 0.38);
   for (const reflection of tailReflections) reflection.visible = tailReflectionStrength > 0.02 && (vehicleLightsOn || brakeLightsOn);
-  for (const material of vehicleTailLightMaterials) {
+  for (const material of vehicleTailLightMaterials)
     material.emissiveIntensity = brakeLightsOn ? material.userData.vehicleTailBaseIntensity : 0;
-  }
   for (const object of vehicleLightBeams) object.visible = vehicleLightsOn;
   for (const object of vehicleWarningRotators) object.rotation.y += dt * 8;
-  for (const material of vehicleLampLensMaterials) material.emissiveIntensity = vehicleLightsOn ? material.userData.vehicleLampBaseIntensity : 0;
-  for (const material of vehicleLampReflectorMaterials) material.color.setHex(vehicleLightsOn ? 0xffe3a1 : 0x22170a);
+  for (const material of vehicleLampLensMaterials)
+    material.emissiveIntensity = vehicleLightsOn ? material.userData.vehicleLampBaseIntensity : 0;
+  for (const material of vehicleLampReflectorMaterials)
+    material.color.setHex(vehicleLightsOn ? 0xffe3a1 : 0x22170a);
   for (const material of emergencyBeaconMaterials) {
     const pulse = material.userData.beaconColor === 'red' ? redBeaconPulse : amberBeaconPulse;
     material.emissiveIntensity = material.userData.beaconBaseIntensity * pulse;
   }
-  if ((currentTierIndex === VEHICLE_TIER_INDEX.DOW6 || currentTierIndex === RAX_TIER_INDEX) && chaserDeploymentState === 'deployed') {
-    chaserPassiveTimer += dt;
-    if (chaserPassiveTimer >= 1.0) {
-      const secondsPassed = Math.floor(chaserPassiveTimer);
-      chaserPassiveTimer -= secondsPassed;
+
+  // ---- passive deployment income: one timer for every deployable tier (incl. DIV) ----
+  // The server decides whether this tier/range actually pays; the client just pings once per second.
+  if (getCurrentDeploymentState() === 'deployed') {
+    passiveIncomeTimer += dt;
+    if (passiveIncomeTimer >= 1.0) {
+      passiveIncomeTimer -= Math.floor(passiveIncomeTimer);
       networkSystem.requestDeploymentIncome();
     }
-  } else chaserPassiveTimer = 0;
-  if (currentTierIndex === VEHICLE_TIER_INDEX.TIV && tivDeploymentState === 'deployed') {
-    tivPassiveTimer += dt;
-    if (tivPassiveTimer >= 1.0) {
-      const secondsPassed = Math.floor(tivPassiveTimer);
-      tivPassiveTimer -= secondsPassed;
-      networkSystem.requestDeploymentIncome();
-    }
-  } else tivPassiveTimer = 0;
-  if (currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState === 'deployed') {
-    aivPassiveTimer += dt;
-    if (aivPassiveTimer >= 1.0) {
-      aivPassiveTimer -= Math.floor(aivPassiveTimer);
-      networkSystem.requestDeploymentIncome();
-    }
-  } else aivPassiveTimer = 0;
-  if (currentTierIndex === DOM3_TIER_INDEX && dom3DeploymentState === 'deployed') {
-    dom3PassiveTimer += dt;
-    if (dom3PassiveTimer >= 1.0) {
-      dom3PassiveTimer -= Math.floor(dom3PassiveTimer);
-      networkSystem.requestDeploymentIncome();
-    }
-  } else dom3PassiveTimer = 0;
-  if (currentTierIndex === VEHICLE_TIER_INDEX.DOM2 && dom2DeploymentState === 'deployed') {
-    dom2PassiveTimer += dt;
-    if (dom2PassiveTimer >= 1.0) {
-      dom2PassiveTimer -= Math.floor(dom2PassiveTimer);
-      networkSystem.requestDeploymentIncome();
-    }
-  } else dom2PassiveTimer = 0;
-  if (currentTierIndex === DOM1_TIER_INDEX && dom1DeploymentState === 'deployed') {
-    dom1PassiveTimer += dt;
-    if (dom1PassiveTimer >= 1.0) {
-      dom1PassiveTimer -= Math.floor(dom1PassiveTimer);
-      networkSystem.requestDeploymentIncome();
-    }
-  } else dom1PassiveTimer = 0;
+  } else passiveIncomeTimer = 0;
+
+  // ---- radar dish spin while deployed ----
   const radar = getRadarDishGroup();
-  if (radar && (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 || currentTierIndex === RAX_TIER_INDEX) && chaserDeploymentState === 'deployed') radar.rotation.y += dt * 1.8;
+  if (radar && (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 || currentTierIndex === RAX_TIER_INDEX) && chaserDeploymentState === 'deployed')
+    radar.rotation.y += dt * 1.8;
+
+  // ---- deployments ----
   updateTIVDeployment(dt);
   updateAIVDeployment(dt);
   updateChaserDeployment(dt);
@@ -9722,6 +9660,8 @@ function animate() {
   updateDom3Rigs(dt);
   updateDom2Rigs(dt);
   updateDom1Rigs(dt);
+
+  // ---- network / events / vehicle ----
   networkSystem.update(dt);
   devEventSystem.update(dt);
   stormRadar.setOverloaded(devEventSystem.getState() === 'active');
@@ -9737,6 +9677,8 @@ function animate() {
   updateTireSmoke(dt);
   updateScreechAudio(dt);
   updateWheelDust(dt);
+
+  // ---- world ----
   updateTornado(dt);
   updateWindmills(dt);
   if (LAB_DISH_YAW) LAB_DISH_YAW.rotation.y += dt * 0.25;
@@ -9747,6 +9689,8 @@ function animate() {
   updateStreetLamps(dt);
   updateStreetLampGroundLighting(dt);
   updateLargeDebris(dt);
+
+  // ---- weather / sky ----
   syncServerWeather();
   updateRain(dt);
   updateSplashes(dt);
@@ -9756,10 +9700,14 @@ function animate() {
   updateDayNightCycle(dt);
   updateStarTwinkle(clock.elapsedTime);
   updateWeather(dt);
+  skyEnvTimer += dt;
+  if (wetEnvTarget && skyEnvTimer > 2) { skyEnvTimer = 0; refreshSkyEnvironment(); }
   updateWindAudio(dt);
   vegetation.update(dt);
   updateProbes(dt);
   syncServerTornadoes(dt);
+
+  // ---- clouds ----
   const activeStormCells = localStorm.getCells();
   const cellMergeGhosts = cellMergeTracker.update(dt, activeStormCells);
   cellCloudRig.update(
@@ -9770,6 +9718,8 @@ function animate() {
   ambientClouds.update(dt, activeStormCells);
   remotePlayerRenderer.update(networkSystem.remotePlayers);
   remoteProbeRenderer.update(networkSystem.remoteProbes);
+
+  // ---- UI ----
   uiUpdateAccumulator += dt;
   if (uiUpdateAccumulator >= UI_UPDATE_INTERVAL) {
     uiUpdateAccumulator = 0;
@@ -9782,6 +9732,7 @@ function animate() {
     radarUpdateAccumulator %= RADAR_UPDATE_INTERVAL;
     stormRadar.update(radarDt);
   }
+
   updateCamera(dt);
   if (renderer.shadowMap.enabled) {
     shadowRefreshTimer += dt;
@@ -9791,6 +9742,7 @@ function animate() {
     }
   }
   composer.render();
+
   if (!gameReady) {
     gameReady = true;
     document.body.removeAttribute('aria-busy');
