@@ -17,7 +17,7 @@ export const DEV_VEHICLE_TIER = {
   name: 'Developer Interceptor',
   devOnly: true,
   cost: 0,
-  speed: 75,
+  speed: 100,
   acceleration: 50,
   coast: 10,        // explicit, because weight below no longer feeds the coast fallback
   maxHealth: 200,
@@ -34,10 +34,10 @@ export const DEV_VEHICLE_TIER = {
 };
 
 export function buildEF6Class(devTierIndex = 7) {
-  const damageByTier = [100, 90, 55, 40, 20, 30, 60, 8, 28, 48];
-  const nearbyDamageByTier = [50, 30, 22, 15, 8, 12, 25, 3, 14, 24];
-  const coreDecelerationByTier = [45, 32, 26, 20, 10, 15, 26, 4, 8, 22];
-  const repelByTier = [420, 340, 290, 240, 170, 205, 200, 680, 110, 160];
+  const damageByTier = [100, 90, 55, 40, 20, 30, 60, 8, 28, 48,70];
+  const nearbyDamageByTier = [50, 30, 22, 15, 8, 12, 25, 3, 14, 24,25];
+  const coreDecelerationByTier = [45, 32, 26, 20, 10, 15, 26, 4, 8, 22,28];
+  const repelByTier = [420, 340, 290, 240, 170, 205, 200, 680, 110, 160, 320];
   damageByTier[devTierIndex] = 8;
   nearbyDamageByTier[devTierIndex] = 3;
   coreDecelerationByTier[devTierIndex] = 4;

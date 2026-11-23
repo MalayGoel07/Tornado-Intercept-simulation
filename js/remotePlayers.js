@@ -74,7 +74,7 @@ function buildRemoteBody(tier, builders) {
     group.userData.dom3Armor = group.userData.devDeploymentArmor;
     group.userData.dom3Body = group.userData.devDeploymentBody;
   }
-  if ((tier === 6 || tier === 9) && group.userData.applyDeploymentProgress === undefined) {
+  if ((tier === 6 || tier === 9 || tier === 10) && group.userData.applyDeploymentProgress === undefined) {
     const stabilizers = group.children.find((child) => child.userData?.applyDeploymentProgress);
     if (stabilizers) group.userData.applyDeploymentProgress = stabilizers.userData.applyDeploymentProgress;
   }
@@ -96,7 +96,8 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
     6: injectedBuilders[6],
     7: injectedBuilders[7],
     8: injectedBuilders[8],
-    9: injectedBuilders[9]
+    9: injectedBuilders[9],
+    10: injectedBuilders[10],
   };
 
   const ghosts = new Map(); // userId -> { group, body, nameplate, lastTier }
@@ -180,7 +181,7 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
         if (ud.dom3Body) ud.dom3Body.position.y = 0.08 - 0.15 * lower;       // ROAD_SURFACE_Y - LOWER_DISTANCE*lower
         deployDom3Armor(ud.dom3Armor, armorP);
       }
-      if ((tier === 6 || tier === 9) && ghost.body.userData.applyDeploymentProgress) {
+      if ((tier === 6 || tier === 9 || tier === 10) && ghost.body.userData.applyDeploymentProgress) {
         ghost.body.userData.applyDeploymentProgress(Number(entry.deploymentProgress) || 0);
       }
       if (tier === 8 && ghost.body.userData.devDeploymentArmor) {

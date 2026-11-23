@@ -32,9 +32,10 @@ VEHICLE_MAX_SPEEDS = {
     4: 50,   # TIV-2
     5: 55,   # DOM3
     6: 45,   # Dow-6
-    7: 75,   # DIV developer vehicle
+    7: 100,   # DIV developer vehicle
     8: 40,   # DOM1
     9: 50,   # RaXPol (same top speed as Dow-6)
+    10: 80,  # TA
 }
 
 @dataclass
