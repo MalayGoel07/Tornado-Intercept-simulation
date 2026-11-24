@@ -11,6 +11,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { toCreasedNormals, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createFarmDestruction } from './farmDestruction.js';
 import { createHouseDestruction } from './houseDestruction.js';
+import { createGroundCover } from './groundcover.js';
 import { buildTIV, createTIVDeploymentArmor, deployTIVArmor } from './vehicles/TIV2.js';
 import { buildMIV, deployAIVArms } from './vehicles/MIV3.js';
 import { buildDominator3, deployDom3Armor, updateDom3Rigs } from './vehicles/DOM3.js';
@@ -1898,6 +1899,15 @@ const LAB_LOT_CENTER = new THREE.Vector2(
   LAB_POSITION.x + PLAYER_PARKING_LOT.localZ * LAB_SCALE, LAB_POSITION.z);
 const LAB_LOT_MOUTH_X = LAB_POSITION.x +
   (PLAYER_PARKING_LOT.localZ + PLAYER_PARKING_LOT.halfDepth + PLAYER_PARKING_LOT.apronLength) * LAB_SCALE;
+function isInPlayerParkingLot(x, z, margin = 0) {
+  const dz = Math.abs(z - LAB_LOT_CENTER.y);
+  if (Math.abs(x - LAB_LOT_CENTER.x) <= PLAYER_PARKING_LOT.halfDepth * LAB_SCALE + margin &&
+      dz <= PLAYER_PARKING_LOT.halfWidth * LAB_SCALE + margin) return true;
+  if (x >= LAB_POSITION.x + PLAYER_PARKING_LOT.labAsphaltEndZ * LAB_SCALE - margin &&
+      x <= LAB_LOT_MOUTH_X + margin &&
+      dz <= (PLAYER_PARKING_LOT.driveWidth * 0.5 + 4) * LAB_SCALE + margin) return true;
+  return false;
+}
 const VILLAGE_CENTER = new THREE.Vector3(1740, 0, 2850);
 const VILLAGE_CENTERS = [
   VILLAGE_CENTER,
@@ -2923,6 +2933,14 @@ function registerTerrainFeatures() {
       u.collisionHalfWidth || 6, u.collisionHalfDepth || 6, o.rotation.y, { flat: 16, grass: 2 });
   }
   T.addCircle(LAB_POSITION.x, LAB_POSITION.z, 110, { flat: 30, grass: 0 });
+  T.addRect(LAB_LOT_CENTER.x, LAB_LOT_CENTER.y,
+    PLAYER_PARKING_LOT.halfDepth * LAB_SCALE, PLAYER_PARKING_LOT.halfWidth * LAB_SCALE, 0, { flat: 16, grass: 0 });
+  {
+    const driveMinX = LAB_POSITION.x + PLAYER_PARKING_LOT.labAsphaltEndZ * LAB_SCALE;
+    const driveMaxX = LAB_LOT_MOUTH_X;
+    T.addRect((driveMinX + driveMaxX) * 0.5, LAB_LOT_CENTER.y,
+      (driveMaxX - driveMinX) * 0.5, (PLAYER_PARKING_LOT.driveWidth * 0.5 + 4) * LAB_SCALE, 0, { flat: 12, grass: 0 });
+  }
   T.addRect(INDUSTRIAL_CENTER.x, INDUSTRIAL_CENTER.z, 125, 105, 0, { flat: 40, grass: 0 });
   for (const c of VILLAGE_CENTERS) T.addCircle(c.x, c.z, 150, { flat: 20, grass: null });
 }
@@ -7151,11 +7169,19 @@ function isVegetationPositionClear(position) {
   if (isPointOnRoad(position.x, position.z, 5)) return false;
   if (isNearVillage(position, 90) || position.distanceTo(INDUSTRIAL_CENTER) < 170) return false;
   if (position.distanceTo(LAB_POSITION) < 70) return false;
-  if (Math.hypot(position.x - LAB_LOT_CENTER.x, position.z - LAB_LOT_CENTER.y) < 60) return false;
+  if (isInPlayerParkingLot(position.x, position.z, 6) || Math.hypot(position.x - LAB_LOT_CENTER.x, position.z - LAB_LOT_CENTER.y) < 60) return false;
   if (structures.some((structure) => (structure.type === 'building' && !structure.destroyed && structure.object.position.distanceTo(position) < Math.max(10, (structure.object.userData.collisionHalfWidth || 5) + (structure.object.userData.collisionHalfDepth || 5))))) return false;
   return !tornadoes.some((tornado) => position.distanceTo(tornado.group.position) <= tornado.dangerRadius);
 }
-const TREE_CAP = 1500;
+const savedSettings = (() => { try { return JSON.parse(localStorage.getItem('gameSettings') || '{}'); } catch { return {}; } })();
+const GRAPHICS_QUALITY = {
+  low: { maxPixelRatio: 0.7, shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFSoftShadowMap },
+  mid: { maxPixelRatio: 1, shadows: true, shadowMapSize: 768, shadowType: THREE.PCFShadowMap },
+  high: { maxPixelRatio: 2, shadows: true, shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap }
+};
+let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || 1, 0.5, 2);
+let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : 'high';
+const TREE_CAP = 3000;
 const vegetation = createVegetation({
   scene, renderer, terrain, terrainHeightAt,
   isPositionClear: isVegetationPositionClear,
@@ -7200,7 +7226,7 @@ function addStreetTrees(limit = 150) {
           if (rnd() < 0.35) continue;
           const x = region.centerX + (horizontal ? t : o + side * off);
           const z = region.centerZ + (horizontal ? o + side * off : t);
-          if (serviceLayout.isInLot(x, z, 4) || nearLamp(x, z) || inFrontOfHouse(x, z)) continue;
+          if (serviceLayout.isInLot(x, z, 4) || isInPlayerParkingLot(x, z, 4) || nearLamp(x, z) || inFrontOfHouse(x, z)) continue;
           if (addTree(new THREE.Vector3(x, terrainHeightAt(x, z), z), { scale: 0.75 + rnd() * 0.35, round: rnd() < 0.8 })) placed++;
         }
       }
@@ -7303,6 +7329,40 @@ Math.random = _originalMathRandom;
 Math.random = createSeededRandom(WORLD_SEED + 1);
 addStreetTrees(150);
 vegetation.populate();
+const groundCover = createGroundCover({
+  scene, terrainHeightAt, worldBounds: WORLD_BOUNDS, seed: WORLD_SEED,
+  getVehicle: () => vehicle, getTornadoes: () => tornadoes,
+  getDistanceScale: () => renderDistanceMultiplier * ({ low: 0.5, mid: 0.8, high: 1 })[graphicsQuality],
+  lawnZones: [...CITY_ROAD_REGIONS.map(r => ({ x: r.centerX, z: r.centerZ, inner: 360 })), ...VILLAGE_CENTERS.map(c => ({ x: c.x, z: c.z, inner: 80 }))],
+  isClear: (x, z, m) => !isPointOnRoad(x, z, m + 2) && !isPointOnRuralRoad(x, z, m + 2) && !nearBypass(x, z, m + 6) &&
+    !isRiverOrLakeAt(x, z) && terrainDistanceToRiver(x, z) > RIVER_BANK_OFFSET - 15 &&
+    !serviceLayout.isInLot(x, z, 6) && !isInPlayerParkingLot(x, z, m + 3) &&
+    Math.hypot(x - LAB_POSITION.x, z - LAB_POSITION.z) > 70 &&
+    Math.hypot(x - INDUSTRIAL_CENTER.x, z - INDUSTRIAL_CENTER.z) > 125,
+  getObstacles: () => [
+    ...structures.filter(s => (s.type === 'building' || s.type === 'laboratory' || s.type === 'tower') && !s.destroyed).map(s => {
+      const u = s.object.userData, p = s.object.position;
+      return { x: p.x + (u.collisionCenterOffsetX || 0), z: p.z + (u.collisionCenterOffsetZ || 0), r: Math.max(u.collisionHalfWidth || 4, u.collisionHalfDepth || 4) + 2 };
+    }),
+    ...FARM_PLOTS.map(f => ({ x: f.center.x, z: f.center.y, r: Math.hypot(f.width, f.depth) / 2 + 2 })),
+    ...FARMSTEADS.map(f => ({ x: f.x, z: f.z, r: f.radius }))
+  ],
+  resolveCircle: (x, z, r) => resolveVehicleCircle(vehicle, x, z, r + 0.12, bumpVehicle),
+  onStumble: (k, side) => {
+    bodyPitchV += k * 2.2; bodyRollV += side * k * 3;
+    impactShake = Math.max(impactShake, k * 0.35);
+    if (k > 0.7 && currentTierIndex !== DEV_TIER_INDEX) repairSystem.applyDamage(k * 2, { source: 'rock' });
+  },
+  onCrush: (kind, x, y, z) => {
+    if (vehicleSmokeParticles.length > 240) return;
+    createVehicleSmokeParticle(new THREE.Vector3(x, y + 0.3, z),
+      new THREE.Vector3(THREE.MathUtils.randFloatSpread(2), 1.2, THREE.MathUtils.randFloatSpread(2)), 0.6, 0.7);
+    const p = vehicleSmokeParticles[vehicleSmokeParticles.length - 1];
+    p.mesh.material.color.setHex(kind === 'flower' ? 0xe8a0c0 : 0x6a8f40);
+    p.mesh.material.blending = THREE.NormalBlending;
+  }
+});
+groundCover.populate();
 Math.random = _originalMathRandom;
 
 let probeCooldown = 0;
@@ -7517,7 +7577,6 @@ menuToggle.addEventListener('click', () => {
 const fullscreenButton = document.getElementById('fullscreenButton');
 const settingsButton = document.getElementById('settingsButton');
 const settingsPanel = document.getElementById('settingsPanel');
-const savedSettings = (() => { try { return JSON.parse(localStorage.getItem('gameSettings') || '{}'); } catch { return {}; } })();
 const graphicsQualitySelect = document.getElementById('graphicsQuality');
 const shadowsToggle = document.getElementById('shadowsToggle');
 const ssaoToggle = document.getElementById('ssaoToggle');
@@ -7532,13 +7591,6 @@ const cameraSensitivity = document.getElementById('cameraSensitivity');
 const cameraSensitivityValue = document.getElementById('cameraSensitivityValue');
 const renderDistance = document.getElementById('renderDistance');
 const renderDistanceValue = document.getElementById('renderDistanceValue');
-let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || 1, 0.5, 2);
-const GRAPHICS_QUALITY = {
-  low: { maxPixelRatio: 0.7, shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFSoftShadowMap },
-  mid: { maxPixelRatio: 1, shadows: true, shadowMapSize: 768, shadowType: THREE.PCFShadowMap },
-  high: { maxPixelRatio: 2, shadows: true, shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap }
-};
-let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : 'high';
 let shadowOverride = true;
 function applyGraphicsQuality(quality) {
   const preset = GRAPHICS_QUALITY[quality] || GRAPHICS_QUALITY.high;
@@ -9879,6 +9931,7 @@ function animate() {
   stormRadar.setOverloaded(devEventSystem.getState() === 'active');
   updateDevInterceptorRainbow(dt);
   repairSystem.update(dt);
+  groundCover.update(dt);
   updateVehicle(dt);
   updateWindshieldCrack(dt);
   fuelSystem.update(dt);

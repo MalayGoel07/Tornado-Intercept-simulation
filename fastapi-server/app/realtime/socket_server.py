@@ -21,11 +21,14 @@ TORNADO_TICK_HZ = 10
 TORNADO_TICK_INTERVAL = 1 / TORNADO_TICK_HZ
 DOW_DEPLOYMENT_INCOME_PER_SECOND = 50
 TIV_DEPLOYMENT_INCOME_PER_SECOND = 75
-AIV_DEPLOYMENT_INCOME_PER_SECOND = 37 
-DOM1_DOM2_DEPLOYMENT_INCOME_PER_SECOND = AIV_DEPLOYMENT_INCOME_PER_SECOND
-DOM3_DEPLOYMENT_INCOME_PER_SECOND = DOW_DEPLOYMENT_INCOME_PER_SECOND
-RAX_DEPLOYMENT_INCOME_PER_SECOND = DOW_DEPLOYMENT_INCOME_PER_SECOND
-TIV_INCOME_RANGE_PER_SIZE = 50
+DIV_DEPLOYMENT_INCOME_PER_SECOND = 100
+DOM3_DEPLOYMENT_INCOME_PER_SECOND = 60
+DOM2_DEPLOYMENT_INCOME_PER_SECOND = 50
+DOM1_DEPLOYMENT_INCOME_PER_SECOND = 40
+TA_DEPLOYMENT_INCOME_PER_SECOND = 30
+TIV1_DEPLOYMENT_INCOME_PER_SECOND = 37 
+RAX_DEPLOYMENT_INCOME_PER_SECOND = 40
+INCOME_RANGE_PER_SIZE = 100
 
 async def _credit_player_coins(user_id: str, amount: int) -> None:
     if amount <= 0:
@@ -88,28 +91,21 @@ async def deployment_income_tick(sid):
 
     reward_rate = 0
     tornadoes = list(tornado_room.tornadoes.values())
-    if (
-        player.vehicle_tier == 4
-        and player.deployment_state == "deployed"
-        and tornadoes
-    ):
+    if ( player.vehicle_tier == 6 and player.deployment_state == "deployed" and tornadoes):
         reward_rate = DOW_DEPLOYMENT_INCOME_PER_SECOND
-    elif player.vehicle_tier in (2, 3, 5, 6, 7, 8, 9, 10) and player.deployment_state == "deployed":
-        in_range = any(
-            math.hypot(player.x - tornado.x, player.z - tornado.z)
-            <= TIV_INCOME_RANGE_PER_SIZE * tornado.size
-            for tornado in tornadoes
-        )
+    elif player.vehicle_tier == 9 and player.deployment_state == "deployed" and tornadoes:
+        reward_rate = RAX_DEPLOYMENT_INCOME_PER_SECOND
+    elif player.vehicle_tier in (2, 3, 4, 5, 7, 8, 10) and player.deployment_state == "deployed":
+        in_range = any( math.hypot(player.x - tornado.x, player.z - tornado.z) <= INCOME_RANGE_PER_SIZE * tornado.size for tornado in tornadoes)
         if in_range:
             reward_rate = {
-                2: DOM1_DOM2_DEPLOYMENT_INCOME_PER_SECOND,
-                3: TIV_DEPLOYMENT_INCOME_PER_SECOND,
+                2: DOM2_DEPLOYMENT_INCOME_PER_SECOND,
+                3: TIV1_DEPLOYMENT_INCOME_PER_SECOND,
+                4: TIV_DEPLOYMENT_INCOME_PER_SECOND,
                 5: DOM3_DEPLOYMENT_INCOME_PER_SECOND,
-                6: TIV_DEPLOYMENT_INCOME_PER_SECOND,
-                7: TIV_DEPLOYMENT_INCOME_PER_SECOND,
-                8: DOM1_DOM2_DEPLOYMENT_INCOME_PER_SECOND,
-                9: RAX_DEPLOYMENT_INCOME_PER_SECOND,
-                10: RAX_DEPLOYMENT_INCOME_PER_SECOND,
+                7: DIV_DEPLOYMENT_INCOME_PER_SECOND,
+                8: DOM1_DEPLOYMENT_INCOME_PER_SECOND,
+                10:TA_DEPLOYMENT_INCOME_PER_SECOND,
             }[player.vehicle_tier]
 
     if reward_rate == 0:
