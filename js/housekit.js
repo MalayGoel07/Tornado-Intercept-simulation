@@ -167,6 +167,7 @@ function ctex(w, h, draw, repeat = true) {
 
 // =====================================================================================
 export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowMaterial, litWindowChance = 0.3 }) {
+  const hooks = { onBuilt: null };
   const TR = mulberry32(31337);
   const rgb = (c, s = 1) => `rgb(${Math.min(255, c[0] * s) | 0},${Math.min(255, c[1] * s) | 0},${Math.min(255, c[2] * s) | 0})`;
   const speckle = (g, w, h, n, cols, a = 0.25) => {
@@ -298,6 +299,7 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     const wi = materialIndex % wallMats.length, wallMat = wallMats[wi], brick = wi === 0, wallTile = brick ? 1.5 : 2;
     const bC = makeBatcher(building, true), bR = makeBatcher(building, true), bW = makeBatcher(building, false);
     const bM = makeBatcher(building, true), bN = makeBatcher(building, false), bL = makeBatcher(building, false);
+    const bG = makeBatcher(building, true);   // doors (own mesh so they can fail on their own)
 
     // ------------------------------------------------------------- massing & style
     const floors = H < 8 ? 1 : H < 12.5 ? 2 : 3;
@@ -511,7 +513,7 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
       L(bM, paint, trim, 0.17, dh + 0.12, 0.18, dw / 2 + 0.09, dh / 2, 0.06);
       L(bM, paint, trim, dw + 0.5, 0.2, 0.2, 0, dh + 0.1, 0.07);
       L(bM, paint, trim, dw + 0.8, 0.08, 0.3, 0, dh + 0.24, 0.1);
-      L(bM, paint, doorCol, dw, dh, 0.1, 0, dh / 2, 0.04);
+      L(bG, paint, doorCol, dw, dh, 0.1, 0, dh / 2, 0.04);      // was bM  (front door)
       for (const cx of [-0.22, 0.22]) {
         L(bN, paint, doorCol, dw * 0.38, dh * 0.22, 0.03, cx * dw * 1.8 * 0.5 + 0, dh * 0.2, 0.1);
         L(bN, paint, doorCol, dw * 0.38, dh * 0.22, 0.03, cx * dw * 1.8 * 0.5 + 0, dh * 0.46, 0.1);
@@ -558,7 +560,7 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
       const P = mtx(gcx, 0, D2), L = (b, m, col, w, h, d, x, y, z) => b.add(unitBox, m, P.clone().multiply(mtx(x, y, z, 0, 0, 0, w, h, d)), col);
       L(bM, paint, trim, gdw + 0.5, 0.26, 0.2, 0, gdh + 0.13, 0.1);
       for (const sx of [-1, 1]) L(bM, paint, trim, 0.25, gdh + 0.2, 0.2, sx * (gdw / 2 + 0.125), (gdh + 0.2) / 2, 0.1);
-      L(bM, paint, garCol, gdw, gdh, 0.1, 0, gdh / 2, 0.1);
+      L(bG, paint, garCol, gdw, gdh, 0.1, 0, gdh / 2, 0.1);     // was bM  (garage door)
       for (let i = 1; i < 4; i++) L(bN, paint, 0x000000, gdw - 0.1, 0.04, 0.05, 0, gdh * i / 4, 0.16);
       for (let i = 0; i < 5; i++) L(bW, glassB, 0xffffff, gdw / 5 - 0.18, 0.4, 0.04, -gdw / 2 + (i + 0.5) * gdw / 5, gdh - 0.32, 0.17);
       L(bN, metal, 0x4a4c4e, 0.5, 0.04, 0.05, 0, gdh * 0.28, 0.17);
@@ -640,11 +642,25 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     }
 
 
-    // ------------------------------------------------------------- flush
-    building.userData.damageParts = { walls: bC.flush(), roof: bR.flush(), windows: bW.flush() };
-    building.userData.lodFarDetails = bM.flush();
-    building.userData.lodDetails = bN.flush();
+    const mC = bC.flush(), mR = bR.flush(), mW = bW.flush(), mM = bM.flush(), mN = bN.flush(), mG = bG.flush();
     bL.flush();
+    const wallCol = [0xa05842, 0x6c808e, 0xbeaa88][wi];
+    const tag = (mesh, cat, color, mpa, plate = false) => { mesh.userData.hpart = { cat, color, mpa, plate }; };
+    for (const m of mC) m.material === wallMat ? tag(m, 'wall', wallCol, brick ? 190 : 40, !brick) : tag(m, 'skip');
+    for (const m of mR) tag(m, 'roof', roofTint, 22, true);
+    for (const m of mW) m.material === paint ? tag(m, 'trim', trim, 14) : tag(m, 'glass', 0x9dc0d6, 10, true);
+    for (const m of mM) {
+      if (m.material === wallMat || m.material === stoneMat) tag(m, 'chimney', brick ? wallCol : 0x8a857c, 190);
+      else if (m.material === foundationMat || m.material === driveMat) tag(m, 'skip');
+      else if (m.material === woodMat) tag(m, 'deck', 0x7a5c3e, 35);
+      else tag(m, 'trim', trim, 14);
+    }
+    for (const m of mN) tag(m, 'trim', trim, 14);
+    for (const m of mG) tag(m, 'door', garCol, 25, true);
+    building.userData.damageParts = { walls: mC, roof: mR, windows: mW };
+    building.userData.lodFarDetails = mM.concat(mG);
+    building.userData.lodDetails = mN;
+    building.userData.isHouse = true;
     scene.add(building);
     building.updateMatrixWorld(true);
     building.traverse(object => {
@@ -653,8 +669,9 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     });
     const rec = { object: building, type: 'building', destroyed: false, damage: 0, damageStage: 0, cityId };
     structures.push(rec);
+    hooks.onBuilt?.(rec);
     return rec;
   }
 
-  return { addBuilding, buildingMaterials };
+  return { addBuilding, buildingMaterials, hooks };
 }

@@ -192,6 +192,8 @@ uniform vec3 uColTip;
 uniform vec4 uLawn[5];
 uniform vec4 uTornA[3];
 uniform float uTornS[3];
+uniform sampler2D uTrTex;
+uniform vec4 uTrInfo;   // xy = track-window centre (world), z = 1/span
 varying vec3 vCol;
 varying vec2 vUv;
 #include <fog_pars_vertex>
@@ -270,6 +272,18 @@ void main() {
   float bl = length(bend);
   bend *= 1.0 / (1.0 + bl / (off.y + 0.05));
   off.y *= 1.0 - 0.4 * clamp(length(bend) / (off.y + 0.05), 0.0, 1.0);
+    // persistent wheel tracks: blades are laid over along the direction of travel
+  vec4 trS = texture2D(uTrTex, wb.xz * uTrInfo.z);
+  float trEdge = 1.0 - smoothstep(0.30, 0.46, max(abs(wb.x - uTrInfo.x), abs(wb.z - uTrInfo.y)) * uTrInfo.z);
+  float trFlat = trS.r * trEdge;
+  if (trFlat > 0.004) {
+    vec2 fd = trS.gb * 2.0 - 1.0;
+    fd /= max(length(fd), 0.001);
+    float th = trFlat * (1.25 + 0.2 * aRand.z);
+    float ly = off.y;
+    bend += fd * ly * sin(th);
+    off.y = ly * cos(th);
+  }
 
   vec3 wp = vec3(wb.x + off.x + bend.x, gy + off.y, wb.z + off.z + bend.y);
   mvPosition = viewMatrix * vec4(wp, 1.0);
@@ -285,6 +299,7 @@ void main() {
   c *= 0.85 + 0.3 * aRand.w;
   c *= mix(0.78, 1.0, smoothstep(0.0, 0.5, t));
   c *= 1.0 - 0.28 * uWet;
+  c = mix(c, c * vec3(1.15, 1.1, 0.85), trFlat * 0.5);   // crushed grass reads paler
   c *= 1.0 - 0.45 * blob * (1.0 - 0.5 * t);
   vCol = c;
   vUv = uv;
@@ -623,18 +638,80 @@ export function createVegetation(deps) {
     uSun: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     uHemiS: { value: new THREE.Color() }, uHemiG: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }
   };
-    const TIER_DEFS = [
+  const TIER_DEFS = [
     { name: 'blades', chunk: 32, density: 6.5, fade: [30, 50], fadeIn: [-2, -1], size: [0.06, 0.30, 0.006, 0.55], geo: () => bladeBaseGeometry(), root: '#4a6b3a', tip: '#b8d080' },
     { name: 'tufts', chunk: 64, density: 0.4, fade: [120, 185], fadeIn: [30, 50], size: [1.0, 0.45, 0.004, 0.0], geo: () => tuftBaseGeometry(3, 0.62), root: '#4a6b3a', tip: '#b8d080' },
     { name: 'cards', chunk: 128, density: 0.07, fade: [250, 330], fadeIn: [120, 185], size: [1.0, 0.6, 0.0015, 0.0], geo: () => cardBaseGeometry(2, 1.5, 0.9), root: '#5a7a32', tip: '#a8c070', card: true },
   ];
 
-    const gTerrain = {
+  const gTerrain = {
     uHeightTex: { value: null }, uMaskTex: { value: null }, uGroundMap: { value: null },
     uHInfo: { value: new THREE.Vector4() }, uHHalf: { value: new THREE.Vector2() },
     uMInfo: { value: new THREE.Vector4() }, uMHalf: { value: new THREE.Vector2() },
     uLawn: { value: Array.from({ length: 5 }, () => new THREE.Vector4(0, 0, 0, 1)) }
   };
+    // ---------------------------------------------------------------- wheel-track map (wrapped, world-aligned)
+  const TR_N = 256, TR_CELL = 0.5, TR_SPAN = TR_N * TR_CELL, TR_HALF = TR_N / 2, TR_RECOVER = 180;   // seconds to spring back
+  const trData = new Uint8Array(TR_N * TR_N * 4);
+  const trNeutral = (i) => { trData[i] = 0; trData[i + 1] = 128; trData[i + 2] = 128; trData[i + 3] = 255; };
+  for (let i = 0; i < trData.length; i += 4) trNeutral(i);
+  const trTex = new THREE.DataTexture(trData, TR_N, TR_N, THREE.RGBAFormat, THREE.UnsignedByteType);
+  trTex.wrapS = trTex.wrapT = THREE.RepeatWrapping;
+  trTex.magFilter = trTex.minFilter = THREE.LinearFilter;
+  trTex.generateMipmaps = false; trTex.needsUpdate = true;
+  const gTr = { uTrTex: { value: trTex }, uTrInfo: { value: new THREE.Vector4(0, 0, 1 / TR_SPAN, 0) } };
+  let trCx = null, trCz = null, trDirty = false, trActive = false, trUpload = 0, trDecay = 0;
+  const wrapI = (i) => ((i % TR_N) + TR_N) % TR_N;
+  const clearCol = (ci) => { const x = wrapI(ci); for (let z = 0; z < TR_N; z++) trNeutral((z * TR_N + x) * 4); };
+  const clearRow = (cj) => { const z = wrapI(cj); for (let x = 0; x < TR_N; x++) trNeutral((z * TR_N + x) * 4); };
+  function trScroll(cx, cz) {                       // recentre on the vehicle; clear only the cells that wrap in
+    if (trCx === null) { trCx = cx; trCz = cz; return; }
+    const dx = cx - trCx, dz = cz - trCz;
+    if (!dx && !dz) return;
+    if (Math.abs(dx) >= TR_N || Math.abs(dz) >= TR_N) { for (let i = 0; i < trData.length; i += 4) trNeutral(i); }
+    else {
+      if (dx > 0) for (let i = trCx + TR_HALF; i < cx + TR_HALF; i++) clearCol(i);
+      else if (dx < 0) for (let i = cx - TR_HALF; i < trCx - TR_HALF; i++) clearCol(i);
+      if (dz > 0) for (let j = trCz + TR_HALF; j < cz + TR_HALF; j++) clearRow(j);
+      else if (dz < 0) for (let j = cz - TR_HALF; j < trCz - TR_HALF; j++) clearRow(j);
+    }
+    trCx = cx; trCz = cz; trDirty = true;
+  }
+  // press a swept disc into the map; blades lean along the sweep direction
+  function addTrample(x0, z0, x1, z1, radius = 0.4, strength = 0.9) {
+    let dx = x1 - x0, dz = z1 - z0; const len = Math.hypot(dx, dz);
+    if (len < 0.02) return;
+    dx /= len; dz /= len;
+    const steps = Math.max(1, Math.ceil(len / (TR_CELL * 0.5))), rc = Math.ceil(radius / TR_CELL) + 1;
+    const gr = Math.round((dx * 0.5 + 0.5) * 255), gb = Math.round((dz * 0.5 + 0.5) * 255);
+    for (let s = 0; s <= steps; s++) {
+      const x = x0 + (x1 - x0) * s / steps, z = z0 + (z1 - z0) * s / steps;
+      const ci = Math.floor(x / TR_CELL), cj = Math.floor(z / TR_CELL);
+      for (let j = cj - rc; j <= cj + rc; j++) for (let i = ci - rc; i <= ci + rc; i++) {
+        const d = Math.hypot((i + 0.5) * TR_CELL - x, (j + 0.5) * TR_CELL - z);
+        if (d > radius + TR_CELL * 0.5) continue;
+        const a = Math.round(255 * strength * (1 - sstep(d, radius * 0.6, radius + TR_CELL * 0.5)));
+        const idx = (wrapI(j) * TR_N + wrapI(i)) * 4;
+        if (a > trData[idx]) { trData[idx] = a; trData[idx + 1] = gr; trData[idx + 2] = gb; }
+      }
+    }
+    trDirty = trActive = true;
+  }
+  function updateTracks(dt) {
+    const v = getVehicle();
+    trScroll(Math.floor(v.position.x / TR_CELL), Math.floor(v.position.z / TR_CELL));
+    gTr.uTrInfo.value.set((trCx + 0.5) * TR_CELL, (trCz + 0.5) * TR_CELL, 1 / TR_SPAN, 0);
+    if (trActive) {                                  // slow spring-back
+      trDecay += dt;
+      if (trDecay >= TR_RECOVER / 255) {
+        trDecay = 0; let any = false;
+        for (let i = 0; i < trData.length; i += 4) if (trData[i]) { trData[i]--; any = true; }
+        trActive = any; trDirty = true;
+      }
+    }
+    trUpload += dt;
+    if (trDirty && trUpload > 0.05) { trUpload = 0; trDirty = false; trTex.needsUpdate = true; }   // 20 Hz upload
+  }
   const grassGroup = new THREE.Group();
   grassGroup.name = 'grass';
   grassGroup.visible = false;
@@ -673,7 +750,7 @@ export function createVegetation(deps) {
   }
 
   function makeTierMaterial(def) {
-    const uniforms = Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), U, gU, gTerrain, {
+    const uniforms = Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), U, gU, gTerrain, gTr, {
       uFade: { value: new THREE.Vector2(def.fade[0], def.fade[1]) },
       uFadeIn: { value: new THREE.Vector2(def.fadeIn[0], def.fadeIn[1]) },
       uSize: { value: new THREE.Vector4(...def.size) },
@@ -816,11 +893,13 @@ export function createVegetation(deps) {
       if (!added || trees.length >= maxTrees) respawnPending = false;
     }
     flushInstances();
+    updateTracks(dt);
     updateGrass(dt);
   }
 
   return {
-    group, trees, registry, addTree, populate, update, forEachNear,
+    group, trees, registry, addTree, populate, update, forEachNear, addTrample,
+    clearTracks: () => { for (let i = 0; i < trData.length; i += 4) trNeutral(i); trTex.needsUpdate = true; trActive = false; },
     setGrassEnabled: (on) => { grassGroup.visible = !!on; },
     stats: () => ({ trees: trees.length, bushes: registry.length - trees.length, grassChunks: grass.tiers.reduce((n, t) => n + t.chunks.size, 0) })
   };

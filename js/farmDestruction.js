@@ -56,7 +56,8 @@ export function createFarmDestruction(deps) {
   const {
     scene, terrainHeightAt, getTornadoes, getTornadoWind, getVehicle,
     getVehicleVelocity = (o) => o.set(0, 0, 0), getVehicleMass = () => 3000,
-    getWetness = () => 0, onVehicleHit = () => {}, spawnDust = () => {}
+    getWetness = () => 0, onVehicleHit = () => {}, spawnDust = () => {},
+    getVehicleBox = null, onVehicleContact = () => {}
   } = deps;
 
   const _q = new THREE.Quaternion(), _m4 = new THREE.Matrix4(), _s = V3(), _tw = V3(), _box = new THREE.Box3();
@@ -225,14 +226,77 @@ export function createFarmDestruction(deps) {
     return false;
   }
 
+    // ================================================================= vehicle <-> debris contact
+  // Vehicle = oriented box (centre, half-length along heading, half-width). Piece = sphere of radius ~rc.
+  // Impulse is applied at the contact point (torque -> tumbling), reduced mass uses the real vehicle mass.
+  const VB = { on: false, cx: 0, cz: 0, fx: 0, fz: 1, rx: 1, rz: 0, hl: 2.5, hw: 1.1, y0: 0, y1: 2.4 };
+  const NO_DV = V3(), cN = V3(), cR = V3(), cV = V3(), cT = V3(), cJ = V3();
+  const E_CONTACT = 0.15;
+
+  function vehicleContact(P, vm) {
+    const dx = P.p.x - VB.cx, dz = P.p.z - VB.cz;
+    const Rb = VB.hl + VB.hw + P.rc + 0.5;
+    if (dx * dx + dz * dz > Rb * Rb) return false;                       // broadphase
+    axX.set(1, 0, 0).applyQuaternion(P.q); axY.set(0, 1, 0).applyQuaternion(P.q); axZ.set(0, 0, 1).applyQuaternion(P.q);
+    const ey = P.h.x * Math.abs(axX.y) + P.h.y * Math.abs(axY.y) + P.h.z * Math.abs(axZ.y);
+    if (P.p.y + ey < VB.y0 + 0.3 || P.p.y - ey > VB.y1) return false;    // flat sheets under 30 cm: wheels roll over them
+    const rh = Math.min(P.rc, 1.6) * (P.plate ? 0.75 : 0.85);
+
+    const lx = dx * VB.rx + dz * VB.rz, lz = dx * VB.fx + dz * VB.fz;    // piece in the vehicle frame
+    let qx = clamp(lx, -VB.hw, VB.hw), qz = clamp(lz, -VB.hl, VB.hl);
+    const ox = lx - qx, oz = lz - qz, d2 = ox * ox + oz * oz;
+    if (d2 >= rh * rh) return false;
+    let nlx, nlz, depth;
+    if (d2 > 1e-8) { const d = Math.sqrt(d2); nlx = ox / d; nlz = oz / d; depth = rh - d; }
+    else {                                                               // centre inside the box: eject along the shallow axis
+      const px = VB.hw - Math.abs(lx), pz = VB.hl - Math.abs(lz);
+      if (px < pz) { nlx = Math.sign(lx) || 1; nlz = 0; qx = nlx * VB.hw; depth = px + rh; }
+      else { nlz = Math.sign(lz) || 1; nlx = 0; qz = nlz * VB.hl; depth = pz + rh; }
+    }
+    const nx = nlx * VB.rx + nlz * VB.fx, nz = nlx * VB.rz + nlz * VB.fz;   // from vehicle toward piece
+    const cpx = VB.cx + qx * VB.rx + qz * VB.fx, cpz = VB.cz + qx * VB.rz + qz * VB.fz;
+    const cpy = clamp(VB.y0 + 0.6, P.p.y - ey, P.p.y + ey);              // bumper height
+    cR.set(cpx - P.p.x, cpy - P.p.y, cpz - P.p.z);
+
+    cV.crossVectors(P.w, cR).add(P.v).sub(vehV);                         // piece velocity at contact, relative to vehicle
+    const vn = cV.x * nx + cV.z * nz;
+    let dvx = 0, dvz = 0, sp = 0;
+    if (vn < 0) {                                                        // approaching -> impulse
+      cN.set(nx, 0, nz); cT.crossVectors(cR, cN);
+      const den = 1 / P.m + 1 / vm + cT.lengthSq() / P.I;
+      const jn = -(1 + E_CONTACT) * vn / den;
+      P.v.addScaledVector(cN, jn / P.m);
+      cJ.copy(cN).multiplyScalar(jn); cT.crossVectors(cR, cJ); P.w.addScaledVector(cT, 1 / P.I);
+      if (P.w.lengthSq() > 900) P.w.setLength(30);
+      dvx = -nx * jn / vm; dvz = -nz * jn / vm;
+      const dl = Math.hypot(dvx, dvz); if (dl > 15) { dvx *= 15 / dl; dvz *= 15 / dl; }
+      sp = -vn;
+    }
+    // positional correction split by inverse mass: light pieces slide out, heavy ones stop the vehicle
+    const wp = (1 / P.m) / (1 / P.m + 1 / vm);
+    P.p.x += nx * depth * wp; P.p.z += nz * depth * wp;
+    let shx = -nx * depth * (1 - wp), shz = -nz * depth * (1 - wp);
+    const sl = Math.hypot(shx, shz); if (sl > 0.35) { shx *= 0.35 / sl; shz *= 0.35 / sl; }
+    onVehicleContact(dvx, dvz, shx, shz, sp, P.m);
+
+    if (sp > 7 && P.hitT <= 0 && P.m > 0.8) {                            // hard hit: damage from reduced-mass KE
+      onVehicleHit(0.5 * (P.m * vm / (P.m + vm)) * sp * sp, NO_DV, sp, P.m);   // velocity already applied above
+      P.hitT = 0.5; dust(P.p, 0.4);
+    }
+    P.sleep = false; P.sleepT = 0; P.life = Math.max(P.life, 45);
+    return true;
+  }
+
   const vehC = V3(), vehV = V3();
   function stepAll(dt, any) {
     const veh = getVehicle(); let vm = 3000;
     if (veh) { vehC.copy(veh.position); vehC.y += 1; getVehicleVelocity(vehV); vm = getVehicleMass(); }
+    VB.on = !!(veh && getVehicleBox && getVehicleBox(VB));
     const sub = dt > 0.025 ? 2 : 1, h = dt / sub;
     for (let i = pieces.length - 1; i >= 0; i--) {
       const P = pieces[i]; let dead = false;
       if (P.sleep) {
+        if (VB.on && vehicleContact(P, vm)) { writePiece(P); continue; }   // touched: wakes up this frame
         stepPiece(P, h, any); P.life -= dt;
         if (P.life <= 0) dead = true; else if (P.life < 2) writePiece(P, P.life / 2);
       } else {
@@ -240,7 +304,8 @@ export function createFarmDestruction(deps) {
         if (!dead) { P.age += dt; if (P.age > 120 || P.p.y < -30) dead = true; }
         if (!dead) {
           P.hitT -= dt;
-          if (veh && P.hitT <= 0 && P.m > 0.8) {                    // debris → vehicle: KE + momentum transfer
+          if (VB.on) vehicleContact(P, vm);
+          else if (veh && P.hitT <= 0 && P.m > 0.8) {                    // debris → vehicle: KE + momentum transfer
             t1.copy(P.p).sub(vehC); const rad = 2.3 + P.rc * 0.6;
             if (t1.lengthSq() < rad * rad) {
               t2.copy(P.v).sub(vehV); const sp = t2.length();
@@ -251,7 +316,7 @@ export function createFarmDestruction(deps) {
             }
           }
           const sp2 = P.v.lengthSq();
-          if (sp2 > 144 && P.m > 4) for (const rg of rigs) {          // debris → structure (impact fatigue)
+          if (sp2 > 144 && P.m > 4) for (const rg of impactTargets) {         // debris → structure (impact fatigue)
             if (rg.collapsed || (rg === P.src && P.age < 1.5)) continue;
             const dx = P.p.x - rg.pos.x, dz = P.p.z - rg.pos.z, rad = rg.R + 1.5;
             if (dx * dx + dz * dz < rad * rad && P.p.y < rg.H + 1) {
@@ -333,6 +398,7 @@ export function createFarmDestruction(deps) {
 
   // ================================================================= buildings
   const rigs = [];
+  const impactTargets = [];
   function buildCells(mesh, cat, seed) {
     const g = mesh.geometry, pos = g.attributes.position;
     if (!pos || g.index) return null;
@@ -398,7 +464,7 @@ export function createFarmDestruction(deps) {
       const d = g.userData.farmDims;
       rig.topple = { m: 35000, r: d.r, h: d.h, anchor: 300000, jit: 0.9 + 0.2 * hash1(seed), active: false, theta: 0, omega: 0, axis: V3(), baseQ: g.quaternion.clone() };
     }
-    rec.farmRig = rig; rigs.push(rig);
+    rec.farmRig = rig; rigs.push(rig); impactTargets.push(rig);
   }
 
   function spawnFromCell(rig, m, cell) {
@@ -576,5 +642,8 @@ export function createFarmDestruction(deps) {
       else if (s.type === 'building' && s.cityId === 'farm') registerBuilding(s);
     }
   }
-  return { adopt, update, stats: () => ({ pieces: pieces.length, rigs: rigs.length, props: props.length, plots: plots.length }) };
+  return {
+    adopt, update, stats: () => ({ pieces: pieces.length, rigs: rigs.length, props: props.length, plots: plots.length }),
+    engine: { windAt, addPiece, fragmentBox, dust, impactTargets }
+  };
 }

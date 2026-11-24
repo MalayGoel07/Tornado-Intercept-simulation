@@ -10,6 +10,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { toCreasedNormals, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createFarmDestruction } from './farmDestruction.js';
+import { createHouseDestruction } from './houseDestruction.js';
 import { buildTIV, createTIVDeploymentArmor, deployTIVArmor } from './vehicles/TIV2.js';
 import { buildMIV, deployAIVArms } from './vehicles/MIV3.js';
 import { buildDominator3, deployDom3Armor, updateDom3Rigs } from './vehicles/DOM3.js';
@@ -368,6 +369,28 @@ const gradePass = new ShaderPass({
 });
 composer.addPass(gradePass);
 
+// Full-screen, weather-independent fog (whitish HP Tornado-like screen fog).
+// Controlled solely by window.baseFogLevel (0 = none, 1 = solid white).
+const fogPass = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uFogLevel: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uFogLevel;
+    varying vec2 vUv;
+    void main() {
+      vec3 c = clamp(texture2D(tDiffuse, vUv).rgb, 0.0, 1.0);
+      // whitish fog color like HP Tornado
+      vec3 fogColor = vec3(1.0, 0.985, 0.95);
+      float fog = clamp(uFogLevel, 0.0, 1.0);
+      c = mix(c, fogColor, fog);
+      // slight brightness lift so it feels like a hazy screen
+      c *= 1.0 + fog * 0.15;
+      gl_FragColor = vec4(c, 1.0);
+    }`
+});
+fogPass.enabled = true;
+composer.addPass(fogPass);
 
 function updateSunsetSky(dt) {
   sunsetSkyUniforms.uTime.value += dt;
@@ -2833,9 +2856,38 @@ const farmDestruction = createFarmDestruction({
       const last = vehicleSmokeParticles[vehicleSmokeParticles.length - 1];
       last.mesh.material.color.setHex(0x9b8465); last.mesh.material.blending = THREE.NormalBlending;
     }
-  }
+  },
+  getVehicleBox: (o) => {
+    if (!vehicle.collisionBounds) return false;
+    const h = vehicle.heading, fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
+    const sf = getVehicleSupport(vehicle, fx, fz), sb = getVehicleSupport(vehicle, -fx, -fz);
+    const sr = getVehicleSupport(vehicle, rx, rz), sl = getVehicleSupport(vehicle, -rx, -rz);
+    if (!(sf + sb > 0.5) || !(sr + sl > 0.5)) return false;
+    const cf = (sf - sb) / 2, cr = (sr - sl) / 2;           // handles an off-centre footprint
+    o.hl = (sf + sb) / 2; o.hw = (sr + sl) / 2;
+    o.fx = fx; o.fz = fz; o.rx = rx; o.rz = rz;
+    o.cx = vehicle.position.x + fx * cf + rx * cr;
+    o.cz = vehicle.position.z + fz * cf + rz * cr;
+    o.y0 = vehicle.position.y; o.y1 = vehicle.position.y + 2.4;
+    return true;
+  },
+  onVehicleContact: (dvx, dvz, shx, shz) => {
+    vehicle.position.x += shx; vehicle.position.z += shz;
+    if (isCurrentVehicleDeployed()) return;                  // deployed rigs are braked: shove only
+    const fx = Math.sin(vehicle.heading), fz = Math.cos(vehicle.heading);
+    const along = dvx * fx + dvz * fz;
+    vehicle.velocity += along;                                // plowing into heavy debris slows you down
+    vehicle.externalVelocity.x += dvx - along * fx;           // sideways kick goes through the existing external velocity
+    vehicle.externalVelocity.z += dvz - along * fz;
+  },
 });
 farmDestruction.adopt(structures);
+const houseDestruction = createHouseDestruction({
+  scene, engine: farmDestruction.engine, getTornadoes: () => tornadoes
+});
+houseDestruction.adopt(structures);
+houseDestruction.warm(3);
+houseKit.hooks.onBuilt = rec => houseDestruction.adopt([rec]);   // respawned houses
 function registerTerrainFeatures() {
   const T = terrain;
   for (const region of CITY_ROAD_REGIONS) {
@@ -3903,6 +3955,12 @@ let hpTornadoFog = 0;
 const HP_TORNADO_FOG_RADIUS = 1800;
 const _supFogGrey = new THREE.Color(0x6d767d);
 const NO_FOG_FAR = 1e6;
+
+// Minimum screen fog level (independent of weather / storms).
+// Makes the screen slightly whitish, similar to HP Tornado's fog effect.
+// Editable at runtime:  window.baseFogLevel = 0.25   (0 = none, 1 = solid white)
+window.baseFogLevel = 0.1;
+
 function updateWeather(dt) {
   if(!networkSystem.isConnected()&&rainStormAmount>0.5)
     {thunderTimer-=dt;if(thunderTimer<=0)triggerThunder();}  
@@ -7841,7 +7899,7 @@ function vortexFalloff(distance, coreRadius, outerRadius) {
 const isOnBypassDeck = () => vehicle.position.y > BYPASS.deckY - 3;
 function resolveBuildingCollision(){
   for(const s of structures){
-    if((s.type!=='building'&&s.type!=='laboratory'&&!s.collisionOnly)||s.destroyed)continue;
+    if((s.type!=='building'&&s.type!=='laboratory'&&!s.collisionOnly)||s.destroyed||s.collapsing)continue;
     const b=s.object;
     resolveVehicleBox(
       vehicle,
@@ -8112,6 +8170,28 @@ function updateTireTrails(dt) {
   }
   tireTrailMesh.instanceMatrix.needsUpdate = true;
   if (tireTrailMesh.instanceColor) tireTrailMesh.instanceColor.needsUpdate = true;
+}
+const _gw = new THREE.Vector3();
+function stampGrassTracks() {
+  const speed = Math.abs(vehicle.velocity) + Math.hypot(vehicle.externalVelocity.x, vehicle.externalVelocity.z);
+  const gy = getDrivingSurfaceY(vehicle.position.x, vehicle.position.z, vehicle.position.y);
+  if (vehicle.position.y > gy + 1.0 || speed < 0.4 || isOnBypassDeck()) {
+    for (const w of vehicleWheels) w.userData.grassLast = null;
+    return;
+  }
+  for (const wheel of vehicleWheels) {
+    let node = wheel, visible = true;
+    while (node && node !== vehicleGroup) { if (!node.visible) { visible = false; break; } node = node.parent; }
+    if (!visible || node !== vehicleGroup) { wheel.userData.grassLast = null; continue; }
+    wheel.getWorldPosition(_gw);
+    const wx = _gw.x, wz = _gw.z;
+    if (isPointOnRoad(wx, wz, 0.2) || isPointOnRuralRoad(wx, wz, 0.2) || isRiverOrLakeAt(wx, wz)) { wheel.userData.grassLast = null; continue; }
+    const last = wheel.userData.grassLast;
+    if (!last) { wheel.userData.grassLast = new THREE.Vector3(wx, 0, wz); continue; }
+    if (Math.hypot(wx - last.x, wz - last.z) > 6) { last.set(wx, 0, wz); continue; }
+    vegetation.addTrample(last.x, last.z, wx, wz, Math.max(0.3, (wheel.userData.spinRadius || 0.4) * 0.75), 0.9);
+    last.set(wx, 0, wz);
+  }
 }
 function updateSkidMarks(dt, steering, onRoad, groundY) {
   const speed = Math.abs(vehicle.velocity), slip = Math.abs(vehicleSlide);
@@ -9809,6 +9889,7 @@ function animate() {
   updateTireSmoke(dt);
   updateScreechAudio(dt);
   updateWheelDust(dt);
+  stampGrassTracks();
 
   // ---- world ----
   updateTornado(dt);
@@ -9817,6 +9898,7 @@ function animate() {
   if (LAB_DISH_YAW) LAB_DISH_YAW.rotation.y += dt * 0.25;
   updateStructures(dt);
   farmDestruction.update(dt);
+  houseDestruction.update(dt);
   updateBuildingLOD();
   updateFarmLOD();
   furniture.update(dt);
@@ -9878,6 +9960,8 @@ function animate() {
   gradePass.uniforms.uNight.value = nightFactor;
   gradePass.uniforms.uStorm.value = Math.max(supFog, rainAmount * 0.6);
   gradePass.uniforms.uWarm.value = enhancedTwilight * (1 - nightFactor);
+  // Apply the editable, weather-independent screen fog level.
+  fogPass.uniforms.uFogLevel.value = THREE.MathUtils.clamp(window.baseFogLevel ?? 0.12, 0, 1);
 
   composer.render();
 

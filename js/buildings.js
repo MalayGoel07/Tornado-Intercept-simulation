@@ -583,7 +583,11 @@ export function createHouseManager({ addBuilding, structures, slots }) {
         const rec = live.get(s);
         if (rec && !rec.destroyed) continue;
         if (!canRespawn(s)) continue;
-        if (rec) { const i = structures.indexOf(rec); if (i >= 0) structures.splice(i, 1); }
+        if (rec) {
+          const i = structures.indexOf(rec); if (i >= 0) structures.splice(i, 1);
+          rec.onRemoved?.();
+          rec.object?.removeFromParent();
+        }
         spawn(s);
         if (++spawned >= maxSpawns) break;
       }
