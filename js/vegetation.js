@@ -617,16 +617,16 @@ export function createVegetation(deps) {
   }
 
   // ---------------------------------------------------------------- grass
-  const grass = { ready: true, tiers: [], timer: 99, lastX: 1e9, lastZ: 1e9, enabled: false, lightScale: renderer.useLegacyLights === true ? 1 : 1 / Math.PI };
+  const grass = { ready: false, tiers: [], timer: 99, lastX: 1e9, lastZ: 1e9, enabled: false, lightScale: renderer.useLegacyLights === true ? 1 : 1 / Math.PI };
   const gU = {
     uCam: { value: new THREE.Vector3() }, uVeh: { value: new THREE.Vector3(0, 0, 1) }, uWet: { value: 0 },
     uSun: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     uHemiS: { value: new THREE.Color() }, uHemiG: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }
   };
     const TIER_DEFS = [
-    { name: 'blades', chunk: 32, density: 6.5, fade: [30, 50], fadeIn: [-2, -1], size: [0.06, 0.30, 0.006, 0.55], geo: () => bladeBaseGeometry(), root: '#34471f', tip: '#8a9c55' },
-    { name: 'tufts', chunk: 64, density: 0.4, fade: [120, 185], fadeIn: [30, 50], size: [1.0, 0.45, 0.004, 0.0], geo: () => tuftBaseGeometry(3, 0.62), root: '#34471f', tip: '#8a9c55' },
-    { name: 'cards', chunk: 128, density: 0.07, fade: [250, 330], fadeIn: [120, 185], size: [1.0, 0.6, 0.0015, 0.0], geo: () => cardBaseGeometry(2, 1.5, 0.9), root: '#3a4a22', tip: '#7f9150', card: true }
+    { name: 'blades', chunk: 32, density: 6.5, fade: [30, 50], fadeIn: [-2, -1], size: [0.06, 0.30, 0.006, 0.55], geo: () => bladeBaseGeometry(), root: '#4a6b3a', tip: '#b8d080' },
+    { name: 'tufts', chunk: 64, density: 0.4, fade: [120, 185], fadeIn: [30, 50], size: [1.0, 0.45, 0.004, 0.0], geo: () => tuftBaseGeometry(3, 0.62), root: '#4a6b3a', tip: '#b8d080' },
+    { name: 'cards', chunk: 128, density: 0.07, fade: [250, 330], fadeIn: [120, 185], size: [1.0, 0.6, 0.0015, 0.0], geo: () => cardBaseGeometry(2, 1.5, 0.9), root: '#5a7a32', tip: '#a8c070', card: true },
   ];
 
     const gTerrain = {
@@ -698,6 +698,8 @@ export function createVegetation(deps) {
     gTerrain.uMInfo.value.copy(d.mInfo); gTerrain.uMHalf.value.copy(d.mHalf);
     for (const def of TIER_DEFS) grass.tiers.push({ def, geo: buildTierGeometry(def), mat: makeTierMaterial(def), chunks: new Map(), timer: 99 });
     grass.ready = true;
+    group.add(grassGroup);
+    grassGroup.visible = true;
     return true;
   }
 
@@ -733,7 +735,6 @@ export function createVegetation(deps) {
 
   const _sunDir = new THREE.Vector3();
   function updateGrass(dt) {
-    return;
     if (!grass.ready && !initGrass()) return;
     const cam = getCamera().position, veh = getVehicle(), L = getLights(), k = grass.lightScale;
     const scale = getDistanceScale();

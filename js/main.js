@@ -347,6 +347,27 @@ composer.addPass(bloomPass);
 composer.addPass(filmPass);
 composer.addPass(new OutputPass()); // applies your ACES tone mapping + sRGB
 
+const gradePass = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uNight: { value: 0 }, uStorm: { value: 0 }, uWarm: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uNight, uStorm, uWarm;
+    varying vec2 vUv;
+    void main() {
+      vec3 c = clamp(texture2D(tDiffuse, vUv).rgb, 0.0, 1.0);
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, 1.1 - 0.3 * uStorm);
+      c *= mix(vec3(1.0), vec3(0.9, 0.98, 1.1), uNight);
+      c *= mix(vec3(1.0), vec3(0.94, 1.03, 0.97), uStorm);
+      c *= mix(vec3(1.0), vec3(1.06, 1.0, 0.9), uWarm);
+      c = mix(c, c * c * (3.0 - 2.0 * c), 0.25);
+      c *= 1.0 - 0.38 * pow(length(vUv - 0.5) * 1.3, 2.0);
+      gl_FragColor = vec4(c, 1.0);
+    }`
+});
+composer.addPass(gradePass);
+
 
 function updateSunsetSky(dt) {
   sunsetSkyUniforms.uTime.value += dt;
@@ -822,7 +843,7 @@ const hemiLight = new THREE.HemisphereLight(originalHemiSky, originalHemiGround,
 scene.add(hemiLight);
 const ambientLight = new THREE.AmbientLight(0xa8bdd6, 0.5);
 scene.add(ambientLight);
-const SUN_SHADOW_CAMERA_SIZE = 220;
+const SUN_SHADOW_CAMERA_SIZE = 120;
 const sun = new THREE.DirectionalLight(0xffe6bd, 4);
 sun.position.set(60, 100, 40);
 sun.castShadow = true;
@@ -843,13 +864,15 @@ const _sunOff = new THREE.Vector3();
 const rimLight = new THREE.DirectionalLight(0x6ca9ff, 1);
 rimLight.position.set(-70, 35, -80);
 scene.add(rimLight);
+const moonLight = new THREE.DirectionalLight(0x8aa6ff, 0);
+scene.add(moonLight);
 const nightSkyColor = new THREE.Color(0x03050a);
 const duskSkyColor = new THREE.Color(0x2c2138);
 const daySunColor = sun.color.clone();
 const nightSunColor = new THREE.Color(0x2a2a2c);
 const duskSunColor = new THREE.Color(0xff9d5c);
-const nightHemiSky  = new THREE.Color(0x101010);
-const nightHemiGround = new THREE.Color(0x060606);
+const nightHemiSky = new THREE.Color(0x1b2745);
+const nightHemiGround = new THREE.Color(0x0b0e16);
 const duskHemiSky = new THREE.Color(0x5c4058);
 const hemiSkyColor = new THREE.Color(originalHemiSky);
 const hemiGroundColor = new THREE.Color(originalHemiGround);
@@ -1359,7 +1382,7 @@ function addStreetLamp(road, position, side, isHorizontal) {
   lamp.userData={active:true,collisionRadius:0.42,road,bulb,wx:road.position.x+position.x,wz:road.position.z+position.z};
   streetLamps.push(lamp);
 }
-const STREETLAMP_LIGHT_POOL_SIZE = 18;
+const STREETLAMP_LIGHT_POOL_SIZE = 8;
 const STREETLAMP_LIGHT_RADIUS = 180;
 const STREETLAMP_LIGHT_RADIUS_SQ = STREETLAMP_LIGHT_RADIUS * STREETLAMP_LIGHT_RADIUS;
 const STREETLAMP_LIGHTING_INTERVAL = 0.2;
@@ -3742,6 +3765,8 @@ function updateDayNightCycle(dt){
 
   moonMesh.position.copy(camera.position).addScaledVector(_celestialDir, -CELESTIAL_RADIUS);
   moonMesh.visible = -_celestialDir.y > -0.05;
+  moonLight.position.copy(_celestialDir).multiplyScalar(-100);
+  moonLight.intensity = 0.45 * THREE.MathUtils.smoothstep(-_celestialDir.y, -0.05, 0.25) * nightFactor * (1 - supCover * 0.5);
 
   if(clockEl){
     const h=Math.floor(dayTimeHours);
@@ -3952,7 +3977,7 @@ function updateWeather(dt) {
     hemiLight.groundColor.copy(hemiGroundColor);
   }
   hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, hemiTargetIntensity, Math.min(1, dt * 8));
-  const targetExposure = THREE.MathUtils.lerp(0.85, 1.15, THREE.MathUtils.clamp(Math.sin(((dayTimeHours - 6) / 24) * Math.PI * 2), 0, 1))
+  const targetExposure = THREE.MathUtils.lerp(1.3, 1.15, THREE.MathUtils.clamp(Math.sin(((dayTimeHours - 6) / 24) * Math.PI * 2), 0, 1))
     * (1 - supFog * 0.12);
   adaptedExposure += (targetExposure - adaptedExposure) * (1 - Math.exp(-1.2 * dt));
   renderer.toneMappingExposure = adaptedExposure + lightningFlash * 2.5;
@@ -7466,6 +7491,8 @@ function applyGraphicsQuality(quality) {
   renderer.shadowMap.type = preset.shadowType;
   renderer.shadowMap.needsUpdate = true;
   sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+  sun.shadow.map?.dispose();
+  sun.shadow.map = null;
   sun.shadow.needsUpdate = true;
   composer.setPixelRatio(pixelRatio);
   composer.setSize(window.innerWidth, window.innerHeight);
@@ -7560,7 +7587,7 @@ let lastPointerY = 0;
 window.addEventListener('keydown', (e) => {
   if (!gameReady) return;
   keys[e.code] = true;
-  if (e.code === 'Space') { e.preventDefault(); setBrakePedal(true); }
+  if (e.code === 'KeyB') { e.preventDefault(); setBrakePedal(true); }
   if (e.code === 'KeyE') toggleEngine();
   if (e.code === 'KeyQ') pressDeployButton();
   if (e.repeat || e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
@@ -7571,7 +7598,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (!gameReady) return;
   keys[e.code] = false;
-  if (e.code === 'Space') { e.preventDefault(); setBrakePedal(false); }
+  if (e.code === 'KeyB') { e.preventDefault(); setBrakePedal(false); }
 });
 const joystick = document.getElementById('joystick');
 const joystickKnob = document.getElementById('joystickKnob');
@@ -9713,7 +9740,7 @@ function animate() {
   const beaconPhase = (clock.elapsedTime * 1.4) % 1;
   const redBeaconPulse = vehicleLightsOn && beaconPhase < 0.22 ? 1 : 0;
   const amberBeaconPulse = vehicleLightsOn && beaconPhase >= 0.3 && beaconPhase < 0.52 ? 1 : 0;
-  const brakeLightsOn = keys['KeyS'] || keys['Space'];
+  const brakeLightsOn = keys['KeyS'] || keys['KeyB'];
   const tailReflectionStrength = THREE.MathUtils.clamp((wetUniforms.uWet.value - 0.04) / 0.35, 0, 1);
   tailReflectionMaterial.opacity = 0.42 * tailReflectionStrength * (brakeLightsOn ? 1 : 0.38);
   for (const reflection of tailReflections) reflection.visible = tailReflectionStrength > 0.02 && (vehicleLightsOn || brakeLightsOn);
@@ -9848,6 +9875,10 @@ function animate() {
       renderer.shadowMap.needsUpdate = true;
     }
   }
+  gradePass.uniforms.uNight.value = nightFactor;
+  gradePass.uniforms.uStorm.value = Math.max(supFog, rainAmount * 0.6);
+  gradePass.uniforms.uWarm.value = enhancedTwilight * (1 - nightFactor);
+
   composer.render();
 
   if (!gameReady) {
@@ -9943,6 +9974,7 @@ await playerLoadPromise;
 if (playerSaveLoaded) {
   gameLoadingMessage.textContent = 'Preparing the graphics...';
   try {
+    vegetation.update(0);
     await warmGraphics();
   } catch (error) {
     console.error('Could not prepare game graphics:', error);
