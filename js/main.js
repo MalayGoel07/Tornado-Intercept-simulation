@@ -9,6 +9,7 @@ import { FilmPass } from 'three/addons/postprocessing/FilmPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { toCreasedNormals, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createFarmDestruction } from './farmDestruction.js';
 import { buildTIV, createTIVDeploymentArmor, deployTIVArmor } from './vehicles/TIV2.js';
 import { buildMIV, deployAIVArms } from './vehicles/MIV3.js';
 import { buildDominator3, deployDom3Armor, updateDom3Rigs } from './vehicles/DOM3.js';
@@ -2783,6 +2784,35 @@ createIndustrialArea(INDUSTRIAL_CENTER, { scene, structures, RIVER_BRIDGE, creat
 farmKit.generateFarmRows();
 addRoadsideStructures();
 Math.random = _originalMathRandom;
+const farmDestruction = createFarmDestruction({
+  scene, terrainHeightAt,
+  getTornadoes: () => tornadoes,
+  getTornadoWind,
+  getVehicle: () => vehicle,
+  getVehicleVelocity: o => o.set(
+    Math.sin(vehicle.heading) * vehicle.velocity + vehicle.externalVelocity.x, vehicle.externalVelocity.y,
+    Math.cos(vehicle.heading) * vehicle.velocity + vehicle.externalVelocity.z),
+  getVehicleMass: () => (VEHICLE_TIERS[currentTierIndex]?.weight || 5) * 1000,
+  getWetness: () => groundWetness,
+  onVehicleHit: (E, dv, speed) => {
+    if (currentTierIndex === DEV_TIER_INDEX) return;
+    const w = VEHICLE_TIERS[currentTierIndex]?.weight || 5;
+    repairSystem.applyDamage(Math.min(40, E / (w * 600 + 4000)), { source: 'debris' });
+    vehicle.externalVelocity.add(dv);
+    impactShake = Math.max(impactShake, Math.min(1, speed / 45));
+  },
+  spawnDust: (p, k) => {
+    if (vehicleSmokeParticles.length > 240) return;
+    for (let i = 0; i < 2; i++) {
+      createVehicleSmokeParticle(p,
+        new THREE.Vector3(THREE.MathUtils.randFloatSpread(3), THREE.MathUtils.randFloat(0.8, 2.5) * (0.5 + k), THREE.MathUtils.randFloatSpread(3)),
+        THREE.MathUtils.randFloat(1.5, 3.5) * (0.5 + k), THREE.MathUtils.randFloat(0.8, 1.6));
+      const last = vehicleSmokeParticles[vehicleSmokeParticles.length - 1];
+      last.mesh.material.color.setHex(0x9b8465); last.mesh.material.blending = THREE.NormalBlending;
+    }
+  }
+});
+farmDestruction.adopt(structures);
 function registerTerrainFeatures() {
   const T = terrain;
   for (const region of CITY_ROAD_REGIONS) {
@@ -3140,12 +3170,7 @@ function updateStructures(dt) {
   for (const structure of structures) {
     if (structure.type === 'road') continue;
     if (structure.destroyed) continue;
-    if (structure.type === 'farmProp') {
-      const position = structure.object.getWorldPosition(farmPropWorldPosition);
-      const hit = strongestTornadoAt(position);
-      if (hit) launchFarmProp(structure, hit.tornado);
-      continue;
-    }
+    if (structure.type === 'farmPlot' || structure.type === 'farmProp' || structure.type === 'farmCollider' || structure.farmRig) continue;
     if (structure.destroying) {
       structure.collapseTimer -= dt;
       structure.object.rotation.z = Math.sin(structure.collapseTimer * 45) * 0.025;
@@ -9450,9 +9475,6 @@ function updateFarmLOD(){
     const showFarDetails=distanceSq<=farDistance*farDistance;
     for(const object of details){
       let visible=showDetails||(!object.isInstancedMesh&&showFarDetails);
-      if((plot.damageStage||0)>=1&&object===plot.cropMesh)visible=false;
-      if((plot.damageStage||0)>=2&&object!==plot.soilMesh&&!object.userData.farmProp)visible=false;
-      if((plot.damageStage||0)>=3&&object===plot.soilMesh)visible=false;
       object.visible=visible;
     }
   }
@@ -9767,6 +9789,7 @@ function animate() {
   updateTA(dt);
   if (LAB_DISH_YAW) LAB_DISH_YAW.rotation.y += dt * 0.25;
   updateStructures(dt);
+  farmDestruction.update(dt);
   updateBuildingLOD();
   updateFarmLOD();
   furniture.update(dt);

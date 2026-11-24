@@ -257,7 +257,17 @@ export function createFarmKit(deps) {
     red: offsetMat(mkTex(soilTex('#5a3322', '#8a5236', ['#42261a', '#a56a48', '#5e3a28']), 1, 0), -2)
   };
   Object.values(soilMats).forEach(onSoilMaterial);
-
+    const PART = new Map([   // [category, debris colour, kg/m² (areal mass), plate?]
+    [mk.roof, ['roof', 0x7d3b2c, 7, 1]], [mk.roofGalv, ['roof', 0xa5adb2, 5, 1]], [mk.roofCap, ['roof', 0x5a2a22, 9, 0]],
+    [mk.shingle, ['roof', 0x4a4846, 12, 1]], [mk.porchRoof, ['roof', 0x6a7076, 5, 1]], [mk.domeGreen, ['roof', 0x4a6a52, 6, 1]],
+    [mk.barn, ['wall', 0x8e2f27, 16, 1]], [mk.barnDoor, ['wall', 0x7a2620, 18, 1]], [mk.clap, ['wall', 0xe4e1d4, 14, 1]],
+    [mk.wallMetal, ['wall', 0x8f9aa0, 7, 1]], [mk.stave, ['wall', 0xb4b1a4, 220, 0]], [mk.binMetal, ['wall', 0xc4cacd, 8, 1]],
+    [mk.brick, ['wall', 0x964e3a, 180, 0]], [mk.glass, ['glass', 0x4a6a7a, 10, 1]],
+    [mk.trim, ['trim', 0xefece2, 10, 1]], [mk.trimWhite, ['trim', 0xf2efe6, 10, 1]], [mk.shutter, ['trim', 0x2f4a38, 9, 1]], [mk.doorHouse, ['trim', 0x2c5b66, 14, 1]],
+    [mk.hay, ['cargo', 0xc9a85a, 140, 0]], [mk.bale, ['cargo', 0xdfe6e0, 140, 0]]
+  ]);
+  PART.set(litWindowMaterial, ['glass', 0xffefdc, 10, 1]);
+  for (const m of [mk.stone, mk.concrete, mk.yard, mk.drive, mk.lawn, mk.headland, mk.meadow]) PART.set(m, ['ground']);
   const makeTrackTexture = (base, colors, seedCount) => ctex(256, 256, (g, w, h) => {
     g.fillStyle = base; g.fillRect(0, 0, w, h);
     for (let i = 0; i < seedCount; i++) {
@@ -314,13 +324,17 @@ export function createFarmKit(deps) {
       B.add(new THREE.BoxGeometry(t, t, len), m, new THREE.Matrix4().compose(new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), q, _one));
     };
     k.at = (P, geo, m, lx, ly, lz, rx, ry, rz) => B.add(geo, m, P.clone().multiply(M(lx, ly, lz, rx, ry, rz)));
-    k.flush = () => B.flush();
+    k.flush = () => {
+      const out = B.flush();
+      for (const m of out) m.userData.part = PART.get(m.material) || ['frame', m.material.color ? m.material.color.getHex() : 0x6b5538, 0, 0];
+      return out;
+    };
     return k;
   };
 
-  function addFarmProp(parent, build, x = 0, z = 0) {
+  function addFarmProp(parent, build, x = 0, z = 0, tag = 'misc') {
     const object = new THREE.Group();
-    object.userData.farmProp = true;
+    object.userData.farmProp = true; object.userData.tag = tag;
     object.position.set(x, 0, z);
     parent.add(object);
     const structureStart = structures.length;
@@ -652,8 +666,8 @@ export function createFarmKit(deps) {
     }
 
     const gateAt = rr(8, Math.max(9, width - 14));
-    if (rnd() < 0.85) addFarmProp(group, b => fenceLine(b, -width / 2, depth / 2, width / 2, depth / 2, [gateAt, gateAt + 6], 3, registerCollider));
-    if (rnd() < 0.7) addFarmProp(group, b => fenceLine(b, -width / 2, -depth / 2, width / 2, -depth / 2, null, 3, registerCollider));
+    if (rnd() < 0.85) addFarmProp(group, b => fenceLine(b, -width / 2, depth / 2, width / 2, depth / 2, [gateAt, gateAt + 6], 3, registerCollider), 0, 0, 'fence');
+    if (rnd() < 0.7) addFarmProp(group, b => fenceLine(b, -width / 2, -depth / 2, width / 2, -depth / 2, null, 3, registerCollider), 0, 0, 'fence');
     if (rnd() < 0.85) {
       const gx = -width / 2 + gateAt, gz = depth / 2;
       addFarmProp(group, b => {
@@ -662,13 +676,13 @@ export function createFarmKit(deps) {
         b.bar([gx, 0.5, gz], [gx + 5.7 * Math.cos(open), 0.5, gz - 5.7 * Math.sin(open)], 0.05, mk.wood, 5);
         b.bar([gx, 1.1, gz], [gx + 5.7 * Math.cos(open), 1.1, gz - 5.7 * Math.sin(open)], 0.05, mk.wood, 5);
         b.bar([gx, 0.5, gz], [gx + 5.7 * Math.cos(open), 1.1, gz - 5.7 * Math.sin(open)], 0.04, mk.wood, 5);
-      });
+      }, 0, 0, 'gate');
     }
     if (rnd() < 0.55) {
       const side = rnd() < 0.5 ? -1 : 1;
       for (let z = -depth / 2 + 3; z < depth / 2 - 2; z += rr(5, 7)) {
         const tz = z + rr(-1, 1), size = rr(0.85, 1.25), tx = side * (width / 2 - 1.3);
-      addFarmProp(group, b => tree(b, tx, tz, size, registerCollider), tx, tz);
+      addFarmProp(group, b => tree(b, tx, tz, size, registerCollider), tx, tz, 'tree');
       }
     }
     for (let i = 0; i < 3; i++) if (rnd() < 0.5) {
@@ -676,21 +690,21 @@ export function createFarmKit(deps) {
       addFarmProp(group, b => {
         b.add(new THREE.IcosahedronGeometry(rr(0.3, 0.7), 0), mk.rock, rx, 0.2, rz, rnd(), rnd(), rnd());
         registerCollider(rx, rz, 0.45, 0.45);
-      }, rx, rz);
+      }, rx, rz, 'rock');
     }
     if (planted && width >= 100 && depth >= 70 && rnd() < 0.65) {
       const ix = rr(-width / 4, width / 4);
       addFarmProp(group, b => {
         irrigator(b, ix, depth);
         registerCollider(ix, 0, 1.8, depth / 2);
-      }, ix, 0);
+      }, ix, 0, 'irrigator');
     }
     if (planted && kind !== 'soy' && rnd() < 0.35) {
       const sx = rr(-rw / 3, rw / 3), sz = rr(-rd / 3, rd / 3);
       addFarmProp(group, b => {
         scarecrow(b, sx, sz);
         registerCollider(sx, sz, 0.35, 0.35);
-      }, sx, sz);
+      }, sx, sz, 'scarecrow');
     }
     if (rnd() < 0.3) {
       const tx = (rnd() < 0.5 ? -1 : 1) * (width / 2 - 1.5), tz = rr(-depth / 3, depth / 3), ty = PI / 2 * (rnd() < 0.5 ? 1 : -1);
@@ -698,7 +712,7 @@ export function createFarmKit(deps) {
       addFarmProp(group, b => {
         tractor(b, tx, tz, ty, paint);
         registerCollider(tx, tz, 1.4, 2.5, ty);
-      }, tx, tz);
+      }, tx, tz, 'tractor');
     }
     if (isMeadow || kind === 'fallow') {
       const nb = 3 + Math.floor(rnd() * 5);
@@ -708,12 +722,12 @@ export function createFarmKit(deps) {
           addFarmProp(group, b => {
             baleStack(b, bx, bz, yaw, wr);
             registerCollider(bx, bz, 1.1, 1.1, yaw);
-          }, bx, bz);
+          }, bx, bz, 'baleStack');
         } else {
           addFarmProp(group, b => {
             roundBale(b, bx, bz, yaw, wr);
             registerCollider(bx, bz, 0.8, 0.8, yaw);
-          }, bx, bz);
+          }, bx, bz, 'bale');
         }
       }
     }
@@ -731,10 +745,11 @@ export function createFarmKit(deps) {
     g.userData.collisionHalfWidth = hw * scale;
     g.userData.collisionHalfDepth = hd * scale;
     g.userData.dimensions = { width: Math.min(w, 30), depth: Math.min(d, 30), height, materialIndex: 1 };
-    structures.push({ object: g, type: 'building', destroyed: false, cityId: 'farm' });
+    structures.push({ object: g, type: 'building', destroyed: false, cityId: 'farm', farmKind: g.userData.farmKind });
   }
 
   function buildBarn(g) {
+    g.userData.farmKind = 'barn';
     const b = kit(g), W = 14, L = 22, H = 5.2, F = 0.9, zf = L / 2;
     const prof = [[-W / 2, H], [-W * 0.36, H + 3.4], [0, H + 5.6], [W * 0.36, H + 3.4], [W / 2, H]];
     b.tbox(W + 0.4, F, L + 0.4, mk.stone, 0, F / 2, 0, 2);
@@ -809,6 +824,7 @@ export function createFarmKit(deps) {
   }
 
   function buildHouse(g) {
+    g.userData.farmKind = 'house';
     const b = kit(g), Wd = 12, Dp = 8.5, F = 0.6, H = 5.8, rise = 3.0;
     b.tbox(Wd + 0.3, F, Dp + 0.3, mk.stone, 0, F / 2, 0, 2);
     b.tbox(Wd - 0.4, H - F, Dp, mk.clap, 0, F + (H - F) / 2, 0, 1);
@@ -858,6 +874,7 @@ export function createFarmKit(deps) {
   }
 
   function buildShed(g) {
+    g.userData.farmKind = 'shed';
     const b = kit(g), W = 18, D = 9;
     b.tbox(W, 0.12, D, mk.concrete, 0, 0.06, 0, 4);
     b.tbox(W, 5.2, 0.2, mk.wallMetal, 0, 2.7, -D / 2, 2);
@@ -877,6 +894,8 @@ export function createFarmKit(deps) {
   }
 
   function buildTowerSilo(g, r = 3.1, h = 21) {
+    g.userData.farmKind = 'silo';
+    g.userData.farmDims = { r, h: h + 0.6 };
     const b = kit(g), y0 = 0.6;
     b.cyl(r + 0.45, r + 0.55, y0, mk.concrete, 0, y0 / 2, 0, 28);
     b.B.add(fitUV(new THREE.CylinderGeometry(r, r, h, 32, 1, true), (2 * PI * r) / 1.2, h / 1.2), mk.stave, M(0, y0 + h / 2, 0));
@@ -899,6 +918,7 @@ export function createFarmKit(deps) {
   }
 
   function buildGrainBin(g, r = 5.1, h = 7.0) {
+    g.userData.farmKind = 'bin';
     const b = kit(g), y0 = 0.45;
     b.cyl(r + 0.35, r + 0.35, y0, mk.concrete, 0, y0 / 2, 0, 32);
     b.B.add(fitUV(new THREE.CylinderGeometry(r, r, h, 40, 1, true), (2 * PI * r) / 2, h / 2), mk.binMetal, M(0, y0 + h / 2, 0));
@@ -963,35 +983,35 @@ export function createFarmKit(deps) {
         b.bar([lx, 14.6, lz], [ax, 0.1, az], 0.02, mk.wire, 3);
         b.box(0.3, 0.2, 0.3, mk.concrete, ax, 0.1, az);
       }
-    }, lx, lz);
+    }, lx, lz, 'mast');
 
-    addFarmProp(yard, b => tractor(b, -3, 2, 0.6, rnd() < 0.5 ? mk.jdGreen : mk.massRed), -3, 2);
-    addFarmProp(yard, b => wagon(b, -9.5, 7.5, 1.3), -9.5, 7.5);
-    addFarmProp(yard, b => windpump(b, -3, 11, rnd() * PI), -3, 11);
-    addFarmProp(yard, b => trough(b, -6, 14, 0.1), -6, 14);
-    addFarmProp(yard, b => roundBale(b, 13, 1, 0.4), 13, 1);
-    addFarmProp(yard, b => roundBale(b, 14.6, 2, 1.0, true), 14.6, 2);
-    addFarmProp(yard, b => baleStack(b, 18, 4, 0.2), 18, 4);
-    addFarmProp(yard, b => rectStack(b, -5.2, -13, 0, 2, 3, 4), -5.2, -13);
-    addFarmProp(yard, b => propane(b, 21, 20, 0.2), 21, 20);
-    addFarmProp(yard, b => woodpile(b, 22, 7, 1.57), 22, 7);
-    addFarmProp(yard, b => mailbox(b, 4.2, 38, 0), 4.2, 38);
-    addFarmProp(yard, b => mast(b, 6, 0, 8), 6, 0);
-    addFarmProp(yard, b => mast(b, -9, 5, 8), -9, 5);
-    addFarmProp(yard, b => fenceLine(b, -30, 27, -3.5, 27, null, 3));
-    addFarmProp(yard, b => fenceLine(b, 3.5, 27, 30, 27, null, 3));
-    addFarmProp(yard, b => { for (const x of [-3.5, 3.5]) b.box(0.3, 1.8, 0.3, mk.post, x, 0.9, 27); });
+    addFarmProp(yard, b => tractor(b, -3, 2, 0.6, rnd() < 0.5 ? mk.jdGreen : mk.massRed), -3, 2, 'tractor');
+    addFarmProp(yard, b => wagon(b, -9.5, 7.5, 1.3), -9.5, 7.5, 'wagon');
+    addFarmProp(yard, b => windpump(b, -3, 11, rnd() * PI), -3, 11, 'windpump');
+    addFarmProp(yard, b => trough(b, -6, 14, 0.1), -6, 14, 'trough');
+    addFarmProp(yard, b => roundBale(b, 13, 1, 0.4), 13, 1, 'bale');
+    addFarmProp(yard, b => roundBale(b, 14.6, 2, 1.0, true), 14.6, 2, 'bale');
+    addFarmProp(yard, b => baleStack(b, 18, 4, 0.2), 18, 4, 'baleStack');
+    addFarmProp(yard, b => rectStack(b, -5.2, -13, 0, 2, 3, 4), -5.2, -13, 'rectStack');
+    addFarmProp(yard, b => propane(b, 21, 20, 0.2), 21, 20, 'propane');
+    addFarmProp(yard, b => woodpile(b, 22, 7, 1.57), 22, 7, 'woodpile');
+    addFarmProp(yard, b => mailbox(b, 4.2, 38, 0), 4.2, 38, 'mailbox');
+    addFarmProp(yard, b => mast(b, 6, 0, 8), 6, 0, 'mast');
+    addFarmProp(yard, b => mast(b, -9, 5, 8), -9, 5, 'mast');
+    addFarmProp(yard, b => fenceLine(b, -30, 27, -3.5, 27, null, 3), 0, 0, 'fence');
+    addFarmProp(yard, b => fenceLine(b, 3.5, 27, 30, 27, null, 3), 0, 0, 'fence');
+    addFarmProp(yard, b => { for (const x of [-3.5, 3.5]) b.box(0.3, 1.8, 0.3, mk.post, x, 0.9, 27); }, 0, 0, 'gate');
     for (let x = -28; x <= 30; x += rr(5.5, 7)) {
       const tx = x, tz = -27 + rr(-1, 1), size = rr(1.0, 1.5);
-      addFarmProp(yard, b => tree(b, tx, tz, size), tx, tz);
+      addFarmProp(yard, b => tree(b, tx, tz, size), tx, tz, 'tree');
     }
     for (let z = -20; z <= 22; z += rr(5.5, 7)) {
       const tz = z, tx = -29 + rr(-1, 1), size = rr(0.9, 1.4);
-      addFarmProp(yard, b => tree(b, tx, tz, size), tx, tz);
+      addFarmProp(yard, b => tree(b, tx, tz, size), tx, tz, 'tree');
     }
-    addFarmProp(yard, b => tree(b, 23, 11, 1.7), 23, 11);
-    addFarmProp(yard, b => tree(b, 4, 22, 1.5), 4, 22);
-    addFarmProp(yard, b => tree(b, 18, 24, 1.3), 18, 24);
+    addFarmProp(yard, b => tree(b, 23, 11, 1.7), 23, 11, 'tree');
+    addFarmProp(yard, b => tree(b, 4, 22, 1.5), 4, 22, 'tree');
+    addFarmProp(yard, b => tree(b, 18, 24, 1.3), 18, 24, 'tree');
     S.flush();
     yard.userData.lodCullDistance = 850;
     yard.userData.dimensions = { width: 60, depth: 52, height: 16, materialIndex: 1 };
@@ -1005,6 +1025,7 @@ export function createFarmKit(deps) {
     const g = new THREE.Group();
     g.position.set(position.x, 0, position.y); g.scale.setScalar(scale);
     scene.add(g);
+    g.userData.tag = 'tank';
     const b = kit(g), top = 6.3;
     const faces = [[[-1, -1], [1, -1]], [[1, -1], [1, 1]], [[1, 1], [-1, 1]], [[-1, 1], [-1, -1]]];
     const rAt = (y) => 2.3 - (2.3 - 1.7) * (y / top);
