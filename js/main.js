@@ -7169,13 +7169,14 @@ function isVegetationPositionClear(position) {
 }
 const savedSettings = (() => { try { return JSON.parse(localStorage.getItem('gameSettings') || '{}'); } catch { return {}; } })();
 const GRAPHICS_QUALITY = {
-  low: { maxPixelRatio: 0.7, shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFSoftShadowMap },
-  mid: { maxPixelRatio: 1, shadows: true, shadowMapSize: 768, shadowType: THREE.PCFShadowMap },
-  high: { maxPixelRatio: 2, shadows: true, shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap }
+  low: { maxPixelRatio: 1, shadows: false, shadowMapSize: 768, shadowType: THREE.PCFSoftShadowMap, detailLevel: 0 },
+  mid: { maxPixelRatio: 1, shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFShadowMap, detailLevel: 1 },
+  high: { maxPixelRatio: 2, shadows: true, shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap, detailLevel: 2 },
+  ultra: { maxPixelRatio: 4, shadows: true, shadowMapSize: 4096, shadowType: THREE.PCFSoftShadowMap, detailLevel: 3 }
 };
-let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || (IS_MOBILE ? 0.7 : 1), 0.5, 2);
-let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : (IS_MOBILE ? 'low' : 'high');
-const TREE_CAP = IS_MOBILE ? 1000 : 3000;
+let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || (IS_MOBILE ? 0.5 : 1), 0.5, 2);
+let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : (IS_MOBILE ? 'mid' : 'high');
+const TREE_CAP = IS_MOBILE ? 500 : 3000;
 const vegetation = createVegetation({
   scene, renderer, terrain, terrainHeightAt,
   isPositionClear: isVegetationPositionClear,
@@ -7625,7 +7626,7 @@ cameraSensitivity.value = String(THREE.MathUtils.clamp(Number(savedSettings.came
 cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`;
 renderDistance.value = String(renderDistanceMultiplier);
 renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
-const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, ssao:ssaoPass.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier }));
+const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, ssao:ssaoPass.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier, detailLevel:graphicsQuality.detailLevel }));
 settingsButton.addEventListener('click', () => {
   const open = settingsPanel.classList.toggle('hidden') === false;
   settingsButton.setAttribute('aria-expanded', String(open));
@@ -9864,7 +9865,10 @@ let lastFrameTime = 0;
 const adaptive = { on: IS_MOBILE, warm: 4, sum: 0, frames: 0, good: 0, level: -1 };
 function basePixelRatio() {
   const preset = GRAPHICS_QUALITY[graphicsQuality] || GRAPHICS_QUALITY.high;
-  return IS_MOBILE ? 2 : Math.min(window.devicePixelRatio || 1, 3);
+  const pixelRatio = IS_MOBILE ? 2 : Math.min(window.devicePixelRatio || 1, 3);
+  // Adjust pixel ratio based on detail level - higher detail keeps sharper image
+  const detailScale = {0: 0.7, 1: 0.85, 2: 1, 3: 1}[preset.detailLevel] || 1;
+  return Math.round(pixelRatio * detailScale);
 }
 function setRenderScale(pr) {
   adaptivePR = pr;
