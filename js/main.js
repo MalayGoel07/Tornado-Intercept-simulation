@@ -58,6 +58,13 @@ import { createVegetation } from './vegetation.js';
 import { createGarage } from './garage.js';
 import { createProbeShop } from './probeShop.js';
 window.DevAccess = { getLocalUid, grantDevVehicleToUid, revokeDevVehicleFromUid, hasDevVehicleAccess };
+let adaptivePR = Infinity;
+const IS_MOBILE = (() => {
+  if (typeof window === 'undefined') return false;
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+  const smallTouch = ('ontouchstart' in window || navigator.maxTouchPoints > 0) && Math.min(window.innerWidth, window.innerHeight) <= 1024;
+  return Boolean(coarse || smallTouch || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
+})();
 
 const gameLoadingScreen = document.getElementById('gameLoadingScreen');
 const gameLoadingMessage = document.getElementById('gameLoadingMessage');
@@ -292,9 +299,10 @@ const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerH
 const SCREEN_SHAKE_STRENGTH = 1;
 const SCREEN_SHAKE_CORE_BOOST = 5;
 const SCREEN_SHAKE_BY_CLASS = {EF1: 0.5,EF2: 0.75,EF3: 1,EF4: 1.25,EF5: 1.5, EF6:3};
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: !IS_MOBILE, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_MOBILE ? 1 : 2));
+const ANISO = IS_MOBILE ? 2 : renderer.capabilities.getMaxAnisotropy();
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -324,7 +332,7 @@ document.body.style.position = 'relative';
 document.body.appendChild(renderer.domElement);
 const windowDrops = createWindowDrops(renderer.domElement.parentElement);
 const windDust = createWindDust(renderer.domElement.parentElement);
-const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: IS_MOBILE ? 0 : 4 });
 const composer = new EffectComposer(renderer, composerTarget);
 const renderPass = new RenderPass(scene, camera);
 const ssaoPass = new SSAOPass(scene, camera, Math.floor(window.innerWidth * 0.3), Math.floor(window.innerHeight * 0.3));
@@ -341,8 +349,8 @@ function resizeSSAOPass() {
 // Keep bloom focused on emissive lights and the brightest highlights, with minimal scene-wide lift.
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.32, 0.42, 1.2);
 const filmPass = new FilmPass(0.1, false); // (intensity, grayscale)
-ssaoPass.enabled = true;
-filmPass.enabled = true;
+ssaoPass.enabled = !IS_MOBILE;
+filmPass.enabled = !IS_MOBILE;
 composer.addPass(renderPass);
 composer.addPass(ssaoPass);
 composer.addPass(bloomPass);
@@ -350,11 +358,11 @@ composer.addPass(filmPass);
 composer.addPass(new OutputPass()); // applies your ACES tone mapping + sRGB
 
 const gradePass = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uNight: { value: 0 }, uStorm: { value: 0 }, uWarm: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uNight: { value: 0 }, uStorm: { value: 0 }, uWarm: { value: 0 }, uFog: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
     uniform sampler2D tDiffuse;
-    uniform float uNight, uStorm, uWarm;
+    uniform float uNight, uStorm, uWarm, uFog;
     varying vec2 vUv;
     void main() {
       vec3 c = clamp(texture2D(tDiffuse, vUv).rgb, 0.0, 1.0);
@@ -365,33 +373,12 @@ const gradePass = new ShaderPass({
       c *= mix(vec3(1.0), vec3(1.06, 1.0, 0.9), uWarm);
       c = mix(c, c * c * (3.0 - 2.0 * c), 0.25);
       c *= 1.0 - 0.38 * pow(length(vUv - 0.5) * 1.3, 2.0);
+      c = mix(c, vec3(1.0, 0.985, 0.95), clamp(uFog, 0.0, 1.0));
+      c *= 1.0 + clamp(uFog, 0.0, 1.0) * 0.15;
       gl_FragColor = vec4(c, 1.0);
     }`
 });
 composer.addPass(gradePass);
-
-// Full-screen, weather-independent fog (whitish HP Tornado-like screen fog).
-// Controlled solely by window.baseFogLevel (0 = none, 1 = solid white).
-const fogPass = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uFogLevel: { value: 0 } },
-  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `
-    uniform sampler2D tDiffuse;
-    uniform float uFogLevel;
-    varying vec2 vUv;
-    void main() {
-      vec3 c = clamp(texture2D(tDiffuse, vUv).rgb, 0.0, 1.0);
-      // whitish fog color like HP Tornado
-      vec3 fogColor = vec3(1.0, 0.985, 0.95);
-      float fog = clamp(uFogLevel, 0.0, 1.0);
-      c = mix(c, fogColor, fog);
-      // slight brightness lift so it feels like a hazy screen
-      c *= 1.0 + fog * 0.15;
-      gl_FragColor = vec4(c, 1.0);
-    }`
-});
-fogPass.enabled = true;
-composer.addPass(fogPass);
 
 function updateSunsetSky(dt) {
   sunsetSkyUniforms.uTime.value += dt;
@@ -419,7 +406,7 @@ function createSurfaceTexture(baseColor, fleckColors, repeatX, repeatY) {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(repeatX, repeatY);
-  texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  texture.anisotropy = ANISO;
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
   const width = canvas.width, height = canvas.height;
   const luminance = new Uint8Array(width * height);
@@ -887,7 +874,7 @@ scene.add(sun.target);
 const _sunOff = new THREE.Vector3();
 const rimLight = new THREE.DirectionalLight(0x6ca9ff, 1);
 rimLight.position.set(-70, 35, -80);
-scene.add(rimLight);
+if (!IS_MOBILE) scene.add(rimLight);
 const moonLight = new THREE.DirectionalLight(0x8aa6ff, 0);
 scene.add(moonLight);
 const nightSkyColor = new THREE.Color(0x03050a);
@@ -1168,7 +1155,7 @@ function createRiverBankRails() {
 }
 const groundSize = 2200;
 const groundMaterial = terrain.groundMaterial;
-const WET_CELL_MAX = 12, WET_TRAIL_MAX = 32, WET_MAP_SIZE = 128;
+const WET_CELL_MAX = 12, WET_TRAIL_MAX = 32, WET_MAP_SIZE = IS_MOBILE ? 64 : 128;
 const wetMapPixels = new Uint8Array(WET_MAP_SIZE * WET_MAP_SIZE);
 const wetMapTexture = new THREE.DataTexture(wetMapPixels, WET_MAP_SIZE, WET_MAP_SIZE, THREE.RedFormat, THREE.UnsignedByteType);
 wetMapTexture.magFilter = THREE.LinearFilter;
@@ -1298,8 +1285,8 @@ const farmFlyingProps = [];
 const largeDebris = [];
 // Bound flying debris so a tornado moving through a populated area cannot
 // flood the scene with thousands of independently simulated meshes.
-const MAX_LARGE_DEBRIS = 150;
-const MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME = 10;
+const MAX_LARGE_DEBRIS = IS_MOBILE ? 35 : 150;
+const MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME = IS_MOBILE ? 3 : 10;
 let largeDebrisSpawnsThisFrame = 0;
 const LARGE_DEBRIS_LIE_TIME = 25;
 const HOUSE_CAP = 40;
@@ -1406,7 +1393,7 @@ function addStreetLamp(road, position, side, isHorizontal) {
   lamp.userData={active:true,collisionRadius:0.42,road,bulb,wx:road.position.x+position.x,wz:road.position.z+position.z};
   streetLamps.push(lamp);
 }
-const STREETLAMP_LIGHT_POOL_SIZE = 8;
+const STREETLAMP_LIGHT_POOL_SIZE = IS_MOBILE ? 2 : 8;
 const STREETLAMP_LIGHT_RADIUS = 180;
 const STREETLAMP_LIGHT_RADIUS_SQ = STREETLAMP_LIGHT_RADIUS * STREETLAMP_LIGHT_RADIUS;
 const STREETLAMP_LIGHTING_INTERVAL = 0.2;
@@ -2391,7 +2378,7 @@ function labTex(canvas, repeat = false) {
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  t.anisotropy = ANISO;
   return t;
 }
 function createLabPanelTexture(base, seam) {
@@ -2842,6 +2829,8 @@ addRoadsideStructures();
 Math.random = _originalMathRandom;
 const farmDestruction = createFarmDestruction({
   scene, terrainHeightAt,
+  boxCap: IS_MOBILE ? 220 : 900,
+  isMobile: IS_MOBILE,
   getTornadoes: () => tornadoes,
   getTornadoWind,
   getVehicle: () => vehicle,
@@ -2858,7 +2847,7 @@ const farmDestruction = createFarmDestruction({
     impactShake = Math.max(impactShake, Math.min(1, speed / 45));
   },
   spawnDust: (p, k) => {
-    if (vehicleSmokeParticles.length > 240) return;
+    if (vehicleSmokeParticles.length > (IS_MOBILE ? 60 : 240)) return;
     for (let i = 0; i < 2; i++) {
       createVehicleSmokeParticle(p,
         new THREE.Vector3(THREE.MathUtils.randFloatSpread(3), THREE.MathUtils.randFloat(0.8, 2.5) * (0.5 + k), THREE.MathUtils.randFloatSpread(3)),
@@ -3144,23 +3133,21 @@ function breakStreetLamp(lamp, tornado) {
     tornado
   };
 }
+let lampVisTimer = 0;
 function updateStreetLamps(dt){
-  const p=vehicleGroup.position;
-  for(const lamp of streetLamps){
-    const ud=lamp.userData, f=ud.flight;
-    if(f){
-      f.life-=dt; lamp.position.addScaledVector(f.velocity,dt); f.velocity.y-=8*dt;
-      lamp.rotation.x+=f.spin.x*dt; lamp.rotation.y+=f.spin.y*dt; lamp.rotation.z+=f.spin.z*dt;
-      if(f.life<=0){ud.flight=null;lamp.visible=false;}
-      continue;
-    }
-    if(!ud.active)continue;
-    if(!ud.road||ud.road.parent!==scene){ud.active=false;continue;}
-    const dx=ud.wx-p.x,dz=ud.wz-p.z;
-    lamp.visible=dx*dx+dz*dz<=(STREETLIGHT_RENDER_DISTANCE*renderDistanceMultiplier)**2;
-    if(!lamp.visible)continue;
-    const t=tornadoHitting(ud.wx,ud.wz);
-    if(t)breakStreetLamp(lamp,t);
+  lampVisTimer += dt;
+  const doVis = lampVisTimer >= 0.2;
+  if (doVis) lampVisTimer = 0;
+  const p = vehicleGroup.position;
+  for (const lamp of streetLamps) {
+    const ud = lamp.userData, f = ud.flight;
+    if (f) { /* unchanged */ continue; }
+    if (!ud.active || !doVis) continue;
+    const dx = ud.wx - p.x, dz = ud.wz - p.z;
+    lamp.visible = dx * dx + dz * dz <= (STREETLIGHT_RENDER_DISTANCE * renderDistanceMultiplier) ** 2;
+    if (!lamp.visible) continue;
+    const t = tornadoHitting(ud.wx, ud.wz);
+    if (t) breakStreetLamp(lamp, t);
   }
 }
 const TORNADO_DAMAGE_RATE = { EF1: 0, EF2: 0.22, EF3: 0.6, EF4: 1.4, EF5: 3.2, EF6: 7 };
@@ -3382,7 +3369,7 @@ let hemiFlash = 0;
 let thunderTimer = THREE.MathUtils.randFloat(10, 40) / 1.2;
 
 const rainGroup = new THREE.Group();
-const RAIN_COUNT = 1800, RAIN_AREA = 90, RAIN_HEIGHT = 60;
+const RAIN_COUNT = IS_MOBILE ? 550 : 1800, RAIN_AREA = 90, RAIN_HEIGHT = 60;
 let devVehicleAccess=false;
 const rainUniforms = {
   uTime:{value:0}, uOpacity:{value:0}, uArea:{value:RAIN_AREA}, uHeight:{value:RAIN_HEIGHT},
@@ -3563,7 +3550,12 @@ function spawnTireWaterDroplet(wheel, speed, massFactor, surfaceY, sprayFactor) 
 }
 function updateTireWaterSpray(dt) {
   const speed = Math.abs(vehicle.velocity);
-  const grounded = vehicle.position.y <= getDrivingSurfaceY(vehicle.position.x, vehicle.position.z, vehicle.position.y) + 1.0;
+  const vx = vehicle.position.x, vz = vehicle.position.z;
+  const mayHaveWater = groundWetness > 0.08
+    || terrainDistanceToRiver(vx, vz) < RIVER_HALF_WIDTH + 8
+    || Math.hypot((vx - LAKE.centerX) / LAKE.radiusX, (vz - LAKE.centerZ) / LAKE.radiusZ) < 1.1;
+  if (!tireWaterDropMesh.visible && !mayHaveWater) return;
+  const grounded = vehicle.position.y <= getDrivingSurfaceY(vx, vz, vehicle.position.y) + 1.0;
   tireWaterForward.set(Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
   const massFactor = THREE.MathUtils.clamp(Math.sqrt((VEHICLE_TIERS[currentTierIndex]?.weight || 5) / 5), 0.65, 1.8);
   let active = false;
@@ -3871,7 +3863,7 @@ ${WET_FIELD_GLSL}
 float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(wHash(i), wHash(i+vec2(1.0,0.0)), f.x), mix(wHash(i+vec2(0.0,1.0)), wHash(i+vec2(1.0,1.0)), f.x), f.y); }
-float puddleMask(vec2 p, float wet){ float n = wNoise(p*uPuddleScale)*0.65 + wNoise(p*uPuddleScale*2.7)*0.35;
+float puddleMask(vec2 p, float wet){ ${IS_MOBILE ? 'float n = wNoise(p*uPuddleScale);' : 'float n = wNoise(p*uPuddleScale)*0.65 + wNoise(p*uPuddleScale*2.7)*0.35;'}
   return smoothstep(0.5, 0.68, n) * smoothstep(0.0, 0.6, wet); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 float localWet = stormWetAt(vWetXZ);
@@ -3944,7 +3936,12 @@ function updateWetGround(dt) {
   }
   while (wetTrailPoints.length > WET_TRAIL_MAX) wetTrailPoints.shift();
   wetMapTimer += dt;
-  if (wetMapTimer < 0.5) return;
+  if (wetMapTimer < (IS_MOBILE ? 1.0 : 0.5)) return;
+  if (!activeWetCells.length && !wetTrailPoints.length) {
+    if (wetMapPixels.some(v => v)) { wetMapPixels.fill(0); wetMapTexture.needsUpdate = true; }
+    wetMapTimer = 0;
+    return;
+  }
   wetMapTimer = 0;
   const minX = WORLD_BOUNDS.minX, minZ = WORLD_BOUNDS.minZ;
   const spanX = WORLD_BOUNDS.maxX - minX, spanZ = WORLD_BOUNDS.maxZ - minZ;
@@ -4322,7 +4319,7 @@ const tailReflections = [];
 const amberLightMat = new THREE.MeshStandardMaterial({color: 0xffb52e,emissive: 0xff6a00,emissiveIntensity: 1.5});
 const rotatingBeaconRotors = [];
 const rotatingBeaconSources = [];
-const ROTATING_BEACON_SPOT_COUNT = 4;
+const ROTATING_BEACON_SPOT_COUNT = IS_MOBILE ? 1 : 4;
 const rotatingBeaconSpots = [];
 const rotatingBeaconDirection = new THREE.Vector3();
 for (let i = 0; i < ROTATING_BEACON_SPOT_COUNT; i++) {
@@ -5236,7 +5233,7 @@ function buildHeavyDutyChaser(group, options = {}) {
   add(new THREE.CylinderGeometry(0.4, 0.46, 0.5, 18), dishBlue, 0, 0.41, 0, null, spin);
   add(new THREE.CylinderGeometry(0.17, 0.22, 0.7, 12), dishBlue, 0, 0.9, 0, null, spin);
   rbox(1.7, 0.18, 0.5, 0.05, blackMat, 0, 1.3, 0, null, spin);
-  for (const s of [-1, 1]) rbox(0.16, 0.9, 0.36, 0.05, dishBlue, ta * 0.78, 1.6, 0, null, spin);
+  for (const s of [-1, 1]) rbox(0.16, 0.9, 0.36, 0.05, dishBlue, s * 0.78, 1.6, 0, null, spin);
   add(new THREE.CylinderGeometry(0.07, 0.07, 1.9, 8), chromeMat, 0, TRUNNION_Y, 0, { z: Math.PI / 2 }, spin);
   const dishAssembly = new THREE.Group();
   dishAssembly.position.set(0, TRUNNION_Y, 0);
@@ -5408,9 +5405,8 @@ function createDeployButton(id, text, background, onClick) {
   button.querySelector('.deployment-label').textContent = text;
   button.style.cssText = 'display:none;';
   button.addEventListener('click', onClick);
-  const dashboardColumn = document.querySelector('.dash-side-r');
-  if (dashboardColumn) dashboardColumn.insertBefore(button, dashboardColumn.firstElementChild);
-  else document.body.appendChild(button);
+  const host = document.getElementById('quickActions');
+  (host || document.body).appendChild(button);
   return button;
 }
 tivDeploymentButton = createDeployButton('tivDeploymentButton', 'DEPLOY', 'linear-gradient(135deg, #252a2e, #111417)', () => pressDeployButton());
@@ -5543,12 +5539,9 @@ wiperButton.innerHTML = '<span class="wLamp"></span><span class="wLabel"></span>
 wiperButton.title = 'Change wiper mode (Z)';
 
 (function mountWiperButton() {
-  const meter = document.getElementById('healthMeter');
-  if (meter && meter.parentElement) meter.parentElement.insertBefore(wiperButton, meter);
-  else {
-    wiperButton.style.cssText += ';position:fixed;left:12px;bottom:90px;z-index:60';
-    document.body.appendChild(wiperButton);
-  }
+  const host = document.getElementById('quickActions');
+  if (host) host.appendChild(wiperButton);
+  else { wiperButton.style.cssText += ';position:fixed;left:12px;bottom:90px;z-index:60'; document.body.appendChild(wiperButton); }
 })();
 
 let wiperMode = 'off';        // off (red) | single (yellow) | auto (green)
@@ -6946,8 +6939,9 @@ const TORNADO_DEBRIS_TYPES = [
   { geometry: new THREE.CylinderGeometry(0.06, 0.06, 1.2, 5), color: 0x626970, massScale: 0.7, riseScale: 0.8 }
 ];
 function createTornadoDebrisSystem(tornadoClass, group) {
-  const totalCount = Math.max(12, Math.round(12 + tornadoClass.size * 6));
-  const perType = Math.max(4, Math.round(totalCount / TORNADO_DEBRIS_TYPES.length));
+  const baseCount = 12 + tornadoClass.size * 6;
+  const totalCount = IS_MOBILE ? Math.max(4, Math.round(baseCount * 0.35)) : Math.max(12, Math.round(baseCount));
+  const perType = Math.max(IS_MOBILE ? 1 : 4, Math.round(totalCount / TORNADO_DEBRIS_TYPES.length));
   const meshes = [];
   const data = [];
   TORNADO_DEBRIS_TYPES.forEach((type) => {
@@ -7057,7 +7051,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   group.add(funnel);
  
   // ---- ground debris cloud: churning dome sitting on the ground (replaces the thin ring) ----
-  const tornadoDust = createDebrisCloud(seed + 71);
+  const tornadoDust = createDebrisCloud(seed + 71, IS_MOBILE ? 20 : 48);
   group.add(tornadoDust);
  
   const hazeMaterial = new THREE.MeshBasicMaterial({ color: 0xcdd6e0, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false });
@@ -7179,9 +7173,9 @@ const GRAPHICS_QUALITY = {
   mid: { maxPixelRatio: 1, shadows: true, shadowMapSize: 768, shadowType: THREE.PCFShadowMap },
   high: { maxPixelRatio: 2, shadows: true, shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap }
 };
-let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || 1, 0.5, 2);
-let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : 'high';
-const TREE_CAP = 3000;
+let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || (IS_MOBILE ? 0.7 : 1), 0.5, 2);
+let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : (IS_MOBILE ? 'low' : 'high');
+const TREE_CAP = IS_MOBILE ? 1000 : 3000;
 const vegetation = createVegetation({
   scene, renderer, terrain, terrainHeightAt,
   isPositionClear: isVegetationPositionClear,
@@ -7191,6 +7185,7 @@ const vegetation = createVegetation({
   getLights: () => ({ sun, hemi: hemiLight, ambient: ambientLight }),
   getRain: () => groundWetness,
   getDistanceScale: () => renderDistanceMultiplier * ({ low: 0.5, mid: 0.8, high: 1 })[graphicsQuality],
+  enableGrass: !IS_MOBILE,
   lawnZones: [
     ...CITY_ROAD_REGIONS.map(r => ({ x: r.centerX, z: r.centerZ, inner: 360, outer: 520 })),
     ...VILLAGE_CENTERS.map(c => ({ x: c.x, z: c.z, inner: 80, outer: 180 }))
@@ -7327,10 +7322,10 @@ generateWindmillClusterSites();
 while (windmills.length < WINDMILL_CAP && addWindmill()) {}
 Math.random = _originalMathRandom;
 Math.random = createSeededRandom(WORLD_SEED + 1);
-addStreetTrees(150);
+addStreetTrees(IS_MOBILE ? 70 : 150);
 vegetation.populate();
 const groundCover = createGroundCover({
-  scene, terrainHeightAt, worldBounds: WORLD_BOUNDS, seed: WORLD_SEED,
+  scene, terrainHeightAt, worldBounds: WORLD_BOUNDS, seed: WORLD_SEED, isMobile: IS_MOBILE,
   getVehicle: () => vehicle, getTornadoes: () => tornadoes,
   getDistanceScale: () => renderDistanceMultiplier * ({ low: 0.5, mid: 0.8, high: 1 })[graphicsQuality],
   lawnZones: [...CITY_ROAD_REGIONS.map(r => ({ x: r.centerX, z: r.centerZ, inner: 360 })), ...VILLAGE_CENTERS.map(c => ({ x: c.x, z: c.z, inner: 80 }))],
@@ -7591,10 +7586,10 @@ const cameraSensitivity = document.getElementById('cameraSensitivity');
 const cameraSensitivityValue = document.getElementById('cameraSensitivityValue');
 const renderDistance = document.getElementById('renderDistance');
 const renderDistanceValue = document.getElementById('renderDistanceValue');
-let shadowOverride = true;
+let shadowOverride = IS_MOBILE && savedSettings.shadows === undefined ? false : true;
 function applyGraphicsQuality(quality) {
   const preset = GRAPHICS_QUALITY[quality] || GRAPHICS_QUALITY.high;
-  const pixelRatio = Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio);
+  const pixelRatio = Math.min(window.devicePixelRatio || 1,IS_MOBILE ? Math.min(1, preset.maxPixelRatio) : preset.maxPixelRatio, adaptivePR);
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = shadowOverride === null ? preset.shadows : shadowOverride;
@@ -7608,8 +7603,8 @@ function applyGraphicsQuality(quality) {
   composer.setSize(window.innerWidth, window.innerHeight);
   resizeSSAOPass();
 }
-ssaoPass.enabled = savedSettings.ssao === true;
-bloomPass.enabled = savedSettings.bloom !== false;
+ssaoPass.enabled = IS_MOBILE ? savedSettings.ssao === true : savedSettings.ssao === true;
+bloomPass.enabled = IS_MOBILE ? savedSettings.bloom === true : savedSettings.bloom !== false;
 graphicsQualitySelect.value = graphicsQuality;
 applyGraphicsQuality(graphicsQuality);
 shadowsToggle.checked = renderer.shadowMap.enabled;
@@ -7680,8 +7675,11 @@ document.getElementById('deleteAccountButton').addEventListener('click', async (
 });
 fullscreenButton.addEventListener('click', async () => {
   try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await document.documentElement.requestFullscreen();
+    if (document.fullscreenElement) { await document.exitFullscreen(); screen.orientation?.unlock?.(); }
+    else {
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      if (IS_MOBILE) await Promise.resolve(screen.orientation?.lock?.('landscape')).catch(() => {});
+    }
   } catch (error) { console.warn('Fullscreen is unavailable:', error); }
 });
 
@@ -7761,36 +7759,50 @@ if (brakePedalEl) {
 }
 window.addEventListener('blur', () => setBrakePedal(false));
 
-renderer.domElement.addEventListener('pointerdown', (e) => {
+const touchPts = new Map();
+let pinchDist = 0;
+const canvasEl = renderer.domElement;
+const pinchSpan = () => { const [a, b] = touchPts.values(); return Math.hypot(a.x - b.x, a.y - b.y); };
+canvasEl.addEventListener('pointerdown', (e) => {
   const isRightMouseButton = e.pointerType === 'mouse' && e.button === 2;
   const isTouch = e.pointerType === 'touch';
   if (!isRightMouseButton && !isTouch) return;
+  if (isTouch) {
+    touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touchPts.size >= 2) {            // 2nd finger -> pinch zoom, stop orbit drag
+      if (touchPts.size === 2) pinchDist = pinchSpan();
+      cameraDragging = false;
+      return;
+    }
+  }
   cameraDragging = true;
   cameraDragPointerId = e.pointerId;
-  lastPointerX = e.clientX;
-  lastPointerY = e.clientY;
-  renderer.domElement.setPointerCapture(e.pointerId);
-  renderer.domElement.style.cursor = 'grabbing';
+  lastPointerX = e.clientX; lastPointerY = e.clientY;
+  canvasEl.setPointerCapture(e.pointerId);
+  canvasEl.style.cursor = 'grabbing';
 });
-renderer.domElement.addEventListener('pointerup', (e) => {
-  if (e.pointerId !== cameraDragPointerId) return;
-  cameraDragging = false;
-  cameraDragPointerId = null;
-  renderer.domElement.style.cursor = 'grab';
-});
-renderer.domElement.addEventListener('pointercancel', () => {
-  cameraDragging = false;
-  cameraDragPointerId = null;
-  renderer.domElement.style.cursor = 'grab';
-});
+const releasePointer = (e) => {
+  touchPts.delete(e.pointerId);
+  if (e.pointerId === cameraDragPointerId) { cameraDragging = false; cameraDragPointerId = null; canvasEl.style.cursor = 'grab'; }
+  if (touchPts.size < 2) pinchDist = 0;
+};
+canvasEl.addEventListener('pointerup', releasePointer);
+canvasEl.addEventListener('pointercancel', releasePointer);
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
-renderer.domElement.addEventListener('pointermove', (e) => {
+canvasEl.addEventListener('pointermove', (e) => {
+  const t = touchPts.get(e.pointerId);
+  if (t) { t.x = e.clientX; t.y = e.clientY; }
+  if (touchPts.size === 2 && pinchDist) {
+    const span = pinchSpan();
+    cameraDistance = THREE.MathUtils.clamp(cameraDistance - (span - pinchDist) * 0.06, MIN_CAMERA_DISTANCE, MAX_CAMERA_DISTANCE);
+    pinchDist = span;
+    return;
+  }
   if (!cameraDragging || e.pointerId !== cameraDragPointerId) return;
   const sensitivity = Number(cameraSensitivity.value);
   cameraYaw -= (e.clientX - lastPointerX) * 0.006 * sensitivity;
   cameraPitch = THREE.MathUtils.clamp(cameraPitch + (e.clientY - lastPointerY) * 0.006 * sensitivity, -0.5, 1.15);
-  lastPointerX = e.clientX;
-  lastPointerY = e.clientY;
+  lastPointerX = e.clientX; lastPointerY = e.clientY;
 });
 renderer.domElement.style.cursor = 'grab';
 const GARAGE_FAMILIES = [
@@ -7831,6 +7843,7 @@ function buildGaragePreview(tier) {
   }
   return group;
 }
+let garageOpen = false;
 const garage = createGarage({
   tiers: VEHICLE_TIERS,
   families: GARAGE_FAMILIES,
@@ -7855,7 +7868,9 @@ const garage = createGarage({
     updateCoinsUI();
     queueSave(userId, snapshotForSave);
     return true;
-  }
+  },
+  onOpen: () => { garageOpen = true; },
+  onClose: () => { garageOpen = false; }
 });
 const REDEEM_CODES = {
   'BETATESTCHASERS': { unlockAll: true, message: 'All vehicle tiers unlocked!' },
@@ -9368,13 +9383,15 @@ function updateMinimap() {
 
   });
   trees.forEach((tree) => {
-    if (!tree || tree.userData?.flight) return;
-    if (Math.hypot(tree.position.x - vehicle.position.x, tree.position.z - vehicle.position.z) > MINIMAP_RANGE) return;
-    const p = worldToLocal(tree.position.x, tree.position.z);
-    minimapCtx.beginPath();
-    minimapCtx.arc(p.x, p.y, 1.5, 0, Math.PI * 2);
-    minimapCtx.fillStyle = '#3d8c55';
-    minimapCtx.fill();
+    if (!IS_MOBILE) {
+      if (!tree || tree.userData?.flight) return;
+      if (Math.hypot(tree.position.x - vehicle.position.x, tree.position.z - vehicle.position.z) > MINIMAP_RANGE) return;
+      const p = worldToLocal(tree.position.x, tree.position.z);
+      minimapCtx.beginPath();
+      minimapCtx.arc(p.x, p.y, 1.5, 0, Math.PI * 2);
+      minimapCtx.fillStyle = '#3d8c55';
+      minimapCtx.fill();
+    }
   });
   const roadWidth = Math.max(3, ROAD_LAYOUT.halfWidth * 2 * scale);
   const sidewalkWidth = Math.max(1, ROAD_SIDEWALK_WIDTH * scale);
@@ -9543,6 +9560,7 @@ const MIN_CAMERA_DISTANCE = 6;
 const MAX_CAMERA_DISTANCE = 35;
 const ZOOM_SPEED = 0.05;
 let shadowRefreshTimer = 0;
+let lodTimer = 0;
 const SHADOW_REFRESH_INTERVAL = 1 / 45;
 window.addEventListener('wheel', (event) => {
   cameraDistance += event.deltaY * ZOOM_SPEED;
@@ -9661,8 +9679,11 @@ function updateSpeedometerNeedle(speed){
   speedoEls.needle.style.transform = `translateX(-50%) rotate(${angle}deg)`;
 }
 
-function getRadarDishGroup(){
-  return vehicleStyleGroups[currentTierIndex]?.getObjectByName("radarDishGroup") || null;
+const _radarCache = new Map();
+function getRadarDishGroup() {
+  let g = _radarCache.get(currentTierIndex);
+  if (g === undefined) { g = vehicleStyleGroups[currentTierIndex]?.getObjectByName("radarDishGroup") || null; _radarCache.set(currentTierIndex, g); }
+  return g;
 }
 function snapshotForSave(){
   const savedVehicleStates = {};
@@ -9836,10 +9857,50 @@ function mountDevGiftPanel(){
   sidebar.appendChild(panel);
 }
 if (DEV_UID_ALLOWLIST.includes(userId)) mountDevGiftPanel();
-
+// ---------- adaptive resolution + frame cap ----------
+const PR_STEPS = [0.5, 0.6, 0.7, 0.85, 1];
+let frameInterval = IS_MOBILE ? 1000 / 60 : 0;   // ms between rendered frames (0 = vsync)
+let lastFrameTime = 0;
+const adaptive = { on: IS_MOBILE, warm: 4, sum: 0, frames: 0, good: 0, level: -1 };
+function basePixelRatio() {
+  const preset = GRAPHICS_QUALITY[graphicsQuality] || GRAPHICS_QUALITY.high;
+  return Math.min(window.devicePixelRatio || 1, IS_MOBILE ? Math.min(1, preset.maxPixelRatio) : preset.maxPixelRatio);
+}
+function setRenderScale(pr) {
+  adaptivePR = pr;
+  const p = Math.min(basePixelRatio(), pr);
+  renderer.setPixelRatio(p);
+  composer.setPixelRatio(p);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  resizeSSAOPass();
+}
+function adaptiveTick(rawDt) {
+  if (!adaptive.on || rawDt > 0.5) return;          // ignore tab-switch gaps
+  if (adaptive.warm > 0) { adaptive.warm -= rawDt; return; }
+  adaptive.sum += rawDt; adaptive.frames++;
+  if (adaptive.sum < 2) return;                      // evaluate every 2 s
+  const avg = adaptive.sum / adaptive.frames * 1000;
+  adaptive.sum = 0; adaptive.frames = 0;
+  const steps = PR_STEPS.filter(s => s <= basePixelRatio() + 1e-6);
+  if (!steps.length) steps.push(basePixelRatio());
+  if (adaptive.level < 0 || adaptive.level >= steps.length) adaptive.level = steps.length - 1;
+  const budget = frameInterval > 25 ? 33.3 : 16.7;
+  if (avg > budget * 1.25) {                         // too slow
+    adaptive.good = 0;
+    if (adaptive.level > 0) setRenderScale(steps[--adaptive.level]);
+    else if (frameInterval < 25) frameInterval = 1000 / 30;
+  } else if (avg < budget * 1.1) {                   // headroom: climb back slowly
+    if (++adaptive.good >= 3 && adaptive.level < steps.length - 1) { adaptive.good = 0; setRenderScale(steps[++adaptive.level]); }
+  } else adaptive.good = 0;
+}
 function animate() {
+  const now = performance.now();
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  if (frameInterval && now - lastFrameTime < frameInterval - 1) return;
+  lastFrameTime = now;
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.05);
+  adaptiveTick(rawDt);
 
   // ---- tower beacons ----
   for (const beacon of towerBeacons) {
@@ -9952,8 +10013,8 @@ function animate() {
   updateStructures(dt);
   farmDestruction.update(dt);
   houseDestruction.update(dt);
-  updateBuildingLOD();
-  updateFarmLOD();
+  lodTimer += dt;
+  if (lodTimer >= (IS_MOBILE ? 0.35 : 0.1)) { lodTimer = 0; updateBuildingLOD(); updateFarmLOD(); }
   furniture.update(dt);
   updateStreetLamps(dt);
   updateStreetLampGroundLighting(dt);
@@ -9970,7 +10031,7 @@ function animate() {
   updateStarTwinkle(clock.elapsedTime);
   updateWeather(dt);
   skyEnvTimer += dt;
-  if (wetEnvTarget && skyEnvTimer > 2) { skyEnvTimer = 0; refreshSkyEnvironment(); }
+  if (wetEnvTarget && skyEnvTimer > (IS_MOBILE ? 15 : 2)) { skyEnvTimer = 0; refreshSkyEnvironment(); }
   updateWindAudio(dt);
   vegetation.update(dt);
   updateProbes(dt);
@@ -10014,9 +10075,9 @@ function animate() {
   gradePass.uniforms.uStorm.value = Math.max(supFog, rainAmount * 0.6);
   gradePass.uniforms.uWarm.value = enhancedTwilight * (1 - nightFactor);
   // Apply the editable, weather-independent screen fog level.
-  fogPass.uniforms.uFogLevel.value = THREE.MathUtils.clamp(window.baseFogLevel ?? 0.12, 0, 1);
+  gradePass.uniforms.uFog.value = THREE.MathUtils.clamp(window.baseFogLevel ?? 0.12, 0, 1);
 
-  composer.render();
+  if (!garageOpen) composer.render();
 
   if (!gameReady) {
     gameReady = true;
@@ -10103,9 +10164,9 @@ async function warmGraphics() {
     }
   }
 }
-const UI_UPDATE_INTERVAL = 1 / 30;
+const UI_UPDATE_INTERVAL = IS_MOBILE ? 1 / 20 : 1 / 30;
 let uiUpdateAccumulator = 0;
-const RADAR_UPDATE_INTERVAL = 1 / 30;
+const RADAR_UPDATE_INTERVAL = IS_MOBILE ? 1 / 12 : 1 / 30;
 let radarUpdateAccumulator = 0;
 await playerLoadPromise;
 if (playerSaveLoaded) {

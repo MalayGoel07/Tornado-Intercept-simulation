@@ -398,11 +398,11 @@ document.addEventListener('DOMContentLoaded', () => {
         observer.unobserve(entry.target);
       });
     }, { threshold: 0.12 });
-    document.querySelectorAll('.card,.equipment-card,.probe-guide,.tornado-guide,.evolution-guide,.repair-guide,.fuel-guide,.quick-start')
+    document.querySelectorAll('.card,.equipment,.equipment-card,.probe-guide,.tornado-guide,.evolution-guide,.repair-guide,.fuel-guide,.quick-start')
       .forEach(card => revealObserver.observe(card));
   } else {
     chapters.forEach(markRead);
-    document.querySelectorAll('.card,.equipment-card,.probe-guide,.tornado-guide,.evolution-guide,.repair-guide,.fuel-guide,.quick-start')
+    document.querySelectorAll('.card,.equipment,.equipment-card,.probe-guide,.tornado-guide,.evolution-guide,.repair-guide,.fuel-guide,.quick-start')
       .forEach(card => card.classList.add('visible'));
   }
 

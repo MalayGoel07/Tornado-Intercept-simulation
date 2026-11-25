@@ -88,3 +88,37 @@ h1{font-size:clamp(38px,12vw,54px)}
 h1{font-size:34px}.subtitle{margin-bottom:6px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ===== mobile pass ===== */
+html,body{height:100dvh;overscroll-behavior:none;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+input{-webkit-user-select:text;user-select:text}
+.callsignInput{font-size:16px;min-height:46px}   /* 16px stops iOS zooming on focus */
+#startGameButton,#tutorialButton{min-height:48px}
+#togglePass{min-width:56px}
+
+/* blur over a live WebGL canvas is expensive on phones */
+@media (pointer:coarse){
+  .content,.telemetry{backdrop-filter:none;-webkit-backdrop-filter:none}
+  .content{background:linear-gradient(160deg,rgba(10,16,26,.94),rgba(6,10,16,.88))}
+  .telemetry{background:rgba(6,10,17,.9)}
+  .ticker .track{animation-duration:90s}
+}
+
+/* short landscape phones (covers 852x393 etc.) */
+@media (orientation:landscape) and (max-height:520px){
+  .topbar{padding:max(8px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left))}
+  .telemetry{display:none}
+  .content{left:max(16px,env(safe-area-inset-left));right:auto;top:calc(50% + 8px);bottom:auto;transform:translateY(-50%);
+    width:min(380px,48vw);max-height:calc(100dvh - 72px);padding:14px 18px 12px;animation:none}
+  .content p,.hint,.subtitle{display:none}
+  h1{font-size:30px}
+  h1 span{margin-top:6px;font-size:.42em}
+  .callsignGroup{margin-top:10px}
+  .callsignLabel{margin-bottom:3px}
+  .passwordLabel{margin-top:8px}
+  .callsignInput{padding:8px 12px;min-height:40px}
+  .callsignError{min-height:14px;margin-top:6px}
+  .actions{flex-direction:row;margin-top:8px}
+  #startGameButton,#tutorialButton{padding:10px 12px;font-size:14px;min-height:42px}
+  .ticker{height:calc(24px + env(safe-area-inset-bottom));line-height:24px}
+  .vignette{background:linear-gradient(90deg,rgba(3,6,12,.85),transparent 60%)}
+}

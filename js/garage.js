@@ -8,8 +8,12 @@ const CSS = String.raw`
   --yellow: #e0b62d; --paper: #e8e5d8; --galv: #b2b9be; --amber: #ffb52e; --phos: #4dff88;
   --stencil: 'Saira Stencil One', 'Barlow Condensed', 'Arial Narrow', sans-serif;
   --bolt: radial-gradient(circle at 36% 32%, #eef1f2 0 10%, #9aa3a9 28%, #4a5258 58%, #0a0c0d 76%, transparent 80%);
+  --sa-t: env(safe-area-inset-top, 0px); --sa-b: env(safe-area-inset-bottom, 0px);
+  --sa-l: env(safe-area-inset-left, 0px); --sa-r: env(safe-area-inset-right, 0px);
+  --dock-h: 232px; --panel-h: 270px;
   position: fixed; inset: 0; z-index: 45; display: none; color: var(--paper);
   font-family: 'Barlow', 'Segoe UI', Arial, sans-serif; user-select: none; -webkit-user-select: none;
+  touch-action: manipulation; overscroll-behavior: contain; -webkit-tap-highlight-color: transparent;
   background: radial-gradient(ellipse 70% 60% at 38% 58%, #313c43 0%, #151b1f 62%, #080a0b 100%);
   &.open { display: block; }
   &::before {
@@ -28,11 +32,11 @@ const CSS = String.raw`
     box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 -3px 6px rgba(0,0,0,.55), 0 10px 20px rgba(0,0,0,.55);
   }
 
-  & .gx-view { position: absolute; left: 0; right: 0; top: 70px; bottom: 232px; }
+  & .gx-view { position: absolute; left: 0; right: 0; top: 70px; bottom: var(--dock-h); }
   &.has-panel .gx-view { right: 440px; }
   & .gx-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
   & .gx-canvas:active { cursor: grabbing; }
-  & .gx-hint { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); font: 500 13px 'Barlow Condensed', sans-serif; letter-spacing: .08em; color: var(--galv); opacity: .7; pointer-events: none; }
+  & .gx-hint { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); font: 500 13px 'Barlow Condensed', sans-serif; letter-spacing: .08em; color: var(--galv); opacity: .7; pointer-events: none; white-space: nowrap; }
 
   & .gx-close {
     position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: 58px; height: 58px; cursor: pointer;
@@ -42,12 +46,17 @@ const CSS = String.raw`
   & .gx-close:active { transform: translateX(-50%) translateY(1px); }
 
   & .gx-topleft { position: absolute; left: 14px; top: 14px; width: 270px; display: flex; flex-direction: column; gap: 8px; }
-  & .gx-funds { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; }
+  & .gx-funds { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; }
   & .gx-legend { font: 600 13px/1 'Barlow Condensed', sans-serif; letter-spacing: .06em; color: #c3c8c4; }
   & .gx-lcd {
     padding: 3px 10px 2px; border-radius: 3px; border: 1px solid #000; background: #0b0e0c; color: var(--amber);
     font: 600 22px/1.1 'Barlow Condensed', sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 0 7px rgba(255,181,46,.6);
     box-shadow: inset 0 2px 6px #000, 0 0 0 2px #1a2024;
+  }
+  & .gx-codebtn {
+    display: none; min-height: 34px; padding: 0 12px; cursor: pointer; border-radius: 4px; border: 1px solid #060808; color: var(--paper);
+    font: 700 13px/1 'Barlow Condensed', sans-serif; letter-spacing: .06em; background: linear-gradient(180deg, #424d54, #1e2529);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.18);
   }
 
   & .gx-panel { position: absolute; right: 14px; top: 76px; width: 412px; max-height: calc(100vh - 76px - 236px); overflow-y: auto; padding: 14px 16px 16px; }
@@ -83,7 +92,7 @@ const CSS = String.raw`
     position: relative; flex: 0 0 250px; height: 136px; padding: 10px 12px; text-align: left; cursor: pointer; overflow: hidden; color: var(--paper);
     border: 2px solid #050707; border-radius: 8px; background: linear-gradient(180deg, #161c20, #0d1114); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06);
   }
-  & .gx-card:hover { border-color: #566168; }
+  @media (hover: hover) { & .gx-card:hover { border-color: #566168; } }
   & .gx-card.selected { border-color: var(--yellow); }
   & .gx-card-name { display: block; font: 700 19px/1 'Barlow Condensed', sans-serif; letter-spacing: .02em; }
   & .gx-card-price { display: block; margin-top: 3px; font: 600 15px/1 'Barlow Condensed', sans-serif; color: var(--phos); }
@@ -96,6 +105,71 @@ const CSS = String.raw`
     &.has-panel .gx-view { right: 0; }
     & .gx-panel { width: min(412px, calc(100vw - 28px)); }
     & .gx-topleft { width: 220px; }
+  }
+
+  @media (max-width: 760px), (max-height: 560px) {
+    & { --dock-h: calc(158px + var(--sa-b)); --panel-h: 270px; }
+    & .gx-view { top: calc(56px + var(--sa-t)); bottom: var(--dock-h); }
+    &.has-panel .gx-view { right: 0; bottom: calc(var(--dock-h) + var(--panel-h)); }
+    & .gx-hint { display: none; }
+
+    & .gx-close { top: calc(8px + var(--sa-t)); right: calc(8px + var(--sa-r)); left: auto; transform: none; width: 44px; height: 44px; font-size: 22px; }
+    & .gx-close:active { transform: translateY(1px); }
+
+    & .gx-topleft { left: calc(8px + var(--sa-l)); top: calc(8px + var(--sa-t)); width: min(250px, calc(100vw - 76px)); gap: 6px; }
+    & .gx-funds { padding: 5px 8px 5px 12px; }
+    & .gx-lcd { font-size: 18px; padding: 2px 8px 1px; }
+    & .gx-codebtn { display: block; }
+    & .gx-redeem { display: none; }
+    &.show-code .gx-redeem { display: block; }
+    & .gx-redeem #codeRedeemBox { margin: 0 !important; padding: 6px !important; }
+    & .gx-redeem #codeRedeemInput { font-size: 16px !important; }
+    & .gx-redeem #codeRedeemFeedback { margin: 4px 0 0 !important; }
+
+    & .gx-panel { left: 8px; right: 8px; top: auto; bottom: calc(var(--dock-h) + 6px); width: auto; height: calc(var(--panel-h) - 12px); max-height: none; padding: 10px 12px 12px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+    & .gx-ptitle { font-size: 14px; margin-bottom: 8px; }
+    & .gx-grid { gap: 6px 8px; margin-bottom: 8px; }
+    & .gx-grid.two { grid-template-columns: 1fr 1fr; }
+    & .gx-lbl { font-size: 10px; margin-bottom: 2px; }
+    & .gx-field { padding: 5px 6px; font-size: 12px; }
+    & .gx-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+    & .gx-bar { margin-bottom: 6px; }
+    & .gx-bar-head { font-size: 12px; }
+    & .gx-track { height: 8px; margin-top: 3px; }
+    & .gx-actions { position: sticky; bottom: -12px; margin: 6px -12px -12px; padding: 8px 12px 12px; gap: 8px; background: linear-gradient(180deg, rgba(24,30,33,0), #181e21 28%); }
+    & .gx-buy, & .gx-x { min-height: 46px; padding: 10px 8px; font-size: 17px; }
+    & .gx-x { width: 64px; }
+
+    & .gx-dock { left: calc(6px + var(--sa-l)); right: calc(6px + var(--sa-r)); bottom: calc(6px + var(--sa-b)); width: auto; transform: none; }
+    & .gx-tabs { gap: 4px; padding-left: 6px; overflow-x: auto; scrollbar-width: none; }
+    & .gx-tabs::-webkit-scrollbar { display: none; }
+    & .gx-tab { flex: none; padding: 7px 12px; font-size: 13px; }
+    & .gx-tab[aria-selected="true"] { padding: 9px 16px; font-size: 15px; }
+    & .gx-strip { padding: 8px; }
+    & .gx-cards { gap: 8px; padding-bottom: 4px; scroll-snap-type: x proximity; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+    & .gx-card { flex: 0 0 150px; height: 88px; padding: 7px 9px; border-width: 2px; scroll-snap-align: start; }
+    & .gx-card-name { font-size: 15px; }
+    & .gx-card-price { font-size: 13px; margin-top: 2px; }
+    & .gx-card img { width: 82%; height: 70%; }
+    & .gx-tag { top: 5px; right: 5px; padding: 1px 5px; font-size: 9px; }
+  }
+
+  @media (max-width: 760px) and (max-height: 700px) {
+    & { --panel-h: 236px; }
+  }
+
+  @media (max-height: 560px) and (orientation: landscape) {
+    & { --dock-h: calc(126px + var(--sa-b)); }
+    & .gx-view { top: 6px; }
+    &.has-panel .gx-view { right: calc(280px + var(--sa-r)); bottom: var(--dock-h); }
+    &.has-panel .gx-dock { right: calc(288px + var(--sa-r)); }
+    & .gx-panel { left: auto; right: calc(8px + var(--sa-r)); top: calc(60px + var(--sa-t)); bottom: calc(6px + var(--sa-b)); width: 272px; height: auto; }
+    & .gx-bars { grid-template-columns: 1fr; }
+    & .gx-tab { padding: 6px 11px; }
+    & .gx-tab[aria-selected="true"] { padding: 8px 14px; }
+    & .gx-card { flex-basis: 128px; height: 66px; }
+    & .gx-card img { height: 64%; }
+    & .gx-card-name { font-size: 14px; }
   }
 }
 `;
@@ -119,6 +193,10 @@ export function ensureGxStyle() {
 export function createGarage(cfg) {
   const { tiers, families, getCoins, getCurrentTier, isUnlocked, onEquip, onPurchase, buildPreview } = cfg;
   const hasDev = cfg.hasDevAccess || (() => false);
+  const coarse = !!window.matchMedia?.('(pointer: coarse)').matches;
+  const MAX_DPR = coarse ? 1.5 : 2;
+  const THUMB_W = coarse ? 240 : 360, THUMB_H = Math.round(THUMB_W / 1.8);
+  const MIN_FRAME_MS = coarse ? 28 : 0;
 
   ensureGxStyle();
 
@@ -133,7 +211,7 @@ export function createGarage(cfg) {
     <div class="gx-view"><canvas class="gx-canvas"></canvas><div class="gx-hint">DRAG TO ROTATE · SCROLL TO ZOOM</div></div>
     <button type="button" class="gx-close" aria-label="Close garage">✕</button>
     <div class="gx-topleft">
-      <div class="gx-plate gx-funds"><span class="gx-legend">FUNDS</span><span class="gx-lcd gx-funds-val">0</span></div>
+      <div class="gx-plate gx-funds"><span class="gx-legend">FUNDS</span><span class="gx-lcd gx-funds-val">0</span><button type="button" class="gx-codebtn" aria-label="Enter a code">CODE</button></div>
       <div class="gx-redeem"></div>
     </div>
     <aside class="gx-plate gx-panel" hidden></aside>
@@ -158,17 +236,19 @@ export function createGarage(cfg) {
 
   let isOpen = false, activeFamily = null, selected = null;
   let renderer = null, scene = null, camera = null, resizeObserver = null;
-  let raf = 0, last = 0, shown = null, dragging = false, lastX = 0, lastY = 0, pitch = 0.2, zoom = 1;
+  let raf = 0, last = 0, shown = null, dragging = false, lastX = 0, lastY = 0, pitch = 0.2, zoom = 1, pinchDist = 0;
+  const pointers = new Map();
   const cache = new Map(), thumbs = new Map(), thumbQueue = [], queued = new Set();
   let platMat = null, ringMat = null;
 
   function initGL() {
     if (renderer) return;
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: !coarse, alpha: true });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.1;
     renderer.setClearColor(0x000000, 0);
+    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.1, 600);
     scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x3a3f45, 1.3));
@@ -188,7 +268,7 @@ export function createGarage(cfg) {
     if (!renderer) return;
     const w = view.clientWidth, h = view.clientHeight;
     if (w < 2 || h < 2) return;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -205,9 +285,10 @@ export function createGarage(cfg) {
     const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
     obj.position.set(-c.x, -box.min.y, -c.z);
     const R = Math.max(size.x, size.z) * 0.68;
-    const plat = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 1.04, 0.14, 56), platMat);
+    const seg = coarse ? 36 : 56;
+    const plat = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 1.04, 0.14, seg), platMat);
     plat.position.y = -0.07;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(R * 0.985, 0.04, 8, 72), ringMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(R * 0.985, 0.04, 8, coarse ? 48 : 72), ringMat);
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.005;
     pivot.add(plat, ring);
@@ -240,8 +321,8 @@ export function createGarage(cfg) {
       setShown(e);
       e.pivot.rotation.y = Math.PI + 0.6;
       renderer.setPixelRatio(1);
-      renderer.setSize(360, 200, false);
-      frame(e, 360 / 200, 0.2, 1);
+      renderer.setSize(THUMB_W, THUMB_H, false);
+      frame(e, THUMB_W / THUMB_H, 0.2, 1);
       renderer.render(scene, camera);
       thumbs.set(tier, canvas.toDataURL('image/png'));
       e.pivot.rotation.y = rot;
@@ -283,11 +364,13 @@ export function createGarage(cfg) {
     const list = visibleFamilies();
     tabsEl.innerHTML = list.map((f) =>
       `<button type="button" role="tab" class="gx-tab" data-family="${f.label}" aria-selected="${f.label === currentFamily().label}">${f.label}</button>`).join('');
+    tabsEl.querySelector('[aria-selected="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
 
   function renderCards() {
     const fam = currentFamily();
     const cur = getCurrentTier();
+    const keepScroll = cardsEl.scrollLeft;
     cardsEl.innerHTML = fam.vehicles.map((v) => {
       const t = tiers[v.tier], unlocked = isUnlocked(v.tier), equipped = cur === v.tier;
       const tag = equipped ? '<span class="gx-tag service">IN SERVICE</span>' : unlocked ? '<span class="gx-tag">OWNED</span>' : '';
@@ -296,6 +379,7 @@ export function createGarage(cfg) {
         <span class="gx-card-name">${v.label}</span><span class="gx-card-price">${unlocked ? 'Owned' : coin(t.cost)}</span>${tag}
         <img alt="" ${src ? `src="${src}"` : 'hidden'}></button>`;
     }).join('');
+    cardsEl.scrollLeft = keepScroll;
     queueThumbs(fam);
   }
 
@@ -315,6 +399,7 @@ export function createGarage(cfg) {
     else if (unlocked) { label = `Equip ${found.v.label}`; cls += ' equip'; }
     else if (coins >= tier.cost) label = `Purchase ${found.v.label}`;
     else { label = `Need ${coin(tier.cost - coins)} more`; disabled = true; }
+    const keepScroll = panel.scrollTop;
     panel.innerHTML = `
       <h2 class="gx-ptitle">Vehicle Statistics</h2>
       <div class="gx-grid two">
@@ -327,8 +412,9 @@ export function createGarage(cfg) {
         <div><span class="gx-lbl">PROBES</span><div class="gx-field">${tier.probeCapacity}</div></div>
         <div><span class="gx-lbl">WEIGHT</span><div class="gx-field">${tier.weight}</div></div>
       </div>
-      ${bars}
+      <div class="gx-bars">${bars}</div>
       <div class="gx-actions"><button type="button" class="${cls}" ${disabled ? 'disabled' : ''}>${label}</button><button type="button" class="gx-x" aria-label="Close stats">✕</button></div>`;
+    panel.scrollTop = keepScroll;
   }
 
   function refresh() {
@@ -362,18 +448,47 @@ export function createGarage(cfg) {
     refresh();
   });
   $('.gx-close').addEventListener('click', () => close());
+  $('.gx-codebtn').addEventListener('click', () => {
+    const on = root.classList.toggle('show-code');
+    if (on) root.querySelector('#codeRedeemInput')?.focus();
+  });
 
+  const spread = () => {
+    const [a, b] = [...pointers.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
   canvas.addEventListener('pointerdown', (e) => {
-    dragging = true; lastX = e.clientX; lastY = e.clientY;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     canvas.setPointerCapture(e.pointerId);
+    dragging = pointers.size === 1;
+    lastX = e.clientX; lastY = e.clientY;
+    pinchDist = pointers.size === 2 ? spread() : 0;
   });
   canvas.addEventListener('pointermove', (e) => {
+    const p = pointers.get(e.pointerId);
+    if (!p) return;
+    p.x = e.clientX; p.y = e.clientY;
+    if (pointers.size === 2) {
+      const d = spread();
+      if (pinchDist > 0 && d > 0) zoom = clamp(zoom * pinchDist / d, 0.55, 1.8);
+      pinchDist = d;
+      return;
+    }
     if (!dragging || !shown) return;
     shown.pivot.rotation.y += (e.clientX - lastX) * 0.008;
     pitch = clamp(pitch + (e.clientY - lastY) * 0.004, 0.02, 1.0);
     lastX = e.clientX; lastY = e.clientY;
   });
-  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => { dragging = false; });
+  const endPointer = (e) => {
+    pointers.delete(e.pointerId);
+    pinchDist = 0;
+    dragging = pointers.size === 1;
+    if (dragging) {
+      const p = pointers.values().next().value;
+      lastX = p.x; lastY = p.y;
+    }
+  };
+  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, endPointer);
   root.addEventListener('wheel', (e) => {
     e.stopPropagation();
     zoom = clamp(zoom + e.deltaY * 0.001, 0.55, 1.8);
@@ -386,11 +501,12 @@ export function createGarage(cfg) {
 
   function loop(now) {
     raf = requestAnimationFrame(loop);
+    if (now - last < MIN_FRAME_MS) return;
     const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
     last = now;
     if (thumbQueue.length) renderThumb(thumbQueue.shift());
     if (!shown) return;
-    if (!dragging) shown.pivot.rotation.y += dt * 0.45;
+    if (!dragging && pointers.size === 0) shown.pivot.rotation.y += dt * 0.45;
     frame(shown, camera.aspect, pitch, zoom);
     renderer.render(scene, camera);
   }
@@ -418,9 +534,11 @@ export function createGarage(cfg) {
   function close() {
     if (!isOpen) return;
     isOpen = false;
-    root.classList.remove('open', 'has-panel');
+    root.classList.remove('open', 'has-panel', 'show-code');
     cancelAnimationFrame(raf);
     dragging = false;
+    pointers.clear();
+    pinchDist = 0;
     cfg.onClose?.();
   }
 

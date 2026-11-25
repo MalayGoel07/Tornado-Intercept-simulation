@@ -14,7 +14,14 @@
 // Stencil lettering + inset-border sign plates follow signTex().
 
 const FONT_URL = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=Saira+Stencil+One&display=swap';
-
+const mobileMQ = window.matchMedia?.('(pointer: coarse)');
+const detectMobile = () => Boolean(
+  mobileMQ?.matches ||
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  (navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) <= 1024)
+);
+let MOBILE = detectMobile();
+document.documentElement.classList.toggle('is-mobile', MOBILE);
 const CSS = String.raw`
 #stormHud {
   --steel-800: #1d2327; --galv: #b2b9be; --paper: #e8e5d8; --yellow: #e0b62d; --red: #a8231f;
@@ -108,7 +115,7 @@ const CSS = String.raw`
   .rail-btn .actionGlyph { display: grid; place-items: center; width: 22px; height: 22px; color: var(--galv); }
   .rail-btn:hover .actionGlyph { color: var(--amber); }
   .rail-btn svg { display: block; }
-  #settingsPanel { display:flex; flex-direction:column; gap:10px; min-width:210px; padding:12px; pointer-events:auto; }
+  #settingsPanel { display:flex; flex-direction:column; gap:10px; min-width:210px; max-height:calc(100dvh - 180px); overflow-y:auto; padding:12px; pointer-events:auto; }
   #settingsPanel.hidden { display:none; }
   #settingsPanel label { display:flex; align-items:center; justify-content:space-between; gap:12px; font:500 13px 'Barlow Condensed',sans-serif; }
   #settingsPanel input[type="range"] { width:100%; height:16px; background:transparent; accent-color:#ffb52e; -webkit-appearance:none; appearance:none; }
@@ -320,6 +327,7 @@ const CSS = String.raw`
     background: radial-gradient(circle, transparent 0 56%, rgba(0,0,0,.55) 57% 60%, transparent 61%), conic-gradient(from 30deg, #6e777d, #c4cace, #51595f, #b3b9bd, #4a5258, #bfc5c9, #6e777d);
     box-shadow: 0 8px 18px rgba(0,0,0,.6), inset 0 0 0 2px rgba(0,0,0,.6);
   }
+  #joystick { display: none; }
   #joystick::before { content: ''; position: absolute; inset: 12px; border-radius: 50%; background: radial-gradient(circle at 50% 40%, #1c2226, #090b0c); box-shadow: inset 0 4px 10px #000; }
   #joystickKnob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle at 35% 28%, #5b666d, #232a2e 62%, #0f1214); box-shadow: 0 5px 8px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.28); }
 
@@ -376,11 +384,34 @@ const CSS = String.raw`
     .legend { font-size: 11px; }
   }
   @media (max-width: 640px) {
-    .hud-bc { left: auto; right: calc(10px + var(--safe-r)); transform: none; bottom: calc(150px + var(--safe-b)); }
+    .hud-tc { transform: translateX(-50%) scale(.58); padding: 6px 8px; gap: 4px; }
+    .hud-tr { transform: scale(.64); }
+    .hud-bc { left: 50%; right: auto; transform: translateX(-50%) scale(.6); transform-origin: bottom center; bottom: calc(126px + var(--safe-b)); }
     .dash-side { display: none; }
     .hud-bc > .ignition { min-width: 0; padding: 10px 14px 10px 28px; font-size: 12px; }
     .hud-bc > .ignition::before { left: 10px; width: 8px; height: 8px; }
     .id-plate { min-width: 0; }
+    #joystick { left: calc(12px + var(--safe-l)); bottom: calc(14px + var(--safe-b)); width: 104px; height: 104px; }
+    #joystickKnob { width: 44px; height: 44px; }
+    #brakePedal { right: calc(12px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); width: 70px; height: 102px; }
+    .probe-inventory { bottom: calc(130px + var(--safe-b)); width: min(310px, calc(100vw - 44px)); left: calc(34px + var(--safe-l)); }
+    #probeInventoryTab { bottom: calc(138px + var(--safe-b)); width: 28px; min-height: 62px; }
+    .modal-plate { width: calc(100vw - 16px); max-height: calc(100dvh - 20px); padding: 14px; }
+    #garageList, #probeShopList { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+    .vehicleCard, .probeCard { padding: 12px 10px 10px; }
+    .vehicleCard h3, .probeCard h3 { font-size: 16px; }
+    #settingsPanel { min-width: 185px; max-height: calc(100dvh - 140px); }
+  }
+  @media (max-height: 520px) {
+    .hud-tc { transform: translateX(-50%) scale(.58); }
+    .hud-tr { transform: scale(.6); }
+    .hud-bc { transform: translateX(-50%) scale(.54); bottom: calc(8px + var(--safe-b)); }
+    #joystick { left: calc(12px + var(--safe-l)); bottom: calc(10px + var(--safe-b)); width: 92px; height: 92px; }
+    #joystickKnob { width: 38px; height: 38px; }
+    #brakePedal { right: calc(12px + var(--safe-r)); bottom: calc(10px + var(--safe-b)); width: 62px; height: 88px; }
+    .probe-inventory { bottom: calc(112px + var(--safe-b)); }
+    #probeInventoryTab { bottom: calc(118px + var(--safe-b)); }
+    #settingsPanel { max-height: calc(100dvh - 110px); }
   }
   @media (prefers-reduced-motion: reduce) {
     .tile.lit.warn, .meter[data-level="crit"] .lcd, .meter[data-level="empty"] .lcd, .map-well::before { animation: none; }
@@ -390,6 +421,7 @@ const CSS = String.raw`
 
 @keyframes stormHudLamp { 50% { filter: brightness(.55); } }
 @keyframes stormHudSweep { to { transform: rotate(360deg); } }
+html.is-mobile #stormHud #joystick { display: block; }
 
 /* deployment controls are created from main.js; same status-lamp language as the toggle switches.
    Fallbacks on the vars: these buttons may live outside #stormHud where --paper is not defined. */
@@ -434,6 +466,72 @@ const CSS = String.raw`
 #chaserDeployButton:disabled, #tivDeploymentButton:disabled, #aivDeploymentButton:disabled, #devDeploymentButton:disabled { filter: grayscale(.65) brightness(.7); cursor: not-allowed !important; }
 `;
 
+const EXTRA_CSS = String.raw`
+/* joystick shows on any touch device, even if the JS class is wrong */
+@media (pointer: coarse) { #stormHud #joystick { display:block !important; } }
+
+/* ---------- quick-action stack (engine / lights / deploy / wiper) ---------- */
+#stormHud #quickActions { position:absolute; display:flex; flex-direction:column; gap:6px; width:150px;
+  right:calc(26px + var(--safe-r)); bottom:calc(160px + var(--safe-b)); pointer-events:none; }
+#stormHud #quickActions > button { pointer-events:auto; width:100% !important; min-height:40px !important; margin:0 !important;
+  padding:10px 14px 10px 36px !important; text-align:left;
+  font:700 14px/1.1 'Barlow Condensed','Arial Narrow',sans-serif !important; touch-action:manipulation; }
+
+/* ---------- mobile status strip ---------- */
+#stormHud #mobileStatus { display:none; position:absolute; z-index:1; top:calc(12px + var(--safe-t)); left:calc(60px + var(--safe-l));
+  width:156px; padding:7px 9px; flex-direction:column; gap:5px; pointer-events:none; }
+@media (max-width:900px) { #stormHud #mobileStatus { display:flex; } }
+html.is-mobile #stormHud #mobileStatus { display:flex; }
+#stormHud .ms-row { display:flex; align-items:center; gap:6px; }
+#stormHud .ms-row .legend { width:30px; font-size:10px; }
+#stormHud .ms-track { width:64px; flex:none; height:8px; overflow:hidden; border-radius:2px; background:#050707; border:1px solid #000; }
+#stormHud .ms-track i { display:block; height:100%; width:100%;
+  background:linear-gradient(90deg,#d4261c 0,#d4261c 22%,#f0a21c 34%,#f0cf2a 48%,#66c23e 64%,#66c23e 100%) left / 64px 100% no-repeat; }
+#stormHud #msFuel { background:linear-gradient(180deg,#ffe08a,#e0b62d 55%,#9a7414); }
+#stormHud .ms-row b { width:28px; text-align:right; font:600 12px 'Barlow Condensed',sans-serif; color:var(--amber); }
+#stormHud .ms-row b.ms-coins { width:auto; text-align:left; }
+
+/* ---------- mobile layout ---------- */
+html.is-mobile #stormHud .dash-side, html.is-mobile #stormHud .dash-side-r { display:none; }
+html.is-mobile #stormHud .hud-bc { transform:translateX(-50%) scale(.75); bottom:calc(6px + var(--safe-b)); padding:10px 14px; }
+html.is-mobile #stormHud #joystick { display:block; }
+
+html.is-mobile #stormHud #quickActions { display:grid; grid-template-columns:1fr 1fr; gap:6px; width:240px;
+  right:calc(110px + var(--safe-r)); bottom:calc(10px + var(--safe-b)); }
+html.is-mobile #stormHud #quickActions > button { min-height:38px !important; padding:8px 8px 8px 28px !important; font-size:12px !important; }
+html.is-mobile #stormHud #quickActions > button .deployment-label { white-space:normal; line-height:1.05; }
+html.is-mobile #stormHud #quickActions > button .deployment-lamp,
+html.is-mobile #stormHud #quickActions > button .wLamp { left:10px; }
+
+html.is-mobile #stormHud .rocker { width:44px; height:44px; }
+html.is-mobile #stormHud .rail-btn { min-height:42px; }
+html.is-mobile #stormHud .close-btn { min-height:40px; }
+html.is-mobile #stormHud .probe-inv-deploy, html.is-mobile #stormHud .probe-inv-delete { min-height:34px; }
+html.is-mobile #stormHud #settingsPanel input[type="range"] { height:28px; }
+html.is-mobile #stormHud #hudMenu { max-height:calc(100dvh - 72px - var(--safe-t) - var(--safe-b)); overflow-y:auto; overscroll-behavior:contain; }
+html.is-mobile #stormHud #settingsPanel { max-height:none; overflow:visible; }
+
+@media (max-height:520px) {
+  html.is-mobile #stormHud #brakePedal { width:62px; height:88px; right:calc(12px + var(--safe-r)); }
+  html.is-mobile #stormHud #joystick { width:96px; height:96px; left:calc(14px + var(--safe-l)); bottom:calc(10px + var(--safe-b)); }
+}
+@media (orientation:portrait) {
+  html.is-mobile #stormHud #mobileStatus { top:calc(58px + var(--safe-t)); left:calc(12px + var(--safe-l)); }
+  html.is-mobile #stormHud .hud-bc { left:calc(48px + var(--safe-l)); transform:scale(.55); transform-origin:bottom left; bottom:calc(132px + var(--safe-b)); }
+  html.is-mobile #stormHud #quickActions { grid-template-columns:1fr; width:140px; right:calc(12px + var(--safe-r)); bottom:calc(140px + var(--safe-b)); }
+}
+
+/* ---------- mobile GPU/compositor savings ---------- */
+html.is-mobile #stormHud .map-well::before { mix-blend-mode:normal; opacity:.55; }
+html.is-mobile #stormHud .tile.lit.warn,
+html.is-mobile #stormHud .meter[data-level="crit"] .lcd,
+html.is-mobile #stormHud .meter[data-level="empty"] .lcd { animation:none; }
+html.is-mobile #stormHud .gauge::before, html.is-mobile #stormHud .needle { filter:none; }
+html.is-mobile #stormHud .modal { backdrop-filter:none; background:rgba(2,4,5,.9); }
+html.is-mobile #stormHud .plate::after { display:none; }
+html.is-mobile #stormHud #hudLayer { contain:layout style; }
+`;
+
 const ICON = (paths) => `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const ICONS = {
   garage: ICON('<path d="M3 17v-3.5L5.2 8h13.6L21 13.5V17"/><path d="M3 17h18"/><circle cx="7.5" cy="14.5" r="1"/><circle cx="16.5" cy="14.5" r="1"/>'),
@@ -443,6 +541,11 @@ const ICONS = {
 
 const HTML = String.raw`
 <div id="hudLayer">
+  <div id="mobileStatus" class="plate" aria-hidden="true">
+    <div class="ms-row"><span class="legend">HULL</span><div class="ms-track"><i id="msHull"></i></div><b id="msHullVal">100</b></div>
+    <div class="ms-row"><span class="legend">FUEL</span><div class="ms-track"><i id="msFuel"></i></div><b id="msFuelVal">100</b></div>
+    <div class="ms-row"><span class="legend">©</span><b id="msCoins" class="ms-coins">0</b></div>
+  </div>
 
   <div class="hud-tl">
     <button id="menuToggle" class="rocker" aria-expanded="true" aria-label="Hide menu">×</button>
@@ -529,6 +632,8 @@ const HTML = String.raw`
     </div>
     <i class="tread-lip" aria-hidden="true"></i>
   </section>
+  <div id="quickActions"></div>
+  <div id="joystick" aria-label="Drive joystick"><div id="joystickKnob"></div></div>
   <button id="brakePedal" type="button" aria-label="Brake pedal (hold)" title="Hold to brake">
     <span class="pedal-pad"></span>
     <span class="pedal-label">BRAKE</span>
@@ -728,7 +833,7 @@ function mountHud() {
   }
   const style = document.createElement('style');
   style.id = 'stormHudStyle';
-  style.textContent = CSS;
+  style.textContent = CSS + EXTRA_CSS;
   document.head.appendChild(style);
 
   // 3. markup + generated textures
@@ -811,6 +916,39 @@ function enhance(root) {
   let dev = false;
   try { dev = new URLSearchParams(location.search).has('dev') || localStorage.getItem('stormDev') === '1'; } catch { /* storage blocked */ }
   root.classList.toggle('no-dev', !dev);
+    // ---- mobile status strip ----
+  watch($('healthFill'), () => { $('msHull').style.width = $('healthFill').style.width || '100%'; }, styleOpts);
+  watch($('healthValue'), () => { $('msHullVal').textContent = $('healthValue').textContent; }, textOpts);
+  watch($('fuelFill'), () => { $('msFuel').style.width = $('fuelFill').style.width || '100%'; }, styleOpts);
+  watch($('fuelValue'), () => { $('msFuelVal').textContent = $('fuelValue').textContent; }, textOpts);
+  watch($('coinCount'), () => { $('msCoins').textContent = $('coinCount').textContent; }, textOpts);
+
+  const fsBtn = $('fullscreenButton');
+  if (fsBtn && !(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)) fsBtn.style.display = 'none';
+
+  // ---- live mobile layout ----
+  const qa = $('quickActions'), lights = $('lightsToggleButton'), engine = $('engineToggleButton');
+  const cluster = root.querySelector('.hud-bc'), gaugeEl = root.querySelector('.gauge');
+  const applyMobile = () => {
+    document.documentElement.classList.toggle('is-mobile', MOBILE);
+    if (!qa || !cluster || !gaugeEl || !lights || !engine) return;
+    if (MOBILE) { qa.prepend(lights); qa.prepend(engine); }   // order: engine, lights, deploy, wiper
+    else { cluster.insertBefore(lights, gaugeEl); gaugeEl.after(engine); }
+  };
+  const recheck = () => { const m = detectMobile(); if (m !== MOBILE) { MOBILE = m; applyMobile(); } };
+  window.addEventListener('resize', recheck);
+  window.addEventListener('orientationchange', recheck);
+  mobileMQ?.addEventListener?.('change', recheck);
+  applyMobile();
+
+  if (MOBILE) {
+    $('hudMenu')?.classList.add('hidden');
+    const mt = $('menuToggle');
+    if (mt) { mt.textContent = '☰'; mt.setAttribute('aria-expanded', 'false'); mt.setAttribute('aria-label', 'Show menu'); }
+    probeInventoryPanel?.classList.add('is-collapsed');
+    probeInventoryTab?.setAttribute('aria-expanded', 'false');
+    probeInventoryTab?.setAttribute('aria-label', 'Show probe inventory');
+  }
 }
 
 // ====================================================================================
@@ -819,6 +957,7 @@ function enhance(root) {
 // ====================================================================================
 // Selectors are guesses; run the finder snippet in the console, then put the real ones in.
 const LEGACY_HIDE = [
+  '#touchControls', '#probeButton', '#topBar', '#actionBar', '#bottomLeft', '#bottomRight',
   '[id*="speedo" i]', '[class*="speedo" i]',
   '[id*="nearest" i]', '[class*="nearest" i]',
 ];

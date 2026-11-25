@@ -153,7 +153,7 @@ const SW_BODY = `#include <begin_vertex>
 export function createGroundCover(deps) {
   const { scene, terrainHeightAt, isClear = () => true, getObstacles = () => [], getVehicle, getTornadoes = () => [],
     resolveCircle = () => {}, onStumble = () => {}, onCrush = () => {}, lawnZones = [], worldBounds, seed = 1,
-    getDistanceScale = () => 1 } = deps;
+    getDistanceScale = () => 1, isMobile = false } = deps;
   const CH = 48;
   const group = new THREE.Group(); scene.add(group);
   const U = { uTime: { value: 0 }, uVeh: { value: new THREE.Vector3(0, 0, 0) },
@@ -164,6 +164,9 @@ export function createGroundCover(deps) {
   const maxRange = Math.max(...VARS.map(v => v.range));
   VARS.forEach((v, i) => {
     v.i = i;
+    if (isMobile && (v.kind === 'weed' || v.kind === 'flower' || v.kind === 'pebble')) {
+      v.disabled = true; v.cap = 0; v.mesh = { count: 0, instanceMatrix: { needsUpdate: false } }; return;
+    }
     const geo = v.build();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
     if (!v.rock) {
@@ -224,6 +227,7 @@ export function createGroundCover(deps) {
     }
     const recs = VARS.map(() => []);
     VARS.forEach((v, vi) => {
+      if (v.disabled) return;
       const rnd = mulberry(hashSeed(ci, cj, vi)), cluster = !!v.spread, ctr = [];
       if (cluster) for (let k = 0; k < 4; k++) ctr.push([(ci + rnd()) * CH, (cj + rnd()) * CH]);
       const n = Math.floor(v.dens) + (rnd() < v.dens % 1 ? 1 : 0);
@@ -288,6 +292,7 @@ export function createGroundCover(deps) {
   }
   function rebuild(cx, cz, scale) {
     for (const v of VARS) {
+      if (v.disabled) continue;
       let n = 0; const r2 = (v.range * scale) ** 2;
       for (const c of chunks.values()) {
         for (const r of c.recs[v.i]) {

@@ -168,13 +168,13 @@ export function buildDebrisMaterial(seed = 0) {
 }
 
 // bowl of churned dirt: wide at the ground, narrowing and thinning upward. Sits at y = 0.
-export function createDebrisCloud(seed = 0) {
+export function createDebrisCloud(seed = 0, segments = 48) {
   const pts = [];
   for (let i = 0; i <= 20; i++) {
     const t = i / 20;
     pts.push(new THREE.Vector2(THREE.MathUtils.lerp(DEBRIS_R, 7, Math.pow(t, 0.7)) + 3.5 * Math.sin(Math.PI * t), t * DEBRIS_H));
   }
-  const mesh = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), buildDebrisMaterial(seed));
+  const mesh = new THREE.Mesh(new THREE.LatheGeometry(pts, segments), buildDebrisMaterial(seed));
   mesh.renderOrder = 4;
   return mesh;
 }

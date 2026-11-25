@@ -82,11 +82,11 @@ export function createFarmDestruction(deps) {
   const dust = (p, k) => { if (clock - lastDust > 0.03) { lastDust = clock; spawnDust(p, clamp(k, 0, 1)); } };
 
   // ================================================================= debris pool (rigid bodies)
-  const BOX_CAP = 900;
+  const BOX_CAP = deps.boxCap ?? 900;
   const boxMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 2, 2),
     new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.12 }), BOX_CAP);
   boxMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  boxMesh.frustumCulled = false; boxMesh.castShadow = true; boxMesh.count = 0;
+  boxMesh.frustumCulled = false; boxMesh.castShadow = !deps.isMobile; boxMesh.count = 0;
   { const w = new THREE.Color(1, 1, 1); for (let i = 0; i < BOX_CAP; i++) boxMesh.setColorAt(i, w); }
   scene.add(boxMesh);
   const pieces = [], freeSlots = []; let high = 0, matDirty = false, colorDirty = false;

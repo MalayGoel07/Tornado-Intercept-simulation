@@ -98,6 +98,8 @@ export function createFuelSystem({
   gasPrompt.id = 'gasPrompt';
   gasPrompt.textContent = 'OPEN FUEL SERVICE';
   document.body.appendChild(gasPrompt);
+  gasPrompt.style.cursor = 'pointer';
+  gasPrompt.addEventListener('click', () => { if (nearestStation && !panelOpen) openPanel(); });
 
   const gasPanel = document.createElement('div');
   gasPanel.id = 'gasStationPanel';
@@ -146,21 +148,22 @@ export function createFuelSystem({
 
   const startRefuel = () => { refueling = true; costAccumulator = 0; gasCompleteText.style.display = 'none'; };
   const stopRefuel = () => { refueling = false; };
-  gasRefuelButton.addEventListener('mousedown', startRefuel);
-  gasRefuelButton.addEventListener('mouseup', stopRefuel);
-  gasRefuelButton.addEventListener('mouseleave', stopRefuel);
-  gasRefuelButton.addEventListener('touchstart', e => { e.preventDefault(); startRefuel(); });
-  gasRefuelButton.addEventListener('touchend', stopRefuel);
-  gasRefuelButton.addEventListener('click', () => {
+
+  const fillTank = () => {
     const stats = currentStats(), state = currentState();
     const missing = stats.fuelCapacity - state.fuel;
     if (missing <= .001) return;
     const cost = Math.ceil(missing * stats.fuelPricePerUnit);
-    if (getCoins() >= cost && spendCoins(cost)) {
-      state.fuel = stats.fuelCapacity;
-      gasCompleteText.style.display = 'block';
-    }
-  });
+    if (getCoins() >= cost && spendCoins(cost)) { state.fuel = stats.fuelCapacity; gasCompleteText.style.display = 'block'; }
+  };
+
+  let pressStart = 0;
+  gasRefuelButton.addEventListener('mousedown', startRefuel);
+  gasRefuelButton.addEventListener('mouseup', stopRefuel);
+  gasRefuelButton.addEventListener('mouseleave', stopRefuel);
+  gasRefuelButton.addEventListener('touchstart', e => { e.preventDefault(); pressStart = performance.now(); startRefuel(); });
+  gasRefuelButton.addEventListener('touchend', () => { stopRefuel(); if (performance.now() - pressStart < 250) fillTank(); });
+  gasRefuelButton.addEventListener('click', fillTank);
 
   window.addEventListener('keydown', e => {
     if (e.code !== 'KeyF') return;
