@@ -301,7 +301,7 @@ const SCREEN_SHAKE_CORE_BOOST = 5;
 const SCREEN_SHAKE_BY_CLASS = {EF1: 0.5,EF2: 0.75,EF3: 1,EF4: 1.25,EF5: 1.5, EF6:3};
 const renderer = new THREE.WebGLRenderer({ antialias: !IS_MOBILE, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_MOBILE ? 2 : 3));
+renderer.setPixelRatio(IS_MOBILE ? 2 : Math.min(window.devicePixelRatio, 3));
 const ANISO = IS_MOBILE ? 2 : renderer.capabilities.getMaxAnisotropy();
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -7589,7 +7589,7 @@ const renderDistanceValue = document.getElementById('renderDistanceValue');
 let shadowOverride = IS_MOBILE && savedSettings.shadows === undefined ? false : true;
 function applyGraphicsQuality(quality) {
   const preset = GRAPHICS_QUALITY[quality] || GRAPHICS_QUALITY.high;
-  const pixelRatio = Math.min(window.devicePixelRatio || 1,IS_MOBILE ? Math.min(2, preset.maxPixelRatio) : preset.maxPixelRatio, adaptivePR);
+  const pixelRatio = IS_MOBILE ? 2 : Math.min(window.devicePixelRatio || 1, 3);
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = shadowOverride === null ? preset.shadows : shadowOverride;
@@ -9864,7 +9864,7 @@ let lastFrameTime = 0;
 const adaptive = { on: IS_MOBILE, warm: 4, sum: 0, frames: 0, good: 0, level: -1 };
 function basePixelRatio() {
   const preset = GRAPHICS_QUALITY[graphicsQuality] || GRAPHICS_QUALITY.high;
-  return Math.min(window.devicePixelRatio || 1, IS_MOBILE ? Math.min(2, preset.maxPixelRatio) : preset.maxPixelRatio);
+  return IS_MOBILE ? 2 : Math.min(window.devicePixelRatio || 1, 3);
 }
 function setRenderScale(pr) {
   adaptivePR = pr;
