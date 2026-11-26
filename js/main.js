@@ -9,6 +9,8 @@ import { FilmPass } from 'three/addons/postprocessing/FilmPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { toCreasedNormals, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createCockpit } from './cockpit.js';
+import { createRadarCockpit } from './radarCockpit.js';
 import { createFarmDestruction } from './farmDestruction.js';
 import { createHouseDestruction } from './houseDestruction.js';
 import { createGroundCover } from './groundcover.js';
@@ -7703,6 +7705,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyZ') wiperButton.click();
   if (e.code === 'KeyG') lightsToggleButton?.click();
   if (e.code === 'KeyM') stormRadar.toggle();
+  if (e.code === 'KeyV') toggleFirstPerson();
 });
 window.addEventListener('keyup', (e) => {
   if (!gameReady) return;
@@ -9567,6 +9570,101 @@ window.addEventListener('wheel', (event) => {
   cameraDistance += event.deltaY * ZOOM_SPEED;
   cameraDistance = THREE.MathUtils.clamp(cameraDistance,MIN_CAMERA_DISTANCE,MAX_CAMERA_DISTANCE);
 });
+
+// ---------- first-person (in-vehicle) camera + cockpit ----------
+let firstPerson = false;
+const FP_CFG_DEFAULT = { eye: [-0.45, 2.2, -0.5], left: -0.8, right: 1.7, roof: 0.55 };
+const FP_CFG = {
+  [VEHICLE_TIER_INDEX.SEDAN]:       { eye: [-0.5, 1.75, -0.1],  left: -0.7,  right: 1.6, roof: 0.4 },
+  [VEHICLE_TIER_INDEX.PROBE_TRUCK]: { eye: [-0.48, 2.5, -0.45], left: -0.55, right: 1.5, roof: 0.5 },
+  [VEHICLE_TIER_INDEX.AIV]:         { eye: [-0.55, 2.2, -0.55], left: -0.85, right: 2.0, roof: 0.5 },
+  [VEHICLE_TIER_INDEX.TIV]:         { eye: [-0.55, 2.2, -0.55], left: -0.85, right: 2.0, roof: 0.5 },
+  [VEHICLE_TIER_INDEX.DOW6]:        { eye: [-0.48, 2.55, -0.6], left: -0.8,  right: 1.9, roof: 0.5 },
+  [RAX_TIER_INDEX]:                 { eye: [-0.48, 2.55, -0.6], left: -0.8,  right: 1.9, roof: 0.5 },
+};
+const fpCfg = () => FP_CFG[currentTierIndex] || FP_CFG_DEFAULT;
+const _fpEye = new THREE.Vector3(), _fpLook = new THREE.Vector3();
+const cockpitOpts = {
+  minimapCanvas, isMobile: IS_MOBILE,
+  dropsCanvas: windowDrops.canvas,
+  dustCanvas: windDust.canvas,
+  crackCanvas,
+  getDustFogOpacity: windDust.getFogOpacity,
+  isDustActive: windDust.isDustActive,
+};
+const cockpit = createCockpit(cockpitOpts);
+const radarCockpit = createRadarCockpit(cockpitOpts);
+const activeCockpit = () => (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 || currentTierIndex === RAX_TIER_INDEX) ? radarCockpit : cockpit;
+vehicleGroup.add(cockpit.group);
+vehicleGroup.add(radarCockpit.group);
+
+let povToggleButton = document.getElementById('povToggleButton');
+if (!povToggleButton) {
+  povToggleButton = document.createElement('button');
+  povToggleButton.id = 'povToggleButton';
+  povToggleButton.type = 'button';
+  povToggleButton.className = 'ignition';
+  povToggleButton.innerHTML = '<span class="deployment-label"></span>';
+  (document.getElementById('quickActions') || document.body).appendChild(povToggleButton);
+}
+function updatePovButton() {
+  povToggleButton.classList.toggle('is-on', firstPerson);
+  povToggleButton.setAttribute('aria-pressed', String(firstPerson));
+  povToggleButton.querySelector('.deployment-label').textContent = firstPerson ? 'POV: INSIDE' : 'POV: OUTSIDE';
+}
+function toggleFirstPerson() {
+  firstPerson = !firstPerson;
+  document.documentElement.classList.toggle('is-fp', firstPerson);
+  camera.near = firstPerson ? 0.05 : 0.5;
+  camera.updateProjectionMatrix();
+  cameraYaw = 0; cameraPitch = 0.3;
+  const ac = activeCockpit();
+  cockpit.show(firstPerson && ac === cockpit, fpCfg());
+  radarCockpit.show(firstPerson && ac === radarCockpit, fpCfg());
+  windowDrops.setDomVisible(!firstPerson);
+  windDust.setDomVisible(!firstPerson);
+  wiperEl.style.display = firstPerson ? 'none' : '';
+  crackCanvas.style.visibility = firstPerson ? 'hidden' : 'visible';
+  if (!firstPerson) { vehicleStyleGroups[currentTierIndex].visible = true; renderer.domElement.style.cursor = 'grab'; }
+  updatePovButton();
+}
+// ---------- cockpit switches: click / tap them in first person ----------
+const cockpitRay = new THREE.Raycaster();
+const _cockpitNdc = new THREE.Vector2();
+function pickCockpitAction(clientX, clientY) {
+  _cockpitNdc.set((clientX / window.innerWidth) * 2 - 1, -(clientY / window.innerHeight) * 2 + 1);
+  cockpitRay.setFromCamera(_cockpitNdc, camera);
+  return activeCockpit().pick(cockpitRay);
+}
+function runCockpitAction(action) {
+  switch (action) {
+    case 'engine': toggleEngine(); break;
+    case 'lights': lightsToggleButton?.click(); break;
+    case 'deploy': pressDeployButton(); break;
+    case 'wiper': wiperButton.click(); break;
+    case 'map': stormRadar.toggle(); break;
+    case 'pov': toggleFirstPerson(); break;
+  }
+}
+let fpTap = null;
+canvasEl.addEventListener('pointerdown', (e) => {
+  if (firstPerson) fpTap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), btn: e.button, type: e.pointerType };
+});
+canvasEl.addEventListener('pointerup', (e) => {
+  if (!firstPerson || !fpTap || fpTap.id !== e.pointerId) return;
+  const tap = fpTap; fpTap = null;
+  if (tap.type === 'mouse' && tap.btn !== 0) return;                    // right-drag is camera look
+  if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 8 || performance.now() - tap.t > 500) return;  // a drag, not a tap
+  const action = pickCockpitAction(e.clientX, e.clientY);
+  if (action) runCockpitAction(action);
+});
+canvasEl.addEventListener('pointermove', (e) => {
+  if (!firstPerson || e.pointerType !== 'mouse' || cameraDragging) return;
+  canvasEl.style.cursor = pickCockpitAction(e.clientX, e.clientY) ? 'pointer' : 'grab';
+});
+povToggleButton.addEventListener('click', toggleFirstPerson);
+updatePovButton();
+
 function updateCamera(dt) {
   const cameraAngle = vehicle.heading + cameraYaw;
   const horizontalDistance = Math.cos(cameraPitch) * cameraDistance;
@@ -9601,19 +9699,51 @@ function updateCamera(dt) {
     const shake = SCREEN_SHAKE_STRENGTH * Math.min(shakeAmount, 1);
     cameraShakeOffset.set(THREE.MathUtils.randFloatSpread(shake), THREE.MathUtils.randFloatSpread(shake), THREE.MathUtils.randFloatSpread(shake));
   }
-  const targetFov = 65 + THREE.MathUtils.clamp(Math.abs(vehicle.velocity) / VEHICLE_TIERS[currentTierIndex].speed, 0, 1) * 8 + impactShake * 3;
+  const targetFov = 65 + THREE.MathUtils.clamp(Math.abs(vehicle.velocity) / VEHICLE_TIERS[currentTierIndex].speed, 0, 1) * 8 + impactShake * (firstPerson ? 0.6 : 3);
   if (Math.abs(camera.fov - targetFov) > 0.01) {
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-4 * dt));
     camera.updateProjectionMatrix();
   }
-  camera.position.copy(cameraBasePosition);
-  camera.position.add(cameraShakeOffset);
-  const shakenGroundY = Math.max(
-    terrainHeightAt(camera.position.x, camera.position.z),
-    getDrivingSurfaceY(camera.position.x, camera.position.z, vehicle.position.y)
-  );
-  camera.position.y = Math.max(camera.position.y, shakenGroundY + 1.2);
-  camera.lookAt(vehicle.position.x, vehicle.position.y + 1, vehicle.position.z);
+  if (firstPerson) {
+  const cfg = fpCfg();
+  const ac = activeCockpit();
+  vehicleStyleGroups[currentTierIndex].visible = false;       // body is hollow, so show only the cockpit
+  cockpit.show(ac === cockpit, cfg);
+  radarCockpit.show(ac === radarCockpit, cfg);
+  ac.update(dt, {
+    steer: wheelSteerVisual / 0.55,
+    speedFrac: Math.abs(vehicle.velocity) / VEHICLE_TIERS[currentTierIndex].speed,
+    throttle: (keys['KeyW'] || keys['ArrowUp'] || virtualInput.forward > 0.1) && engineStarted ? 1 : 0,
+    brake: (brakePedalHeld || keys['KeyS'] || keys['ArrowDown'] || keys['ShiftLeft']) ? 1 : 0,
+    engine: engineStarted, lights: vehicleLightsOn,
+    fuel: fuelSystem.getTierFuel(currentTierIndex) / (VEHICLE_TIERS[currentTierIndex].fuelCapacity || 1),
+    health: vehicle.health / vehicle.maxHealth, night: nightFactor,
+    engine: engineStarted, lights: vehicleLightsOn,
+    wiper: wiperMode,
+    wiperAngle,
+    crackActive: crack.active,
+    deploy: getCurrentDeploymentState(),
+    deployAvailable: tivDeploymentButton.style.display !== 'none',
+  });
+  vehicleGroup.updateMatrixWorld(true);
+  _fpEye.set(...cfg.eye).applyMatrix4(vehicleGroup.matrixWorld);
+  camera.position.copy(_fpEye).addScaledVector(cameraShakeOffset, 0.08);
+  cameraBasePosition.copy(camera.position);
+  const yaw = vehicle.heading + cameraYaw;
+  const lookPitch = THREE.MathUtils.clamp(0.3 - cameraPitch, -0.8, 0.8);
+  _fpLook.set(Math.sin(yaw) * Math.cos(lookPitch), Math.sin(lookPitch), Math.cos(yaw) * Math.cos(lookPitch));
+  camera.lookAt(camera.position.x + _fpLook.x * 10, camera.position.y + _fpLook.y * 10, camera.position.z + _fpLook.z * 10);
+}
+   else {
+    camera.position.copy(cameraBasePosition);
+    camera.position.add(cameraShakeOffset);
+    const shakenGroundY = Math.max(
+      terrainHeightAt(camera.position.x, camera.position.z),
+      getDrivingSurfaceY(camera.position.x, camera.position.z, vehicle.position.y)
+    );
+    camera.position.y = Math.max(camera.position.y, shakenGroundY + 1.2);
+    camera.lookAt(vehicle.position.x, vehicle.position.y + 1, vehicle.position.z);
+  }
 }
 const TREE_RENDER_DISTANCE=200;
 const BUILDING_LOD_DISTANCE=200;
@@ -10068,6 +10198,7 @@ function animate() {
   }
 
   updateCamera(dt);
+  if (firstPerson) activeCockpit().renderMirror(renderer, scene, vehicleGroup);
   if (renderer.shadowMap.enabled) {
     shadowRefreshTimer += dt;
     if (shadowRefreshTimer >= SHADOW_REFRESH_INTERVAL) {

@@ -20,4 +20,7 @@ players_collection = db["players"]
 
 
 def ensure_indexes():
-    players_collection.create_index("userId", unique=True)
+    try:
+        players_collection.create_index("userId", unique=True)
+    except Exception as exc:
+        print(f"[WARNING] Could not connect to MongoDB to ensure indexes: {exc}")

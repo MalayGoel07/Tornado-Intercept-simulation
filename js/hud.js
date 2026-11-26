@@ -476,7 +476,8 @@ const EXTRA_CSS = String.raw`
 #stormHud #quickActions > button { pointer-events:auto; width:100% !important; min-height:40px !important; margin:0 !important;
   padding:10px 14px 10px 36px !important; text-align:left;
   font:700 14px/1.1 'Barlow Condensed','Arial Narrow',sans-serif !important; touch-action:manipulation; }
-
+/* desktop: quick actions live inside the dashboard, between ENGINE and the funds/fuel panel */
+#stormHud .hud-bc > #quickActions { position:static; width:150px; right:auto; bottom:auto; align-self:center; }
 /* ---------- mobile status strip ---------- */
 #stormHud #mobileStatus { display:none; position:absolute; z-index:1; top:calc(12px + var(--safe-t)); left:calc(60px + var(--safe-l));
   width:156px; padding:7px 9px; flex-direction:column; gap:5px; pointer-events:none; }
@@ -530,6 +531,12 @@ html.is-mobile #stormHud .gauge::before, html.is-mobile #stormHud .needle { filt
 html.is-mobile #stormHud .modal { backdrop-filter:none; background:rgba(2,4,5,.9); }
 html.is-mobile #stormHud .plate::after { display:none; }
 html.is-mobile #stormHud #hudLayer { contain:layout style; }
+
+/* ---------- first-person: dashboard, map and quick actions live in the cockpit ---------- */
+html.is-fp #stormHud .hud-bc,
+html.is-fp #stormHud .hud-tr,
+html.is-fp #stormHud #quickActions,
+html.is-fp #stormHud #mobileStatus { display: none !important; }
 `;
 
 const ICON = (paths) => `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
@@ -559,7 +566,8 @@ const HTML = String.raw`
       <button id="fullscreenButton" class="rail-btn" aria-label="Enter fullscreen"><span class="actionGlyph">${ICONS.screen}</span><span class="rail-cap">Screen</span></button>
       <button id="settingsButton" class="rail-btn" aria-label="Open settings" aria-expanded="false"><span class="actionGlyph" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span class="rail-cap">Settings</span></button>
       <section id="settingsPanel" class="plate hidden" aria-label="Settings">
-        <div class="setting-row"><label for="graphicsQuality"><span>Graphics quality</span></label><select id="graphicsQuality" aria-label="Graphics quality"><option value="low">Low</option><option value="mid">Mid</option><option value="high">High</option></select></div>
+        <div class="setting-row"><label for="graphicsQuality"><span>Graphics quality</span></label><select id="graphicsQuality" aria-label="Graphics quality"><option value="low">Low</option><option value="mid">Mid</option><option value="high">High</option><option value="ultra">Ultra</option></select></div>
+<div class="setting-row"><label for="detailLevel"><span>Detail level</span></label><select id="detailLevel" aria-label="Detail level"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option></select></div>
         <label><span>Shadows</span><input id="shadowsToggle" type="checkbox" checked></label>
         <label><span>SSAO</span><input id="ssaoToggle" type="checkbox"></label>
         <label><span>Bloom</span><input id="bloomToggle" type="checkbox" checked></label>
@@ -929,12 +937,19 @@ function enhance(root) {
   // ---- live mobile layout ----
   const qa = $('quickActions'), lights = $('lightsToggleButton'), engine = $('engineToggleButton');
   const cluster = root.querySelector('.hud-bc'), gaugeEl = root.querySelector('.gauge');
-  const applyMobile = () => {
-    document.documentElement.classList.toggle('is-mobile', MOBILE);
-    if (!qa || !cluster || !gaugeEl || !lights || !engine) return;
-    if (MOBILE) { qa.prepend(lights); qa.prepend(engine); }   // order: engine, lights, deploy, wiper
-    else { cluster.insertBefore(lights, gaugeEl); gaugeEl.after(engine); }
-  };
+  const hudLayer = $('hudLayer'), dashR = root.querySelector('.dash-side-r');
+const applyMobile = () => {
+  document.documentElement.classList.toggle('is-mobile', MOBILE);
+  if (!qa || !cluster || !gaugeEl || !lights || !engine) return;
+  if (MOBILE) {
+    hudLayer.appendChild(qa);                       // floating stack again
+    qa.prepend(lights); qa.prepend(engine);         // order: engine, lights, deploy, wiper, POV
+  } else {
+    cluster.insertBefore(lights, gaugeEl);
+    gaugeEl.after(engine);
+    cluster.insertBefore(qa, dashR);                // deploy / wiper / POV go in the dashboard
+  }
+};
   const recheck = () => { const m = detectMobile(); if (m !== MOBILE) { MOBILE = m; applyMobile(); } };
   window.addEventListener('resize', recheck);
   window.addEventListener('orientationchange', recheck);

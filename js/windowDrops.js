@@ -140,5 +140,5 @@ export function createWindowDrops(parent){
       g.drawImage(spr,d.x-d.r,d.y-d.r*st,d.r*2,d.r*2*st);
     }
   }
-  return {update,resize,wipe};
+  return {update,resize,wipe,canvas:cv,setDomVisible:(on)=>{cv.style.display=on?'block':'none';}};
 }
