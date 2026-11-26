@@ -1383,9 +1383,33 @@ function drawIndustrialIcon(c, x, y, r) {
       if (panelTimer >= 0.2) { panelTimer = 0; updatePanel(); }
     }
   }
-
+    // ---- live data feed for the cockpit monitors ----
+  const snapshot = {
+    time: 0, sweepPeriod: CFG.sweepPeriod, worldBounds, imageSize: M,
+    vehicle: { x: 0, z: 0, heading: 0 }, stations, contacts, cells: [],
+    cloudCanvas: cloudOut, overloaded: false, stationName: 'VEHICLE', cloudColor, windColor
+  };
+  function getSnapshot() {
+    snapshot.time = time;
+    snapshot.vehicle.x = vehicle.position.x; snapshot.vehicle.z = vehicle.position.z; snapshot.vehicle.heading = vehicle.heading;
+    snapshot.cells = detectedCells; snapshot.overloaded = overloaded;
+    snapshot.stationName = cfg.getStationName ? cfg.getStationName() : 'VEHICLE';
+    return snapshot;
+  }
+  function getWindCanvas() {
+    if (windStale) { palettize(windSrcImg, windOutCtx, WIND_LUT); windStale = false; }
+    return windOut;
+  }
+  const weatherSample = { cloud: 0, wind: 0, u: 0, v: 0 };   // shared object: read it immediately
+  function sampleWeather(x, z) {
+    const i = sampleGrid(x, z);
+    if (i < 0) return null;
+    weatherSample.cloud = cloudBuf[i]; weatherSample.wind = windBuf[i]; weatherSample.u = windU[i]; weatherSample.v = windV[i];
+    return weatherSample;
+  }
   return {
     update, toggle, open: openRadar, close, isOpen: () => open, setMode,
+    getSnapshot, getWindCanvas, sampleWeather,
     drawMinimapWeather, drawMinimapContacts,
     getContacts: () => contacts,
     // Gas stations / repair shops: pass [{x, z}] (world coords). They always show, radar range doesn't hide known map data.

@@ -9593,7 +9593,7 @@ const cockpitOpts = {
   isDustActive: windDust.isDustActive,
 };
 const cockpit = createCockpit(cockpitOpts);
-const radarCockpit = createRadarCockpit(cockpitOpts);
+const radarCockpit = createRadarCockpit({ ...cockpitOpts, radar: () => stormRadar });
 const activeCockpit = () => (currentTierIndex === VEHICLE_TIER_INDEX.DOW6 || currentTierIndex === RAX_TIER_INDEX) ? radarCockpit : cockpit;
 vehicleGroup.add(cockpit.group);
 vehicleGroup.add(radarCockpit.group);
