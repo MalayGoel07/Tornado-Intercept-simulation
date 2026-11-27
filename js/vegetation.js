@@ -402,7 +402,8 @@ export function createVegetation(deps) {
   const {
     scene, renderer, terrain, terrainHeightAt, isPositionClear, getTornadoes, getCamera, getVehicle, getLights,
     lawnZones = [], getRain = () => 0, getDistanceScale = () => 1, worldBounds,
-    maxTrees = 1500, respawnMinDistance = 700, respawnInterval = 120, enableGrass = true
+    maxTrees = 1500, respawnMinDistance = 700, respawnInterval = 120, enableGrass = true,
+    isGrassEnabled = () => enableGrass
   } = deps;
 
   const group = new THREE.Group();
@@ -765,7 +766,7 @@ export function createVegetation(deps) {
   }
 
   function initGrass() {
-    if (!enableGrass || grass.ready || !terrain.isBaked()) return false;
+    if (!isGrassEnabled() || grass.ready || !terrain.isBaked()) return false;
     const d = terrain.getGrassData();
     gTerrain.uHeightTex.value = d.heightTex;
     gTerrain.uMaskTex.value = d.maskTex;
@@ -812,8 +813,9 @@ export function createVegetation(deps) {
 
   const _sunDir = new THREE.Vector3();
   function updateGrass(dt) {
-    if (!enableGrass) return;
+    if (!isGrassEnabled()) { grassGroup.visible = false; return; }
     if (!grass.ready && !initGrass()) return;
+    grassGroup.visible = true;
     const cam = getCamera().position, veh = getVehicle(), L = getLights(), k = grass.lightScale;
     const scale = getDistanceScale();
     gU.uCam.value.copy(cam);

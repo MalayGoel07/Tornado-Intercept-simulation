@@ -153,7 +153,7 @@ const SW_BODY = `#include <begin_vertex>
 export function createGroundCover(deps) {
   const { scene, terrainHeightAt, isClear = () => true, getObstacles = () => [], getVehicle, getTornadoes = () => [],
     resolveCircle = () => {}, onStumble = () => {}, onCrush = () => {}, lawnZones = [], worldBounds, seed = 1,
-    getDistanceScale = () => 1, isMobile = false } = deps;
+    getDistanceScale = () => 1, isMobile = false, getQuality = () => 'high' } = deps;
   const CH = 48;
   const group = new THREE.Group(); scene.add(group);
   const U = { uTime: { value: 0 }, uVeh: { value: new THREE.Vector3(0, 0, 0) },
@@ -228,6 +228,7 @@ export function createGroundCover(deps) {
     const recs = VARS.map(() => []);
     VARS.forEach((v, vi) => {
       if (v.disabled) return;
+      if (!isKindEnabledByQuality(v.kind)) return;
       const rnd = mulberry(hashSeed(ci, cj, vi)), cluster = !!v.spread, ctr = [];
       if (cluster) for (let k = 0; k < 4; k++) ctr.push([(ci + rnd()) * CH, (cj + rnd()) * CH]);
       const n = Math.floor(v.dens) + (rnd() < v.dens % 1 ? 1 : 0);
@@ -275,6 +276,7 @@ export function createGroundCover(deps) {
 
   // ---------------------------------------------------------------- stream + rebuild
   let lastCX = 1e9, lastCZ = 1e9, needRebuild = true, streamTimer = 99;
+  let populated = false, burstTicks = 0;
   function ensure(cx, cz, scale, budget) {
     const R = maxRange * scale + CH, i0 = Math.floor((cx - R) / CH), i1 = Math.floor((cx + R) / CH), j0 = Math.floor((cz - R) / CH), j1 = Math.floor((cz + R) / CH);
     const missing = [];
@@ -290,9 +292,34 @@ export function createGroundCover(deps) {
       chunks.delete(k); needRebuild = true;
     }
   }
-  function rebuild(cx, cz, scale) {
+  function regenerateAll() {
+    for (const c of chunks.values()) for (const list of c.recs) for (const r of list) { r.dead = true; r.slot = -1; }
+    chunks.clear(); crushed.clear();
+    burstTicks = 25;
+    needRebuild = true;
+  }
+  let currentQuality = getQuality();
+  function isKindEnabledByQuality(kind) {
+    if (kind === 'pebble' || kind === 'rock' || kind === 'boulder') return true;
+    if (currentQuality === 'low') return false;
+    if (currentQuality === 'mid') return kind === 'bush' || kind === 'flower';
+    return true;
+  }
+  function setQuality(q) {
+    const prev = currentQuality;
+    currentQuality = q || 'high';
     for (const v of VARS) {
       if (v.disabled) continue;
+      v.mesh.visible = isKindEnabledByQuality(v.kind);
+    }
+    if (populated && prev !== currentQuality) regenerateAll();
+    needRebuild = true;
+  }
+  setQuality(currentQuality);
+
+  function rebuild(cx, cz, scale) {
+    for (const v of VARS) {
+      if (v.disabled || !isKindEnabledByQuality(v.kind)) { v.mesh.count = 0; continue; }
       let n = 0; const r2 = (v.range * scale) ** 2;
       for (const c of chunks.values()) {
         for (const r of c.recs[v.i]) {
@@ -330,6 +357,7 @@ export function createGroundCover(deps) {
     for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) {
       const c = chunks.get(key(i, j)); if (!c) continue;
       for (const list of c.recs) for (const r of list) {
+        if (!isKindEnabledByQuality(r.v.kind)) continue;
         const dx = r.x - px, dz = r.z - pz;
         if (Math.abs(dx) > reach || Math.abs(dz) > reach) continue;
         const v = r.v, lf = dx * fx + dz * fz, lr = dx * rx + dz * rz;
@@ -438,7 +466,7 @@ export function createGroundCover(deps) {
     U.uVeh.value.set(cx, cz, clamp(0.3 + Math.abs(veh.velocity || 0) / 15, 0, 1));
     tornadoUniforms(cx, cz);
     streamTimer += dt;
-    if (streamTimer > 0.12) { streamTimer = 0; ensure(cx, cz, scale, 2); }
+    if (streamTimer > 0.12) { streamTimer = 0; ensure(cx, cz, scale, burstTicks-- > 0 ? 40 : 2); }
     if (needRebuild || Math.hypot(cx - lastCX, cz - lastCZ) > 10) rebuild(cx, cz, scale);
     interact(dt);
     recover(dt);
@@ -448,6 +476,7 @@ export function createGroundCover(deps) {
     const veh = getVehicle(), s = getDistanceScale();
     ensure(veh.position.x, veh.position.z, s, 9999);
     rebuild(veh.position.x, veh.position.z, s);
+    populated = true;
   }
-  return { group, update, populate, stats: () => ({ chunks: chunks.size, crushed: crushed.size, instances: VARS.reduce((n, v) => n + v.mesh.count, 0) }) };
+  return { group, update, populate, setQuality, stats: () => ({ chunks: chunks.size, crushed: crushed.size, instances: VARS.reduce((n, v) => n + v.mesh.count, 0) }) };
 }

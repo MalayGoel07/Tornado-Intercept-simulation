@@ -3116,11 +3116,12 @@ function updateLargeDebris(dt) {
 }
 const STREETLIGHT_FLIGHT_SPEED_BY_CLASS = { EF1: 8, EF2: 15, EF3: 25, EF4: 40, EF5: 60, EF6: 90 };
 const STREETLIGHT_LIFT_BY_CLASS = { EF1: 10, EF2: 20, EF3: 40, EF4: 60, EF5: 80, EF6: 115 };
-const STREETLIGHT_FLIGHT_DURATION = 5;
+const STREETLIGHT_LIE_TIME = 20;
 function breakStreetLamp(lamp, tornado) {
   if (!lamp.userData.active || lamp.userData.flight) return;
   wakeTransforms(lamp);
   const basePosition = lamp.getWorldPosition(new THREE.Vector3());
+  scene.attach(lamp);
   const windOffset = basePosition.clone().sub(tornado.group.position);
   windOffset.y = 0;
   const radialDirection = windOffset.lengthSq() > 0.001 ? windOffset.normalize() : new THREE.Vector3(1, 0, 0);
@@ -3129,7 +3130,8 @@ function breakStreetLamp(lamp, tornado) {
   const liftSpeed = STREETLIGHT_LIFT_BY_CLASS[tornado.class.name] || 8;
   lamp.userData.active = false;
   lamp.userData.flight = {
-    life: STREETLIGHT_FLIGHT_DURATION,
+    grounded: false,
+    life: STREETLIGHT_LIE_TIME,
     velocity: radialDirection.clone().multiplyScalar(flightSpeed).addScaledVector(tangentialDirection, flightSpeed * 0.3).add(new THREE.Vector3(THREE.MathUtils.randFloatSpread(2), liftSpeed, THREE.MathUtils.randFloatSpread(2))),
     spin: new THREE.Vector3(THREE.MathUtils.randFloatSpread(7), THREE.MathUtils.randFloatSpread(7), THREE.MathUtils.randFloatSpread(7)),
     tornado
@@ -3141,9 +3143,26 @@ function updateStreetLamps(dt){
   const doVis = lampVisTimer >= 0.2;
   if (doVis) lampVisTimer = 0;
   const p = vehicleGroup.position;
-  for (const lamp of streetLamps) {
-    const ud = lamp.userData, f = ud.flight;
-    if (f) { /* unchanged */ continue; }
+  for (let i = streetLamps.length - 1; i >= 0; i--) {
+    const lamp = streetLamps[i], ud = lamp.userData, f = ud.flight;
+    if (f) {
+      if (!f.grounded) {
+        f.velocity.y -= 9.8 * dt;
+        lamp.position.addScaledVector(f.velocity, dt);
+        lamp.rotation.x += f.spin.x * dt; lamp.rotation.y += f.spin.y * dt; lamp.rotation.z += f.spin.z * dt;
+        const gy = terrainHeightAt(lamp.position.x, lamp.position.z) + 0.2;
+        if (lamp.position.y <= gy) {
+          lamp.position.y = gy;
+          if (f.velocity.y < -3) { f.velocity.y *= -0.25; f.velocity.x *= 0.5; f.velocity.z *= 0.5; f.spin.multiplyScalar(0.4); }
+          else { f.grounded = true; lamp.rotation.set(0, lamp.rotation.y, 1.45); }
+        }
+      } else if ((f.life -= dt) <= 0) {
+        scene.remove(lamp);
+        lamp.traverse(o => o.geometry?.dispose());
+        streetLamps.splice(i, 1);
+      }
+      continue;
+    }
     if (!ud.active || !doVis) continue;
     const dx = ud.wx - p.x, dz = ud.wz - p.z;
     lamp.visible = dx * dx + dz * dz <= (STREETLIGHT_RENDER_DISTANCE * renderDistanceMultiplier) ** 2;
@@ -4201,7 +4220,15 @@ if (!userId) {
   throw new Error('Missing player uid');
 }
 let playerSaveLoaded = false;
-const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')).then((save) => {
+let coins = 2000;
+let redeemedCodes = [];
+try { redeemedCodes = JSON.parse(localStorage.getItem('redeemedCodes') || '[]'); } catch (err) { redeemedCodes = []; }
+const devSidebarTab=document.getElementById('devSidebarTab');
+const devSidebar=document.getElementById('devSidebar');
+const devEf6Button=document.getElementById('devEf6Button');
+const devTornadoButtons = document.getElementById('devTornadoButtons');
+const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')).then(
+  (save) => {
 
     coins = save.money;
 
@@ -4268,8 +4295,8 @@ const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')
     if (needsTierIndexMigration) queueSave(userId, snapshotForSave);
     playerSaveLoaded = true;
 
-}).catch((err) => {
-
+  },
+  (err) => {
     console.warn(
         'Could not load save:',
         err
@@ -4278,10 +4305,9 @@ const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')
     window.location.replace(
         '../index.html'
     );
+  }
+);
 
-});
-
-let coins = 2000;
 const CHASER_DEPLOY_TIME = 5;
 const DOW6_STABILIZER_LIFT = 0.13;
 function getDOW6StabilizerLift(progress) {
@@ -4324,6 +4350,13 @@ const rotatingBeaconSources = [];
 const ROTATING_BEACON_SPOT_COUNT = IS_MOBILE ? 1 : 4;
 const rotatingBeaconSpots = [];
 const rotatingBeaconDirection = new THREE.Vector3();
+const rootIsScene = (o) => { while (o.parent) o = o.parent; return o.isScene === true; };
+let beaconPruneTimer = 0;
+function pruneBeacons(dt) {
+  beaconPruneTimer += dt; if (beaconPruneTimer < 2) return; beaconPruneTimer = 0;
+  for (let i = rotatingBeaconSources.length - 1; i >= 0; i--) if (!rootIsScene(rotatingBeaconSources[i].beacon)) rotatingBeaconSources.splice(i, 1);
+  for (let i = rotatingBeaconRotors.length - 1; i >= 0; i--) if (!rootIsScene(rotatingBeaconRotors[i])) rotatingBeaconRotors.splice(i, 1);
+}
 for (let i = 0; i < ROTATING_BEACON_SPOT_COUNT; i++) {
   const spot = new THREE.SpotLight(0xffdca0, 0, 90, Math.PI / 13, 0.55, 1.6);
   const target = new THREE.Object3D();
@@ -7171,13 +7204,16 @@ function isVegetationPositionClear(position) {
 }
 const savedSettings = (() => { try { return JSON.parse(localStorage.getItem('gameSettings') || '{}'); } catch { return {}; } })();
 const GRAPHICS_QUALITY = {
-  low: { maxPixelRatio: 1, shadows: false, shadowMapSize: 768, shadowType: THREE.PCFSoftShadowMap, detailLevel: 0 },
-  mid: { maxPixelRatio: 1, shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFShadowMap, detailLevel: 1 },
-  high: { maxPixelRatio: 2, shadows: true, shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap, detailLevel: 2 },
-  ultra: { maxPixelRatio: 4, shadows: true, shadowMapSize: 4096, shadowType: THREE.PCFSoftShadowMap, detailLevel: 3 }
+  low:   { maxPixelRatio: 1,   shadows: false, shadowMapSize: 768,  shadowType: THREE.PCFSoftShadowMap, detailLevel: 0, meshRatio: 0.25, distScale: 0.5, msaa: 0, ssao: false, bloom: false, film: false },
+  mid:   { maxPixelRatio: 1.25,shadows: true,  shadowMapSize: 1024, shadowType: THREE.PCFShadowMap,     detailLevel: 1, meshRatio: 0.50, distScale: 0.8, msaa: 2, ssao: false, bloom: true,  film: false },
+  high:  { maxPixelRatio: 2,   shadows: true,  shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap, detailLevel: 2, meshRatio: 0.80, distScale: 1.0, msaa: 4, ssao: false, bloom: true,  film: true  },
+  ultra: { maxPixelRatio: 3,   shadows: true,  shadowMapSize: 4096, shadowType: THREE.PCFSoftShadowMap, detailLevel: 3, meshRatio: 1.00, distScale: 1.3, msaa: 8, ssao: true,  bloom: true,  film: true  }
 };
 let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || (IS_MOBILE ? 0.5 : 1), 0.5, 2);
 let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : (IS_MOBILE ? 'mid' : 'high');
+const currentMeshRatio = () => (GRAPHICS_QUALITY[graphicsQuality] || GRAPHICS_QUALITY.high).meshRatio;
+const qualityPreset = () => GRAPHICS_QUALITY[graphicsQuality] ?? GRAPHICS_QUALITY.high;
+const qualityDistScale = () => qualityPreset().distScale;
 const TREE_CAP = IS_MOBILE ? 500 : 3000;
 const vegetation = createVegetation({
   scene, renderer, terrain, terrainHeightAt,
@@ -7187,8 +7223,8 @@ const vegetation = createVegetation({
   getVehicle: () => vehicle,
   getLights: () => ({ sun, hemi: hemiLight, ambient: ambientLight }),
   getRain: () => groundWetness,
-  getDistanceScale: () => renderDistanceMultiplier * ({ low: 0.5, mid: 0.8, high: 1 })[graphicsQuality],
-  enableGrass: !IS_MOBILE,
+  getDistanceScale: () => renderDistanceMultiplier * qualityDistScale(),
+  isGrassEnabled: () => !IS_MOBILE && (graphicsQuality === 'high' || graphicsQuality === 'ultra'),
   lawnZones: [
     ...CITY_ROAD_REGIONS.map(r => ({ x: r.centerX, z: r.centerZ, inner: 360, outer: 520 })),
     ...VILLAGE_CENTERS.map(c => ({ x: c.x, z: c.z, inner: 80, outer: 180 }))
@@ -7314,12 +7350,19 @@ function addWindmill() {
   const w = buildWindmill(p);
   w.site = p;
   windmills.push(w);
-  structures.push({ object: w.group, type: 'windmill', destroyed: false, windmillRef: w });
+  const rec = { object: w.group, type: 'windmill', destroyed: false, windmillRef: w };
+  structures.push(rec);
+  applyStructureDetail(rec, currentMeshRatio());
   return true;
 }
 function updateWindmills(dt) {
   for (const w of windmills) if (!w.destroyed && (w.damageStage || 0) < 1) w.hubGroup.rotation.z += dt * w.spinSpeed;
 }
+const _detailBox = new THREE.Box3(), _detailSize = new THREE.Vector3();
+const TREE_RENDER_DISTANCE=200;
+const BUILDING_LOD_DISTANCE=200;
+const BUILDING_LOD_FAR_DISTANCE=300;
+const STREETLIGHT_RENDER_DISTANCE=500;
 Math.random = createSeededRandom(WORLD_SEED + 2);
 generateWindmillClusterSites();
 while (windmills.length < WINDMILL_CAP && addWindmill()) {}
@@ -7329,8 +7372,9 @@ addStreetTrees(IS_MOBILE ? 70 : 150);
 vegetation.populate();
 const groundCover = createGroundCover({
   scene, terrainHeightAt, worldBounds: WORLD_BOUNDS, seed: WORLD_SEED, isMobile: IS_MOBILE,
+  getQuality: () => graphicsQuality,
   getVehicle: () => vehicle, getTornadoes: () => tornadoes,
-  getDistanceScale: () => renderDistanceMultiplier * ({ low: 0.5, mid: 0.8, high: 1 })[graphicsQuality],
+  getDistanceScale: () => renderDistanceMultiplier * qualityDistScale(),
   lawnZones: [...CITY_ROAD_REGIONS.map(r => ({ x: r.centerX, z: r.centerZ, inner: 360 })), ...VILLAGE_CENTERS.map(c => ({ x: c.x, z: c.z, inner: 80 }))],
   isClear: (x, z, m) => !isPointOnRoad(x, z, m + 2) && !isPointOnRuralRoad(x, z, m + 2) && !nearBypass(x, z, m + 6) &&
     !isRiverOrLakeAt(x, z) && terrainDistanceToRiver(x, z) > RIVER_BANK_OFFSET - 15 &&
@@ -7589,25 +7633,96 @@ const cameraSensitivity = document.getElementById('cameraSensitivity');
 const cameraSensitivityValue = document.getElementById('cameraSensitivityValue');
 const renderDistance = document.getElementById('renderDistance');
 const renderDistanceValue = document.getElementById('renderDistanceValue');
-let shadowOverride = IS_MOBILE && savedSettings.shadows === undefined ? false : true;
+function isInside(obj, root, test = () => false) {
+  for (let o = obj; o && o !== root; o = o.parent) if (test(o)) return true;
+  return false;
+}
+function collectCosmeticMeshes(root, isGameplayObj) {
+  if (!root) return [];
+  if (root.userData._cosmeticMeshes) return root.userData._cosmeticMeshes;
+  const list = [];
+  root.traverse((obj) => {
+    if (!obj.isMesh || obj.userData.isGameplayMesh || isGameplayObj?.(obj) || isInside(obj, root, isGameplayObj)) return;
+    if (obj.geometry) {
+      if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+      _detailBox.copy(obj.geometry.boundingBox);
+      _detailSize.copy(_detailBox.max).sub(_detailBox.min);
+      const vol = _detailSize.x * _detailSize.y * _detailSize.z;
+      const verts = obj.geometry.attributes.position?.count ?? 0;
+      list.push({ obj, vol, big: verts > 1500 });
+    } else {
+      list.push({ obj, vol: 0, big: false });
+    }
+  });
+  const rest = list.filter(e => !e.big).sort((a, b) => b.vol - a.vol);
+  const keepCount = Math.max(1, Math.ceil(rest.length * 0.25));
+  const decorative = rest.slice(keepCount).map((entry) => entry.obj);
+  root.userData._cosmeticMeshes = decorative;
+  return decorative;
+}
+function applyCosmeticMeshBudget(root, ratio, isGameplayObj) {
+  const decorative = collectCosmeticMeshes(root, isGameplayObj);
+  const visibleLimit = Math.ceil(decorative.length * ratio);
+  for (let i = 0; i < decorative.length; i++) {
+    const obj = decorative[i];
+    if (obj.isInstancedMesh) {
+      if (obj.userData._fullCount === undefined) obj.userData._fullCount = obj.count;
+      obj.count = Math.ceil(obj.userData._fullCount * ratio);
+    } else {
+      obj.visible = i < visibleLimit;
+    }
+  }
+}
+function applyStructureDetail(s, ratio) {
+  const dmg = s.object.userData?.damageParts;
+  const isDmg = o => dmg && (dmg.walls?.includes(o) || dmg.roof?.includes(o) || dmg.windows?.includes(o)
+    || dmg.blades?.includes(o) || dmg.nacelle?.includes(o) || dmg.tower?.includes(o));
+  applyCosmeticMeshBudget(s.object, ratio, isDmg);
+}
+function applySceneMeshDetail(ratio) {
+  for (const vg of vehicleStyleGroups) {
+    applyCosmeticMeshBudget(vg, ratio, (o) => o.userData.isVehicleWheel || o.userData.isDeployPart || o === vg.userData?.radarGroup);
+  }
+  for (const s of structures) {
+    if (s.destroyed || !s.object || s.type === 'building') continue;
+    applyStructureDetail(s, ratio);
+  }
+  updateBuildingLOD();
+  updateFarmLOD();
+}
+let shadowOverride = typeof savedSettings.shadows === 'boolean' ? savedSettings.shadows : null;
+function setComposerSamples(n) {
+  n = IS_MOBILE ? 0 : Math.min(n, renderer.capabilities.maxSamples);
+  for (const t of [composer.renderTarget1, composer.renderTarget2]) {
+    if (t.samples !== n) { t.samples = n; t.dispose(); }
+  }
+}
 function applyGraphicsQuality(quality) {
-  const preset = GRAPHICS_QUALITY[quality] || GRAPHICS_QUALITY.high;
-  const pixelRatio = IS_MOBILE ? 2 : Math.min(window.devicePixelRatio || 1, 3);
+  const preset = qualityPreset();
+  const pixelRatio = Math.min(basePixelRatio(), adaptivePR);
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = shadowOverride === null ? preset.shadows : shadowOverride;
   renderer.shadowMap.type = preset.shadowType;
   renderer.shadowMap.needsUpdate = true;
+  // ShadowMap.enabled/type are baked into shader programs; force recompile of all materials.
+  scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); });
   sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
   sun.shadow.map?.dispose();
   sun.shadow.map = null;
   sun.shadow.needsUpdate = true;
+  setComposerSamples(preset.msaa);
   composer.setPixelRatio(pixelRatio);
   composer.setSize(window.innerWidth, window.innerHeight);
   resizeSSAOPass();
+  if (typeof groundCover !== 'undefined') groundCover.setQuality(quality);
+  filmPass.enabled = !IS_MOBILE && preset.film;
+  applySceneMeshDetail(preset.meshRatio);
+  if (shadowsToggle) shadowsToggle.checked = renderer.shadowMap.enabled;
 }
-ssaoPass.enabled = IS_MOBILE ? savedSettings.ssao === true : savedSettings.ssao === true;
-bloomPass.enabled = IS_MOBILE ? savedSettings.bloom === true : savedSettings.bloom !== false;
+const startPreset = qualityPreset();
+ssaoPass.enabled  = typeof savedSettings.ssao  === 'boolean' ? savedSettings.ssao  : (!IS_MOBILE && startPreset.ssao);
+bloomPass.enabled = typeof savedSettings.bloom === 'boolean' ? savedSettings.bloom : (!IS_MOBILE && startPreset.bloom);
 graphicsQualitySelect.value = graphicsQuality;
 applyGraphicsQuality(graphicsQuality);
 shadowsToggle.checked = renderer.shadowMap.enabled;
@@ -7638,6 +7753,8 @@ shadowsToggle.addEventListener('change', () => {
   shadowOverride = shadowsToggle.checked;
   renderer.shadowMap.enabled = shadowsToggle.checked;
   renderer.shadowMap.needsUpdate = true;
+  // ShadowMap.enabled/type are baked into shader programs; force recompile of all materials.
+  scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); });
   sun.shadow.needsUpdate = true;
   saveSettings();
 });
@@ -7656,6 +7773,10 @@ for (const [key, input, output] of [
 }
 graphicsQualitySelect.addEventListener('change', () => {
   graphicsQuality = GRAPHICS_QUALITY[graphicsQualitySelect.value] ? graphicsQualitySelect.value : 'high';
+  shadowOverride = null;
+  const p = qualityPreset();
+  if (!IS_MOBILE) { ssaoPass.enabled = p.ssao; bloomPass.enabled = p.bloom; }
+  ssaoToggle.checked = ssaoPass.enabled; bloomToggle.checked = bloomPass.enabled;
   applyGraphicsQuality(graphicsQuality);
   saveSettings();
 });
@@ -7885,8 +8006,6 @@ const REDEEM_CODES = {
   },
   'COINZ': { coins: 5000, message: '5,000 coins added!' }
 };
-let redeemedCodes = [];
-try { redeemedCodes = JSON.parse(localStorage.getItem('redeemedCodes') || '[]'); } catch (err) { redeemedCodes = []; }
 function persistRedeemedCodes() { try { localStorage.setItem('redeemedCodes', JSON.stringify(redeemedCodes)); } catch (err) {} }
 
 function redeemCode(rawCode) {
@@ -8719,7 +8838,7 @@ function updateTornado(dt) {
       updateTornadoVisuals(tornado, dt);
       updateTornadoDebrisSystem(tornado, dt);
       if (tornado.parent) {
-        if (!tornadoes.includes(tornado.parent) || tornado.parent.state === 'removed') { tornado.state = 'removed'; continue; }
+        if (!tornadoes.includes(tornado.parent) || tornado.parent.state === 'removed') { disposeObject3D(tornado.group); scene.remove(tornado.group); tornadoes.splice(i, 1); continue; }
         tornado.orbitAngle += tornado.orbitSpeed * dt;
         tornado.group.position.x = tornado.parent.group.position.x + Math.cos(tornado.orbitAngle) * tornado.orbitRadius;
         tornado.group.position.z = tornado.parent.group.position.z + Math.sin(tornado.orbitAngle) * tornado.orbitRadius;
@@ -8946,7 +9065,7 @@ document.body.appendChild(crackFlash);
 const crack = { active: false, animating: false, animT: 0, front: 0, ix: 0, iy: 0, segs: [], chips: [], maxDist: 1, init: false };
 
 function sizeCrackCanvas() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = IS_MOBILE ? 2 : (window.devicePixelRatio || 1);
   crackCanvas.width = Math.floor(window.innerWidth * dpr);
   crackCanvas.height = Math.floor(window.innerHeight * dpr);
 }
@@ -9745,13 +9864,9 @@ function updateCamera(dt) {
     camera.lookAt(vehicle.position.x, vehicle.position.y + 1, vehicle.position.z);
   }
 }
-const TREE_RENDER_DISTANCE=200;
-const BUILDING_LOD_DISTANCE=200;
-const BUILDING_LOD_FAR_DISTANCE=300;
-const STREETLIGHT_RENDER_DISTANCE=500;
-
 function updateBuildingLOD(){
   const cameraPosition=vehicleGroup.position;
+  const ratio=currentMeshRatio();
   for(const structure of structures){
     if(structure.type!=='building'||structure.destroyed)continue;
     const building=structure.object;
@@ -9761,13 +9876,20 @@ function updateBuildingLOD(){
     const distanceSq=building.position.distanceToSquared(cameraPosition);
     const showDetails=distanceSq<=(BUILDING_LOD_DISTANCE*renderDistanceMultiplier)**2;
     const showFarDetails=distanceSq<=(BUILDING_LOD_FAR_DISTANCE*renderDistanceMultiplier)**2;
-    if(details)for(const object of details)object.visible=showDetails;
-    if(farDetails)for(const object of farDetails)object.visible=showFarDetails;
+    if(details){
+      const lim=Math.ceil(details.length*ratio);
+      for(let i=0;i<details.length;i++)details[i].visible=showDetails&&i<lim;
+    }
+    if(farDetails){
+      const lim=Math.ceil(farDetails.length*ratio);
+      for(let i=0;i<farDetails.length;i++)farDetails[i].visible=showFarDetails&&i<lim;
+    }
   }
 }
 function updateFarmLOD(){
   const cameraPosition=vehicleGroup.position;
   const scale=renderDistanceMultiplier;
+  const ratio=currentMeshRatio();
   for(const plot of FARM_PLOTS){
     const group=plot.group;
     if(!group)continue;
@@ -9781,8 +9903,10 @@ function updateFarmLOD(){
     const farDistance=(group.userData.lodFarDistance||420)*scale;
     const showDetails=distanceSq<=detailDistance*detailDistance;
     const showFarDetails=distanceSq<=farDistance*farDistance;
-    for(const object of details){
-      let visible=showDetails||(!object.isInstancedMesh&&showFarDetails);
+    const lim=Math.ceil(details.length*ratio);
+    for(let i=0;i<details.length;i++){
+      const object=details[i];
+      let visible=(showDetails||(!object.isInstancedMesh&&showFarDetails))&&i<lim;
       object.visible=visible;
     }
   }
@@ -9857,11 +9981,6 @@ const devEventSystem = createDevEventSystem({
   audioBasePath: '../audio/',
 });
 
-const devSidebarTab=document.getElementById('devSidebarTab');
-const devSidebar=document.getElementById('devSidebar');
-const devEf6Button=document.getElementById('devEf6Button');
-
-const devTornadoButtons = document.getElementById('devTornadoButtons');
 function isDevHudEnabled() {
   if (hasDevVehicleAccess()) return true;
   try {
@@ -9994,11 +10113,11 @@ let frameInterval = IS_MOBILE ? 1000 / 60 : 0;   // ms between rendered frames (
 let lastFrameTime = 0;
 const adaptive = { on: IS_MOBILE, warm: 4, sum: 0, frames: 0, good: 0, level: -1 };
 function basePixelRatio() {
-  const preset = GRAPHICS_QUALITY[graphicsQuality] || GRAPHICS_QUALITY.high;
-  const pixelRatio = IS_MOBILE ? 2 : Math.min(window.devicePixelRatio || 1, 3);
-  // Adjust pixel ratio based on detail level - higher detail keeps sharper image
-  const detailScale = {0: 0.7, 1: 0.85, 2: 1, 3: 1}[preset.detailLevel] || 1;
-  return Math.round(pixelRatio * detailScale);
+  const preset = qualityPreset();
+  const dpr = IS_MOBILE ? 2 : (window.devicePixelRatio || 1);
+  const cap = IS_MOBILE ? Math.max(1.5, preset.maxPixelRatio) : preset.maxPixelRatio;
+  const detailScale = { 0: 0.7, 1: 0.85, 2: 1, 3: 1 }[preset.detailLevel] ?? 1;
+  return Math.min(dpr, cap) * detailScale;
 }
 function setRenderScale(pr) {
   adaptivePR = pr;
@@ -10043,6 +10162,7 @@ function animate() {
   }
 
   // ---- vehicle rotating beacons + spotlights ----
+  pruneBeacons(dt);
   for (const rotor of rotatingBeaconRotors) rotor.rotation.y += dt * 8;
   let activeBeaconIndex = 0;
   for (const source of rotatingBeaconSources) {
@@ -10303,7 +10423,8 @@ const UI_UPDATE_INTERVAL = IS_MOBILE ? 1 / 20 : 1 / 30;
 let uiUpdateAccumulator = 0;
 const RADAR_UPDATE_INTERVAL = IS_MOBILE ? 1 / 12 : 1 / 30;
 let radarUpdateAccumulator = 0;
-await playerLoadPromise;
+try { await playerLoadPromise; }
+catch (e) { console.error(e); gameLoadingMessage.textContent = 'Setup error. Check the console.'; }
 if (playerSaveLoaded) {
   gameLoadingMessage.textContent = 'Preparing the graphics...';
   try {
