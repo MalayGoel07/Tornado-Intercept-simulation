@@ -1,6 +1,7 @@
 import './hud.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -406,6 +407,27 @@ const gradePass = new ShaderPass({
     }`
 });
 composer.addPass(gradePass);
+
+// FXAA Pass (added after gradePass for cheap AA rather than MSAA)
+const fxaaPass = new ShaderPass(FXAAShader);
+fxaaPass.enabled = IS_MOBILE;
+composer.addPass(fxaaPass); // after gradePass
+
+function updateFxaa() {
+  const pr = renderer.getPixelRatio();
+  fxaaPass.material.uniforms.resolution.value.set(
+    1 / (window.innerWidth * pr), 1 / (window.innerHeight * pr));
+}
+
+// Initial update
+updateFxaa();
+
+// Call updateFxaa on window resize
+window.addEventListener('resize', () => {
+  updateFxaa();
+  composer.setSize(window.innerWidth, window.innerHeight);
+  resizeSSAOPass();
+});
 
 function updateSunsetSky(dt) {
   sunsetSkyUniforms.uTime.value += dt;
@@ -7230,7 +7252,7 @@ function isVegetationPositionClear(position) {
 const savedSettings = (() => { try { return JSON.parse(localStorage.getItem('gameSettings') || '{}'); } catch { return {}; } })();
 const GRAPHICS_QUALITY = {
   low:   { maxPixelRatio: 1,   shadows: false, shadowMapSize: 768,  shadowType: THREE.PCFSoftShadowMap, detailLevel: 0, meshRatio: 0.25, distScale: 0.5, msaa: 0, ssao: false, bloom: false, film: false },
-  mid:   { maxPixelRatio: 1.25,shadows: false,  shadowMapSize: 1024, shadowType: THREE.PCFShadowMap,     detailLevel: 1, meshRatio: 0.50, distScale: 0.8, msaa: 2, ssao: false, bloom: true,  film: false },
+  mid:   { maxPixelRatio: 1.5,shadows: false,  shadowMapSize: 1024, shadowType: THREE.PCFShadowMap,     detailLevel: 1, meshRatio: 0.50, distScale: 0.8, msaa: 2, ssao: false, bloom: true,  film: false },
   high:  { maxPixelRatio: 2,   shadows: true,  shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap, detailLevel: 2, meshRatio: 0.75, distScale: 1.0, msaa: 4, ssao: true, bloom: true,  film: true  },
   ultra: { maxPixelRatio: 3,   shadows: true,  shadowMapSize: 4096, shadowType: THREE.PCFSoftShadowMap, detailLevel: 3, meshRatio: 1.00, distScale: 1.3, msaa: 8, ssao: true,  bloom: true,  film: true  }
 };
@@ -7726,6 +7748,7 @@ function applyGraphicsQuality(quality) {
   const preset = qualityPreset();
   const pixelRatio = Math.min(basePixelRatio(), adaptivePR);
   renderer.setPixelRatio(pixelRatio);
+  updateFxaa();
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = shadowOverride === null ? preset.shadows : shadowOverride;
   renderer.shadowMap.type = preset.shadowType;
@@ -10133,7 +10156,7 @@ function mountDevGiftPanel(){
 }
 if (DEV_UID_ALLOWLIST.includes(userId)) mountDevGiftPanel();
 // ---------- adaptive resolution + frame cap ----------
-const PR_STEPS = [0.5, 0.6, 0.7, 0.85, 1];
+const PR_STEPS = [0.75, 1, 1.25, 1.5, 2];
 let frameInterval = IS_MOBILE ? 1000 / 60 : 0;   // ms between rendered frames (0 = vsync)
 let lastFrameTime = 0;
 const adaptive = { on: IS_MOBILE, warm: 4, sum: 0, frames: 0, good: 0, level: -1 };
@@ -10148,6 +10171,7 @@ function setRenderScale(pr) {
   adaptivePR = pr;
   const p = Math.min(basePixelRatio(), pr);
   renderer.setPixelRatio(p);
+  updateFxaa();
   composer.setPixelRatio(p);
   composer.setSize(window.innerWidth, window.innerHeight);
   resizeSSAOPass();
@@ -10159,15 +10183,17 @@ function adaptiveTick(rawDt) {
   if (adaptive.sum < 2) return;                      // evaluate every 2 s
   const avg = adaptive.sum / adaptive.frames * 1000;
   adaptive.sum = 0; adaptive.frames = 0;
-  const steps = PR_STEPS.filter(s => s <= basePixelRatio() + 1e-6);
-  if (!steps.length) steps.push(basePixelRatio());
+  const base = basePixelRatio();
+  const steps = PR_STEPS.filter(s => s < base - 1e-6);
+  steps.push(base);
   if (adaptive.level < 0 || adaptive.level >= steps.length) adaptive.level = steps.length - 1;
   const budget = frameInterval > 25 ? 33.3 : 16.7;
-  if (avg > budget * 1.25) {                         // too slow
+  if (avg > budget * 1.25) {
     adaptive.good = 0;
-    if (adaptive.level > 0) setRenderScale(steps[--adaptive.level]);
-    else if (frameInterval < 25) frameInterval = 1000 / 30;
-  } else if (avg < budget * 1.1) {                   // headroom: climb back slowly
+    if (frameInterval < 25) frameInterval = 1000 / 30;      // 1st: cap at 30 fps
+    else if (adaptive.level > 0) setRenderScale(steps[--adaptive.level]);  // 2nd: lower res
+  }
+  else if (avg < budget * 1.1) {                   // headroom: climb back slowly
     if (++adaptive.good >= 3 && adaptive.level < steps.length - 1) { adaptive.good = 0; setRenderScale(steps[++adaptive.level]); }
   } else adaptive.good = 0;
 }
