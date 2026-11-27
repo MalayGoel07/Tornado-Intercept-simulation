@@ -337,15 +337,40 @@ const windDust = createWindDust(renderer.domElement.parentElement);
 const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: IS_MOBILE ? 0 : 4 });
 const composer = new EffectComposer(renderer, composerTarget);
 const renderPass = new RenderPass(scene, camera);
-const ssaoPass = new SSAOPass(scene, camera, Math.floor(window.innerWidth * 0.3), Math.floor(window.innerHeight * 0.3));
+const ssaoPass = new SSAOPass(
+  scene, camera,
+  Math.floor(window.innerWidth * 0.3),
+  Math.floor(window.innerHeight * 0.3),
+  IS_MOBILE ? 8 : 12            // kernelSize (default 32)
+);
 ssaoPass.kernelRadius = 2;
 ssaoPass.minDistance = 0.005;
 ssaoPass.maxDistance = 0.06;
+const ssaoSkip = [];
+let ssaoSkipTimer = 0;
+function refreshSsaoSkipList() {
+  ssaoSkip.length = 0;
+  scene.traverse(o => {
+    if (!o.isMesh && !o.isSprite && !o.isPoints && !o.isLine) return;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (o.isSprite || o.isPoints || o.isLine || m?.transparent || m?.isShaderMaterial) ssaoSkip.push(o);
+  });
+}
+refreshSsaoSkipList();
+
+const _ssaoRenderOverride = ssaoPass.renderOverride.bind(ssaoPass);
+ssaoPass.renderOverride = function (renderer, mat, target, clearColor, clearAlpha) {
+  const hidden = [];
+  for (const o of ssaoSkip) if (o.visible) { o.visible = false; hidden.push(o); }
+  _ssaoRenderOverride(renderer, mat, target, clearColor, clearAlpha);
+  for (const o of hidden) o.visible = true;
+};
 function resizeSSAOPass() {
-  const pixelRatio = renderer.getPixelRatio();
+  const scale = qualityPreset().detailLevel >= 3 ? 0.3 : 0.2;
+  const pr = renderer.getPixelRatio();
   ssaoPass.setSize(
-    Math.max(1, Math.floor(window.innerWidth * pixelRatio * 0.3)),
-    Math.max(1, Math.floor(window.innerHeight * pixelRatio * 0.3))
+    Math.max(1, Math.floor(window.innerWidth * pr * scale)),
+    Math.max(1, Math.floor(window.innerHeight * pr * scale))
   );
 }
 // Keep bloom focused on emissive lights and the brightest highlights, with minimal scene-wide lift.
@@ -7205,8 +7230,8 @@ function isVegetationPositionClear(position) {
 const savedSettings = (() => { try { return JSON.parse(localStorage.getItem('gameSettings') || '{}'); } catch { return {}; } })();
 const GRAPHICS_QUALITY = {
   low:   { maxPixelRatio: 1,   shadows: false, shadowMapSize: 768,  shadowType: THREE.PCFSoftShadowMap, detailLevel: 0, meshRatio: 0.25, distScale: 0.5, msaa: 0, ssao: false, bloom: false, film: false },
-  mid:   { maxPixelRatio: 1.25,shadows: true,  shadowMapSize: 1024, shadowType: THREE.PCFShadowMap,     detailLevel: 1, meshRatio: 0.50, distScale: 0.8, msaa: 2, ssao: false, bloom: true,  film: false },
-  high:  { maxPixelRatio: 2,   shadows: true,  shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap, detailLevel: 2, meshRatio: 0.80, distScale: 1.0, msaa: 4, ssao: false, bloom: true,  film: true  },
+  mid:   { maxPixelRatio: 1.25,shadows: false,  shadowMapSize: 1024, shadowType: THREE.PCFShadowMap,     detailLevel: 1, meshRatio: 0.50, distScale: 0.8, msaa: 2, ssao: false, bloom: true,  film: false },
+  high:  { maxPixelRatio: 2,   shadows: true,  shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap, detailLevel: 2, meshRatio: 0.75, distScale: 1.0, msaa: 4, ssao: true, bloom: true,  film: true  },
   ultra: { maxPixelRatio: 3,   shadows: true,  shadowMapSize: 4096, shadowType: THREE.PCFSoftShadowMap, detailLevel: 3, meshRatio: 1.00, distScale: 1.3, msaa: 8, ssao: true,  bloom: true,  film: true  }
 };
 let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || (IS_MOBILE ? 0.5 : 1), 0.5, 2);
@@ -10331,9 +10356,11 @@ function animate() {
   gradePass.uniforms.uWarm.value = enhancedTwilight * (1 - nightFactor);
   // Apply the editable, weather-independent screen fog level.
   gradePass.uniforms.uFog.value = THREE.MathUtils.clamp(window.baseFogLevel ?? 0.12, 0, 1);
-
+  if (ssaoPass.enabled) {
+    ssaoSkipTimer += dt;
+    if (ssaoSkipTimer > 1.5) { ssaoSkipTimer = 0; refreshSsaoSkipList(); }
+  }
   if (!garageOpen) composer.render();
-
   if (!gameReady) {
     gameReady = true;
     document.body.removeAttribute('aria-busy');
