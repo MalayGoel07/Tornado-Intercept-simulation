@@ -1294,11 +1294,11 @@ const farmFlyingProps = [];
 const largeDebris = [];
 // Bound flying debris so a tornado moving through a populated area cannot
 // flood the scene with thousands of independently simulated meshes.
-const MAX_LARGE_DEBRIS = IS_MOBILE ? 35 : 150;
-const MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME = IS_MOBILE ? 3 : 10;
+const MAX_LARGE_DEBRIS = IS_MOBILE ? 35 : 105;
+const MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME = IS_MOBILE ? 3 : 9;
 let largeDebrisSpawnsThisFrame = 0;
-const LARGE_DEBRIS_LIE_TIME = 25;
-const HOUSE_CAP = 40;
+const LARGE_DEBRIS_LIE_TIME = 30;
+const HOUSE_CAP = 30;
 const NORTH_CITY_HOUSE_CAP = 25;
 const HOUSE_RESPAWN_INTERVAL = 120;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 6.5 };
@@ -3172,8 +3172,19 @@ function updateStreetLamps(dt){
     }
     if (!ud.active || !doVis) continue;
     const dx = ud.wx - p.x, dz = ud.wz - p.z;
-    lamp.visible = dx * dx + dz * dz <= (STREETLIGHT_RENDER_DISTANCE * renderDistanceMultiplier) ** 2;
+    const distSq = dx * dx + dz * dz;
+    const renderDist = STREETLIGHT_RENDER_DISTANCE * renderDistanceMultiplier;
+    const nearDist = STREETLIGHT_LOD_NEAR * renderDistanceMultiplier;
+    const midDist = STREETLIGHT_LOD_MID * renderDistanceMultiplier;
+    lamp.visible = distSq <= renderDist * renderDist;
     if (!lamp.visible) continue;
+    // streetlight LOD: hide bulb + glow at mid distance, pole only
+    const showGlow = distSq <= nearDist * nearDist;
+    if (ud.bulb) ud.bulb.visible = showGlow;
+    for (let g = 0; g < lamp.children.length; g++) {
+      const c = lamp.children[g];
+      if (c !== ud.bulb && c.material === lampGlowMaterial) c.visible = showGlow;
+    }
     const t = tornadoHitting(ud.wx, ud.wz);
     if (t) breakStreetLamp(lamp, t);
   }
@@ -7039,7 +7050,7 @@ function createTornadoSubVortices(tornadoClass, parentGroup, appearanceType = 'c
   const subFunnelGeometry = createFunnelGeometry({ top: 5.1, bottom: 1.4, height: 153, segments: 36 });
   for (let i = 0; i < count; i++) {
     const seed = Math.random() * 500;
-    const funnelMaterial = buildFunnelMaterial({colorTop: 0x707477, colorBottom: 0x64686b,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});
+    const funnelMaterial = buildFunnelMaterial({colorTop: 0x62707a, colorBottom: 0x4f5d63,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
     funnel.position.y = 76.5;
     funnel.castShadow = true;
@@ -7101,7 +7112,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
  
   // ---- funnel: trumpet lathe + translucent striated shader (85 m tall, 10 -> 35 radius, so applyTornadoEvolution still fits) ----
-  const outerFunnelMaterial = buildFunnelMaterial({ colorTop: 0x707477, colorBottom: 0x64686b, turbulence: 0.42, twist: 3.2, seed, opacity: 1, opaque: true });
+  const outerFunnelMaterial = buildFunnelMaterial({ colorTop: 0x62707a, colorBottom: 0x4f5d63, turbulence: 0.42, twist: 3.2, seed, opacity: 1, opaque: true });
   const funnel = new THREE.Mesh(createFunnelGeometry({ bottom: overrides?.isDevEvent ? 26.25 : 10 }), outerFunnelMaterial);
   funnel.position.y = 42.5;
   funnel.castShadow = true;
@@ -7238,7 +7249,7 @@ let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSet
 const currentMeshRatio = () => (GRAPHICS_QUALITY[graphicsQuality] || GRAPHICS_QUALITY.high).meshRatio;
 const qualityPreset = () => GRAPHICS_QUALITY[graphicsQuality] ?? GRAPHICS_QUALITY.high;
 const qualityDistScale = () => qualityPreset().distScale;
-const TREE_CAP = IS_MOBILE ? 500 : 3000;
+const TREE_CAP = IS_MOBILE ? 500 : 2000;
 const vegetation = createVegetation({
   scene, renderer, terrain, terrainHeightAt,
   isPositionClear: isVegetationPositionClear,
@@ -7387,6 +7398,11 @@ const TREE_RENDER_DISTANCE=200;
 const BUILDING_LOD_DISTANCE=200;
 const BUILDING_LOD_FAR_DISTANCE=300;
 const STREETLIGHT_RENDER_DISTANCE=500;
+const STREETLIGHT_LOD_NEAR=200;
+const STREETLIGHT_LOD_MID=400;
+const WINDMILL_LOD_NEAR=300;
+const WINDMILL_LOD_MID=600;
+const WINDMILL_LOD_FAR=900;
 Math.random = createSeededRandom(WORLD_SEED + 2);
 generateWindmillClusterSites();
 while (windmills.length < WINDMILL_CAP && addWindmill()) {}
@@ -9890,6 +9906,27 @@ function updateCamera(dt) {
     camera.lookAt(vehicle.position.x, vehicle.position.y + 1, vehicle.position.z);
   }
 }
+function updateWindmillLOD(){
+  const cameraPosition=vehicleGroup.position;
+  const scale=renderDistanceMultiplier;
+  const near2=(WINDMILL_LOD_NEAR*scale)**2;
+  const mid2=(WINDMILL_LOD_MID*scale)**2;
+  const far2=(WINDMILL_LOD_FAR*scale)**2;
+  for(const rec of structures){
+    if(rec.type!=='windmill'||rec.destroyed)continue;
+    const group=rec.object;
+    const dx=group.position.x-cameraPosition.x,dz=group.position.z-cameraPosition.z;
+    const d2=dx*dx+dz*dz;
+    if(d2>far2){group.visible=false;continue;}
+    group.visible=true;
+    // windmill LOD: hide blades at mid distance, full detail near
+    const showBlades=d2<=near2*near2;
+    const hub=group.children[2]; // hubGroup
+    if(hub){
+      for(let i=1;i<hub.children.length;i++) hub.children[i].visible=showBlades; // blades only, skip hub sphere
+    }
+  }
+}
 function updateBuildingLOD(){
   const cameraPosition=vehicleGroup.position;
   const ratio=currentMeshRatio();
@@ -10315,7 +10352,7 @@ function animate() {
   farmDestruction.update(dt);
   houseDestruction.update(dt);
   lodTimer += dt;
-  if (lodTimer >= (IS_MOBILE ? 0.35 : 0.1)) { lodTimer = 0; updateBuildingLOD(); updateFarmLOD(); }
+  if (lodTimer >= (IS_MOBILE ? 0.35 : 0.1)) { lodTimer = 0; updateBuildingLOD(); updateFarmLOD(); updateWindmillLOD(); }
   furniture.update(dt);
   updateStreetLamps(dt);
   updateStreetLampGroundLighting(dt);

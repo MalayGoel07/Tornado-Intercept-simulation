@@ -419,9 +419,37 @@ export function createVegetation(deps) {
   const FLIGHT_SPEED = { EF1: 0, EF2: 2, EF3: 10, EF4: 50, EF5: 100, EF6: 140 };
   const FLIGHT_LIFT = { EF1: 20, EF2: 30, EF3: 40, EF4: 60, EF5: 80, EF6: 115 };
   const FLIGHT_TIME = 6;
-  const MAX_TREE_FLIGHTS = 48;
-  const MAX_TREE_LAUNCHES_PER_FRAME = 2;
+  const MAX_TREE_FLIGHTS = 50;
+  const MAX_TREE_LAUNCHES_PER_FRAME = 3;
   const UPROOT_MS = { pine: 45, round: 50, bush: 30 };
+
+  // ---------------------------------------------------------------- tree / bush LOD
+  const TREE_LOD_NEAR2 = 200 * 200;   // full detail
+  const TREE_LOD_MID2  = 500 * 500;   // reduced scale
+  const TREE_LOD_FAR2  = 900 * 900;   // culled
+  const _lodM = new THREE.Matrix4(), _lodQ = new THREE.Quaternion(), _lodS = new THREE.Vector3(), _lodUp = new THREE.Vector3(0, 1, 0);
+  let _lastLodCamX = 1e9, _lastLodCamZ = 1e9;
+  function updateTreeLOD() {
+    const cam = getCamera().position;
+    if (Math.abs(cam.x - _lastLodCamX) < 15 && Math.abs(cam.z - _lastLodCamZ) < 15) return;
+    _lastLodCamX = cam.x; _lastLodCamZ = cam.z;
+    for (const rec of registry) {
+      if (rec.userData.flight) continue;
+      const v = variants[rec.vi];
+      const dx = rec.position.x - cam.x, dz = rec.position.z - cam.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > TREE_LOD_FAR2) {
+        _lodM.makeScale(0, 0, 0); v.mesh.setMatrixAt(rec.slot, _lodM); v.dirty = true;
+      } else if (d2 > TREE_LOD_MID2) {
+        _lodQ.setFromAxisAngle(_lodUp, rec.yaw);
+        _lodS.set(rec.scale * 0.55, rec.scale * (v.def.bush ? 0.55 : 0.75), rec.scale * 0.55);
+        _lodM.compose(rec.position, _lodQ, _lodS);
+        v.mesh.setMatrixAt(rec.slot, _lodM); v.dirty = true;
+      } else {
+        writeInstance(v, rec.slot, rec.position, rec.yaw, rec.scale);
+      }
+    }
+  }
 
   // ---------------------------------------------------------------- tree instancing
   const flightMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
@@ -640,9 +668,9 @@ export function createVegetation(deps) {
     uHemiS: { value: new THREE.Color() }, uHemiG: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }
   };
   const TIER_DEFS = [
-    { name: 'blades', chunk: 32, density: 6.5, fade: [30, 50], fadeIn: [-2, -1], size: [0.06, 0.30, 0.006, 0.55], geo: () => bladeBaseGeometry(), root: '#4a6b3a', tip: '#b8d080' },
-    { name: 'tufts', chunk: 64, density: 0.4, fade: [120, 185], fadeIn: [30, 50], size: [1.0, 0.45, 0.004, 0.0], geo: () => tuftBaseGeometry(3, 0.62), root: '#4a6b3a', tip: '#b8d080' },
-    { name: 'cards', chunk: 128, density: 0.07, fade: [250, 330], fadeIn: [120, 185], size: [1.0, 0.6, 0.0015, 0.0], geo: () => cardBaseGeometry(2, 1.5, 0.9), root: '#5a7a32', tip: '#a8c070', card: true },
+    { name: 'blades', chunk: 32, density: 6, fade: [30, 50], fadeIn: [-2, -1], lodFade: 0.6, size: [0.06, 0.30, 0.006, 0.55], geo: () => bladeBaseGeometry(), root: '#4a6b3a', tip: '#b8d080' },
+    { name: 'tufts', chunk: 64, density: 0.4, fade: [120, 185], fadeIn: [30, 50], lodFade: 0.7, size: [1.0, 0.45, 0.004, 0.0], geo: () => tuftBaseGeometry(3, 0.62), root: '#4a6b3a', tip: '#b8d080' },
+    { name: 'cards', chunk: 128, density: 0.07, fade: [250, 330], fadeIn: [120, 185], lodFade: 0.8, size: [1.0, 0.6, 0.0015, 0.0], geo: () => cardBaseGeometry(2, 1.5, 0.9), root: '#5a7a32', tip: '#a8c070', card: true },
   ];
 
   const gTerrain = {
@@ -782,7 +810,7 @@ export function createVegetation(deps) {
   }
 
   function streamTier(t, cx, cz, scale, budget) {
-    const { def } = t, c = def.chunk, reach = def.fade[1] * scale + c * 0.72;
+    const { def } = t, c = def.chunk, reach = def.fade[1] * scale * (def.lodFade || 1) + c * 0.72;
     const i0 = Math.floor((cx - reach) / c), i1 = Math.floor((cx + reach) / c);
     const j0 = Math.floor((cz - reach) / c), j1 = Math.floor((cz + reach) / c);
     const reach2 = reach * reach, want = new Set();
@@ -896,6 +924,7 @@ export function createVegetation(deps) {
       if (!added || trees.length >= maxTrees) respawnPending = false;
     }
     flushInstances();
+    updateTreeLOD();
     updateTracks(dt);
     updateGrass(dt);
   }
