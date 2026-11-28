@@ -26,6 +26,7 @@ import { createRadarMap } from './radarMap.js';
 import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
 import { createFuelSystem } from './Fuel.js';
+import { createPerfMonitor } from './perfMonitor.js';
 import {getDevColorTime,createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,addDevTag,hasDevVehicleAccess,getLocalUid,grantDevVehicleToUid,revokeDevVehicleFromUid,updateDevInterceptorRainbow,setDevVehicleAccess,DEV_UID_ALLOWLIST,deployDevArmor} from './DevEvent.js';
 import {API_BASE_URL, loadPlayer, queueSave, grantDevFriendToPlayer, deletePlayer } from './api.js';
 import { createNetworkSystem } from './network.js';
@@ -349,15 +350,35 @@ ssaoPass.minDistance = 0.005;
 ssaoPass.maxDistance = 0.06;
 const ssaoSkip = [];
 let ssaoSkipTimer = 0;
-function refreshSsaoSkipList() {
-  ssaoSkip.length = 0;
-  scene.traverse(o => {
-    if (!o.isMesh && !o.isSprite && !o.isPoints && !o.isLine) return;
+// Objects the SSAO normal pass must not draw. Scanning the whole scene graph in one go
+// (scene.traverse) caused a visible hitch every 1.5 s, so the scan is spread over frames
+// and the finished list replaces the old one in one step.
+const SSAO_SCAN_NODES_PER_FRAME = 1500;
+let ssaoScanStack = null;
+let ssaoScanFound = [];
+function ssaoScanStep(budget) {
+  if (!ssaoScanStack) return;
+  let visited = 0;
+  while (ssaoScanStack.length && visited++ < budget) {
+    const o = ssaoScanStack.pop();
+    const kids = o.children;
+    for (let i = 0; i < kids.length; i++) ssaoScanStack.push(kids[i]);
+    if (!o.isMesh && !o.isSprite && !o.isPoints && !o.isLine) continue;
     const m = Array.isArray(o.material) ? o.material[0] : o.material;
-    if (o.isSprite || o.isPoints || o.isLine || m?.transparent || m?.isShaderMaterial) ssaoSkip.push(o);
-  });
+    if (o.isSprite || o.isPoints || o.isLine || m?.transparent || m?.isShaderMaterial) ssaoScanFound.push(o);
+  }
+  if (!ssaoScanStack.length) {
+    ssaoSkip.length = 0;
+    for (let i = 0; i < ssaoScanFound.length; i++) ssaoSkip.push(ssaoScanFound[i]);
+    ssaoScanFound = [];
+    ssaoScanStack = null;
+  }
 }
-refreshSsaoSkipList();
+function refreshSsaoSkipList({ immediate = false } = {}) {
+  if (!ssaoScanStack) { ssaoScanStack = [scene]; ssaoScanFound = []; }
+  if (immediate) ssaoScanStep(Infinity);
+}
+refreshSsaoSkipList({ immediate: true });
 
 const _ssaoRenderOverride = ssaoPass.renderOverride.bind(ssaoPass);
 ssaoPass.renderOverride = function (renderer, mat, target, clearColor, clearAlpha) {
@@ -552,7 +573,7 @@ function playTornadoSpawnAlert() {
     });
   }, 9000);
 }
-const thunderAudioSources = ['../audio/t1.wav', '../audio/close-t2.wav'];
+const thunderAudioSources = ['../audio/t1.mp3', '../audio/close-t2.mp3'];
 const TORNADO_AUDIO_RANGE = 300;
 const TORNADO_AUDIO_VOLUME = 0.75;
 
@@ -564,7 +585,7 @@ let audioUnlocked = sessionStorage.getItem("gameStarted") === "true";
 let rainAmount = 0;
 let rainTarget = 0;
 
-const ignitionSound = new Audio('../audio/car_ignition.wav');
+const ignitionSound = new Audio('../audio/car_ignition.mp3');
 ignitionSound.volume = 0.7;
 class GaplessDrivingLoop {
   constructor(url) {
@@ -3315,9 +3336,11 @@ function strongestTornadoAt(position) {
 }
 function updateStructures(dt) {
   largeDebrisSpawnsThisFrame = 0;
+  const anyTornado = tornadoes.length > 0;
   for (const structure of structures) {
     if (structure.type === 'road') continue;
     if (structure.destroyed) continue;
+    if (!anyTornado && !structure.destroying) continue;   // nothing to damage; only finish running collapses
     if (structure.type === 'farmPlot' || structure.type === 'farmProp' || structure.type === 'farmCollider' || structure.farmRig) continue;
     if (structure.destroying) {
       structure.collapseTimer -= dt;
@@ -3957,6 +3980,8 @@ wetEnvSky.frustumCulled = false;
 wetEnvScene.add(wetEnvSky);
 const wetPMREM = new THREE.PMREMGenerator(renderer);
 let wetEnvTarget = null, wetMapTimer = 0;
+let wetMapJob = null;
+const WET_MAP_ROWS_PER_FRAME = Math.ceil(WET_MAP_SIZE / 8);
 const wetTrailPoints = [], wetCellLastPositions = new Map();
 const wetMaterials = () => [roadMaterial, groundMaterial, ...roadKit.materials];
 function setWetEnv(texture) {
@@ -4003,33 +4028,46 @@ function updateWetGround(dt) {
     if (wetTrailPoints[i].age >= 300) wetTrailPoints.splice(i, 1);
   }
   while (wetTrailPoints.length > WET_TRAIL_MAX) wetTrailPoints.shift();
-  wetMapTimer += dt;
-  if (wetMapTimer < (IS_MOBILE ? 1.0 : 0.5)) return;
-  if (!activeWetCells.length && !wetTrailPoints.length) {
-    if (wetMapPixels.some(v => v)) { wetMapPixels.fill(0); wetMapTexture.needsUpdate = true; }
+  // The wet map is rebuilt in slices (a few rows per frame). Doing all rows at once cost
+  // ~30 ms, i.e. a dropped frame or two every refresh while storms were active.
+  if (!wetMapJob) {
+    wetMapTimer += dt;
+    if (wetMapTimer < (IS_MOBILE ? 1.0 : 0.5)) return;
     wetMapTimer = 0;
-    return;
+    if (!activeWetCells.length && !wetTrailPoints.length) {
+      if (wetMapPixels.some(v => v)) { wetMapPixels.fill(0); wetMapTexture.needsUpdate = true; }
+      return;
+    }
+    wetMapJob = {
+      row: 0,
+      cells: activeWetCells.map(c => ({ x: c.x, z: c.z, inner: c.radius * 0.2, inv: 1 / (c.radius * 0.8), s: c.strength })),
+      trails: wetTrailPoints.map(p => ({ x: p.x, z: p.z, inner: p.radius * 0.35, inv: 1 / (p.radius * 0.65), s: p.strength * (1 - p.age / 300) })),
+    };
   }
-  wetMapTimer = 0;
+  const job = wetMapJob;
   const minX = WORLD_BOUNDS.minX, minZ = WORLD_BOUNDS.minZ;
   const spanX = WORLD_BOUNDS.maxX - minX, spanZ = WORLD_BOUNDS.maxZ - minZ;
-  for (let y = 0; y < WET_MAP_SIZE; y++) for (let x = 0; x < WET_MAP_SIZE; x++) {
+  const lastRow = Math.min(WET_MAP_SIZE, job.row + WET_MAP_ROWS_PER_FRAME);
+  for (let y = job.row; y < lastRow; y++) for (let x = 0; x < WET_MAP_SIZE; x++) {
     const px = minX + (x / (WET_MAP_SIZE - 1)) * spanX;
     const pz = minZ + (y / (WET_MAP_SIZE - 1)) * spanZ;
     let wet = 0;
-    for (const cell of activeWetCells) {
-      const t = THREE.MathUtils.clamp((Math.hypot(px - cell.x, pz - cell.z) - cell.radius * 0.2) / (cell.radius * 0.8), 0, 1);
-      const a = (1 - t * t * (3 - 2 * t)) * cell.strength;
-      wet = 1 - (1 - wet) * (1 - a);
+    for (let i = 0; i < job.cells.length; i++) {
+      const c = job.cells[i], dx = px - c.x, dz = pz - c.z;
+      let t = (Math.sqrt(dx * dx + dz * dz) - c.inner) * c.inv;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      wet = 1 - (1 - wet) * (1 - (1 - t * t * (3 - 2 * t)) * c.s);
     }
-    for (const point of wetTrailPoints) {
-      const t = THREE.MathUtils.clamp((Math.hypot(px - point.x, pz - point.z) - point.radius * 0.35) / (point.radius * 0.65), 0, 1);
-      const a = (1 - t * t * (3 - 2 * t)) * point.strength * (1 - point.age / 300);
-      wet = 1 - (1 - wet) * (1 - a);
+    for (let i = 0; i < job.trails.length; i++) {
+      const c = job.trails[i], dx = px - c.x, dz = pz - c.z;
+      let t = (Math.sqrt(dx * dx + dz * dz) - c.inner) * c.inv;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      wet = 1 - (1 - wet) * (1 - (1 - t * t * (3 - 2 * t)) * c.s);
     }
-    wetMapPixels[y * WET_MAP_SIZE + x] = Math.round(THREE.MathUtils.clamp(wet, 0, 1) * 255);
+    wetMapPixels[y * WET_MAP_SIZE + x] = Math.round((wet < 0 ? 0 : wet > 1 ? 1 : wet) * 255);
   }
-  wetMapTexture.needsUpdate = true;
+  job.row = lastRow;
+  if (job.row >= WET_MAP_SIZE) { wetMapJob = null; wetMapTexture.needsUpdate = true; }
 }
 let supFog = 0;
 let supCover = 0;
@@ -10197,6 +10235,19 @@ function adaptiveTick(rawDt) {
     if (++adaptive.good >= 3 && adaptive.level < steps.length - 1) { adaptive.good = 0; setRenderScale(steps[++adaptive.level]); }
   } else adaptive.good = 0;
 }
+const _cloudCells = [];
+let mirrorFrameMs = 16;
+const perf = createPerfMonitor({
+  renderer,
+  scene,
+  getContextInfo: () => ({
+    quality: graphicsQuality,
+    adaptivePixelRatio: typeof adaptivePR === 'number' ? adaptivePR.toFixed(2) : adaptivePR,
+    frameCapMs: frameInterval,
+    ssao: ssaoPass.enabled, bloom: bloomPass.enabled, shadows: renderer.shadowMap.enabled,
+    firstPerson,
+  }),
+});
 function animate() {
   const now = performance.now();
   requestAnimationFrame(animate);
@@ -10205,6 +10256,7 @@ function animate() {
   const rawDt = clock.getDelta();
   const dt = Math.min(rawDt, 0.05);
   adaptiveTick(rawDt);
+  perf.begin(rawDt * 1000);
 
   // ---- tower beacons ----
   for (const beacon of towerBeacons) {
@@ -10255,6 +10307,7 @@ function animate() {
     material.emissiveIntensity = material.userData.beaconBaseIntensity * pulse;
   }
 
+  perf.mark('lights');
   // ---- passive deployment income: one timer for every deployable tier (incl. DIV) ----
   // The server decides whether this tier/range actually pays; the client just pings once per second.
   if (getCurrentDeploymentState() === 'deployed') {
@@ -10291,6 +10344,7 @@ function animate() {
   updateDom2Rigs(dt);
   updateDom1Rigs(dt);
 
+  perf.mark('deployments');
   // ---- network / events / vehicle ----
   networkSystem.update(dt);
   devEventSystem.update(dt);
@@ -10310,6 +10364,7 @@ function animate() {
   updateWheelDust(dt);
   stampGrassTracks();
 
+  perf.mark('vehicle+fx');
   // ---- world ----
   updateTornado(dt);
   updateWindmills(dt);
@@ -10325,6 +10380,7 @@ function animate() {
   updateStreetLampGroundLighting(dt);
   updateLargeDebris(dt);
 
+  perf.mark('world');
   // ---- weather / sky ----
   syncServerWeather();
   updateRain(dt);
@@ -10342,18 +10398,23 @@ function animate() {
   updateProbes(dt);
   syncServerTornadoes(dt);
 
+  perf.mark('weather+sky');
   // ---- clouds ----
   const activeStormCells = localStorm.getCells();
   const cellMergeGhosts = cellMergeTracker.update(dt, activeStormCells);
+  _cloudCells.length = 0;
+  for (let i = 0; i < activeStormCells.length; i++) _cloudCells.push(activeStormCells[i]);
+  for (let i = 0; i < cellMergeGhosts.length; i++) _cloudCells.push(cellMergeGhosts[i]);
   cellCloudRig.update(
     dt,
-    [...activeStormCells, ...cellMergeGhosts],
+    _cloudCells,
     THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8
   );
   ambientClouds.update(dt, activeStormCells);
   remotePlayerRenderer.update(networkSystem.remotePlayers);
   remoteProbeRenderer.update(networkSystem.remoteProbes);
 
+  perf.mark('clouds+remote');
   // ---- UI ----
   uiUpdateAccumulator += dt;
   if (uiUpdateAccumulator >= UI_UPDATE_INTERVAL) {
@@ -10368,8 +10429,19 @@ function animate() {
     stormRadar.update(radarDt);
   }
 
+  perf.mark('hud+radar');
   updateCamera(dt);
-  if (firstPerson) activeCockpit().renderMirror(renderer, scene, vehicleGroup);
+  perf.mark('camera');
+  if (firstPerson) {
+    // Spend the mirror's extra scene render only when there is headroom: every frame when fast,
+    // every 2nd / 3rd frame when the game is already struggling.
+    mirrorFrameMs += (Math.min(rawDt * 1000, 100) - mirrorFrameMs) * 0.1;
+    const mirrorEvery = IS_MOBILE ? 3 : mirrorFrameMs < 14 ? 1 : mirrorFrameMs < 24 ? 2 : 3;
+    groundCover.setMirrorPass(true);
+    activeCockpit().renderMirror(renderer, scene, vehicleGroup, mirrorEvery);
+    groundCover.setMirrorPass(false);
+  }
+  perf.mark('mirror');
   if (renderer.shadowMap.enabled) {
     shadowRefreshTimer += dt;
     if (shadowRefreshTimer >= SHADOW_REFRESH_INTERVAL) {
@@ -10385,8 +10457,12 @@ function animate() {
   if (ssaoPass.enabled) {
     ssaoSkipTimer += dt;
     if (ssaoSkipTimer > 1.5) { ssaoSkipTimer = 0; refreshSsaoSkipList(); }
+    ssaoScanStep(SSAO_SCAN_NODES_PER_FRAME);
   }
-  if (!garageOpen) composer.render();
+  perf.mark('post setup');
+  if (!garageOpen) { perf.gpuBegin(); composer.render(); perf.gpuEnd(); }
+  perf.mark('render submit');
+  perf.end(rawDt * 1000);
   if (!gameReady) {
     gameReady = true;
     document.body.removeAttribute('aria-busy');

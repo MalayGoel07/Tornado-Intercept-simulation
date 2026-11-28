@@ -1,0 +1,70 @@
+"""Run with: python -m pytest fastapi-server/tests  (or: python fastapi-server/tests/test_deltas.py)"""
+import copy
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from app.realtime.deltas import ChangeGate, TornadoBroadcaster  # noqa: E402
+from app.realtime.tornado_state import TornadoRoom  # noqa: E402
+
+
+def apply(client, message):
+    kind, payload = message
+    if kind == "tornadoes":
+        client.clear()
+        client.update(copy.deepcopy(payload))
+    else:
+        for tid, changes in payload.items():
+            if tid in client:
+                client[tid].update(changes)
+
+
+def comparable(snapshot):
+    # subVortices is only read when the browser first creates a tornado
+    return {t: {k: v for k, v in d.items() if k != "subVortices"} for t, d in snapshot.items()}
+
+
+def test_client_never_drifts_from_server():
+    for seed in range(1, 5):
+        random.seed(seed)
+        room = TornadoRoom()
+        room.set_active_players(1)
+        broadcaster = TornadoBroadcaster()
+        client, now = {}, 0.0
+        for _ in range(6000):
+            now += 0.1
+            room.tick(0.1)
+            snapshot = room.snapshot()
+            message = broadcaster.next_message(snapshot, now)
+            if message:
+                apply(client, message)
+            assert comparable(client) == comparable(snapshot)
+
+
+def test_public_dict_does_not_alias_live_state():
+    random.seed(4)
+    room = TornadoRoom()
+    room.set_active_players(1)
+    for _ in range(6000):
+        room.tick(0.1)
+        for t in room.tornadoes.values():
+            if t.sub_vortices:
+                assert t.to_public_dict()["subVortices"] is not t.sub_vortices
+                return
+
+
+def test_quiet_when_nothing_exists_or_changes():
+    assert TornadoBroadcaster().next_message({}, 0.0) is None
+    gate = ChangeGate()
+    assert gate.changed({"state": "idle"}) is True
+    assert gate.changed({"state": "idle"}) is False
+    assert gate.changed({"state": "countdown"}) is True
+
+
+if __name__ == "__main__":
+    test_client_never_drifts_from_server()
+    test_public_dict_does_not_alias_live_state()
+    test_quiet_when_nothing_exists_or_changes()
+    print("all delta tests passed")
