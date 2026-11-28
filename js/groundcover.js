@@ -121,16 +121,16 @@ const boulder = () => mergeGeometries([rockGeo(1.3, 7, 0.78, '#5f5b54', '#8d877c
 // ------------------------------------------------------------------ variants
 const FL = [['#e03a4a', '#f5d04a'], ['#f2d13a', '#8a5a1a'], ['#f4f1ea', '#e8b830'], ['#9a62d8', '#f5e06a'], ['#f08a3c', '#5a3a1a']];
 const VARS = [
-  { kind: 'weed', build: weedA, h: 0.7, range: 85, dens: 70, sc: [0.8, 1.5], spread: 7, recover: 40, crush: 1, sway: 0.1 },
-  { kind: 'weed', build: weedB, h: 0.5, range: 85, dens: 40, sc: [0.8, 1.6], spread: 7, recover: 40, crush: 1, sway: 0.08 },
-  { kind: 'weed', build: weedC, h: 1.1, range: 100, dens: 35, sc: [0.8, 1.4], spread: 8, recover: 60, crush: 1, sway: 0.12 },
-  ...FL.map(([p, c], i) => ({ kind: 'flower', build: () => flowerGeo(p, c, 100 + i), h: 0.55, range: 105, dens: 28, sc: [0.8, 1.4], spread: 6, recover: 120, crush: 1, sway: 0.14 })),
-  { kind: 'bush', build: bushLeafy(3, false), h: 1.1, range: 170, dens: 8, sc: [0.7, 1.6], recover: 60, crush: 0.6, sway: 0.03, shadow: true },
-  { kind: 'bush', build: bushLeafy(8, true), h: 1.1, range: 170, dens: 4, sc: [0.7, 1.4], recover: 60, crush: 0.6, sway: 0.03, shadow: true },
-  { kind: 'bush', build: bushDry, h: 1.2, range: 150, dens: 5, sc: [0.7, 1.5], recover: 80, crush: 0.7, sway: 0.04, shadow: true },
-  { kind: 'pebble', build: pebbles, h: 0.2, range: 70, dens: 40, sc: [0.8, 1.6], spread: 6, rock: true },
-  { kind: 'rock', build: rockSmall, h: 0.5, range: 160, dens: 9, sc: [0.6, 1.5], rock: true, shadow: true },
-  { kind: 'boulder', build: boulder, h: 2, range: 230, dens: 1.4, sc: [0.8, 1.8], rock: true, shadow: true }
+  { kind: 'weed', build: weedA, h: 0.7, range: 85, fade: [50, 85], dens: 70, sc: [0.8, 1.5], spread: 7, recover: 40, crush: 1, sway: 0.1 },
+  { kind: 'weed', build: weedB, h: 0.5, range: 85, fade: [50, 85], dens: 40, sc: [0.8, 1.6], spread: 7, recover: 40, crush: 1, sway: 0.08 },
+  { kind: 'weed', build: weedC, h: 1.1, range: 100, fade: [60, 100], dens: 35, sc: [0.8, 1.4], spread: 8, recover: 60, crush: 1, sway: 0.12 },
+  ...FL.map(([p, c], i) => ({ kind: 'flower', build: () => flowerGeo(p, c, 100 + i), h: 0.55, range: 105, fade: [65, 105], dens: 3.8, sc: [0.8, 1.4], spread: 6, recover: 120, crush: 1, sway: 0.14 })),
+  { kind: 'bush', build: bushLeafy(3, false), h: 1.1, range: 170, fade: [110, 170], dens: 8, sc: [0.7, 1.6], recover: 60, crush: 0.6, sway: 0.03, shadow: true },
+  { kind: 'bush', build: bushLeafy(8, true), h: 1.1, range: 170, fade: [110, 170], dens: 4, sc: [0.7, 1.4], recover: 60, crush: 0.6, sway: 0.03, shadow: true },
+  { kind: 'bush', build: bushDry, h: 1.2, range: 150, fade: [95, 150], dens: 5, sc: [0.7, 1.5], recover: 80, crush: 0.7, sway: 0.04, shadow: true },
+  { kind: 'pebble', build: pebbles, h: 0.2, range: 70, fade: [45, 70], dens: 25.8, sc: [0.8, 1.6], spread: 6, rock: true },
+  { kind: 'rock', build: rockSmall, h: 0.5, range: 160, fade: [100, 160], dens: 7.1, sc: [0.6, 1.5], rock: true, shadow: true },
+  { kind: 'boulder', build: boulder, h: 2, range: 230, fade: [150, 230], dens: 1.06, sc: [0.8, 1.8], rock: true, shadow: true }
 ];
 
 // ------------------------------------------------------------------ sway / vehicle-push / tornado shader (plants only)
@@ -181,6 +181,7 @@ export function createGroundCover(deps) {
     v.mesh.count = 0; v.mesh.frustumCulled = false;
     v.mesh.castShadow = !!v.shadow; v.mesh.receiveShadow = !!v.rock;
     v.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    v.dirty = true;
     for (let k = 0; k < v.cap; k++) v.mesh.setColorAt(k, new THREE.Color(1, 1, 1));
     group.add(v.mesh);
   });
@@ -291,12 +292,14 @@ export function createGroundCover(deps) {
       for (const list of c.recs) for (const r of list) { r.dead = true; r.slot = -1; }
       chunks.delete(k); needRebuild = true;
     }
+    if (needRebuild) for (const v of VARS) v.dirty = true;
   }
   function regenerateAll() {
     for (const c of chunks.values()) for (const list of c.recs) for (const r of list) { r.dead = true; r.slot = -1; }
     chunks.clear(); crushed.clear();
     burstTicks = 25;
     needRebuild = true;
+    for (const v of VARS) v.dirty = true;
   }
   let currentQuality = getQuality();
   let mirrorPass = false;
@@ -321,11 +324,20 @@ export function createGroundCover(deps) {
   function rebuild(cx, cz, scale) {
     for (const v of VARS) {
       if (v.disabled || !isKindEnabledByQuality(v.kind)) { v.mesh.count = 0; continue; }
+      if (!v.dirty) continue;                                    // skip unchanged variants
       let n = 0; const r2 = (v.range * scale) ** 2;
+      const fade = v.fade; const f0 = fade ? fade[0] * scale : 0; const f1 = fade ? fade[1] * scale : v.range * scale;
+      const f02 = f0 * f0, f12 = f1 * f1;
       for (const c of chunks.values()) {
         for (const r of c.recs[v.i]) {
           const dx = r.x - cx, dz = r.z - cz;
-          if (dx * dx + dz * dz > r2 || n >= v.cap) { r.slot = -1; continue; }
+          const d2 = dx * dx + dz * dz;
+          if (d2 > r2 || n >= v.cap) { r.slot = -1; continue; }
+          // ground cover LOD: deterministic fade cull in the fade zone
+          if (fade && d2 > f02 && d2 <= f12) {
+            const fadeT = (Math.sqrt(d2) - f0) / (f1 - f0);
+            if (h3(r.x, r.z, v.i) < fadeT) { r.slot = -1; continue; }
+          }
           v.mesh.setMatrixAt(n, matrixFor(r));
           v.mesh.setColorAt(n, _col.setRGB(r.lum * (0.96 + 0.08 * (r.s % 1)), r.lum, r.lum * 0.97));
           r.slot = n++;
@@ -334,6 +346,7 @@ export function createGroundCover(deps) {
       v.mesh.count = n;
       v.mesh.instanceMatrix.needsUpdate = true;
       if (v.mesh.instanceColor) v.mesh.instanceColor.needsUpdate = true;
+      v.dirty = false;
     }
     lastCX = cx; lastCZ = cz; needRebuild = false;
   }
