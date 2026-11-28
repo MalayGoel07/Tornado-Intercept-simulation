@@ -569,7 +569,6 @@ const HTML = String.raw`
         <div class="setting-row"><label for="graphicsQuality"><span>Graphics quality</span></label><select id="graphicsQuality" aria-label="Graphics quality"><option value="low">Low</option><option value="mid">Mid</option><option value="high">High</option><option value="ultra">Ultra</option></select></div>
 <div class="setting-row"><label for="detailLevel"><span>Detail level</span></label><select id="detailLevel" aria-label="Detail level"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option></select></div>
         <label><span>Shadows</span><input id="shadowsToggle" type="checkbox" checked></label>
-        <label><span>SSAO</span><input id="ssaoToggle" type="checkbox"></label>
         <label><span>Bloom</span><input id="bloomToggle" type="checkbox" checked></label>
         <div class="setting-row"><label for="masterVolume"><span>Master volume</span><span id="masterVolumeValue">20%</span></label><input id="masterVolume" type="range" min="0" max="100" step="1" value="20"></div>
         <div class="setting-row"><label for="vehicleVolume"><span>Vehicle volume</span><span id="vehicleVolumeValue">25%</span></label><input id="vehicleVolume" type="range" min="0" max="100" step="1" value="25"></div>

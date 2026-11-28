@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FilmPass } from 'three/addons/postprocessing/FilmPass.js';
@@ -339,69 +338,11 @@ const windDust = createWindDust(renderer.domElement.parentElement);
 const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: IS_MOBILE ? 0 : 4 });
 const composer = new EffectComposer(renderer, composerTarget);
 const renderPass = new RenderPass(scene, camera);
-const ssaoPass = new SSAOPass(
-  scene, camera,
-  Math.floor(window.innerWidth * 0.3),
-  Math.floor(window.innerHeight * 0.3),
-  IS_MOBILE ? 8 : 12            // kernelSize (default 32)
-);
-ssaoPass.kernelRadius = 2;
-ssaoPass.minDistance = 0.005;
-ssaoPass.maxDistance = 0.06;
-const ssaoSkip = [];
-let ssaoSkipTimer = 0;
-// Objects the SSAO normal pass must not draw. Scanning the whole scene graph in one go
-// (scene.traverse) caused a visible hitch every 1.5 s, so the scan is spread over frames
-// and the finished list replaces the old one in one step.
-const SSAO_SCAN_NODES_PER_FRAME = 1500;
-let ssaoScanStack = null;
-let ssaoScanFound = [];
-function ssaoScanStep(budget) {
-  if (!ssaoScanStack) return;
-  let visited = 0;
-  while (ssaoScanStack.length && visited++ < budget) {
-    const o = ssaoScanStack.pop();
-    const kids = o.children;
-    for (let i = 0; i < kids.length; i++) ssaoScanStack.push(kids[i]);
-    if (!o.isMesh && !o.isSprite && !o.isPoints && !o.isLine) continue;
-    const m = Array.isArray(o.material) ? o.material[0] : o.material;
-    if (o.isSprite || o.isPoints || o.isLine || m?.transparent || m?.isShaderMaterial) ssaoScanFound.push(o);
-  }
-  if (!ssaoScanStack.length) {
-    ssaoSkip.length = 0;
-    for (let i = 0; i < ssaoScanFound.length; i++) ssaoSkip.push(ssaoScanFound[i]);
-    ssaoScanFound = [];
-    ssaoScanStack = null;
-  }
-}
-function refreshSsaoSkipList({ immediate = false } = {}) {
-  if (!ssaoScanStack) { ssaoScanStack = [scene]; ssaoScanFound = []; }
-  if (immediate) ssaoScanStep(Infinity);
-}
-refreshSsaoSkipList({ immediate: true });
-
-const _ssaoRenderOverride = ssaoPass.renderOverride.bind(ssaoPass);
-ssaoPass.renderOverride = function (renderer, mat, target, clearColor, clearAlpha) {
-  const hidden = [];
-  for (const o of ssaoSkip) if (o.visible) { o.visible = false; hidden.push(o); }
-  _ssaoRenderOverride(renderer, mat, target, clearColor, clearAlpha);
-  for (const o of hidden) o.visible = true;
-};
-function resizeSSAOPass() {
-  const scale = qualityPreset().detailLevel >= 3 ? 0.3 : 0.2;
-  const pr = renderer.getPixelRatio();
-  ssaoPass.setSize(
-    Math.max(1, Math.floor(window.innerWidth * pr * scale)),
-    Math.max(1, Math.floor(window.innerHeight * pr * scale))
-  );
-}
 // Keep bloom focused on emissive lights and the brightest highlights, with minimal scene-wide lift.
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.32, 0.42, 1.2);
 const filmPass = new FilmPass(0.1, false); // (intensity, grayscale)
-ssaoPass.enabled = !IS_MOBILE;
 filmPass.enabled = !IS_MOBILE;
 composer.addPass(renderPass);
-composer.addPass(ssaoPass);
 composer.addPass(bloomPass);
 composer.addPass(filmPass);
 composer.addPass(new OutputPass()); // applies your ACES tone mapping + sRGB
@@ -447,7 +388,6 @@ updateFxaa();
 window.addEventListener('resize', () => {
   updateFxaa();
   composer.setSize(window.innerWidth, window.innerHeight);
-  resizeSSAOPass();
 });
 
 function updateSunsetSky(dt) {
@@ -914,7 +854,6 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   composer.setSize(window.innerWidth, window.innerHeight);
-  resizeSSAOPass();
 });
 
 const originalHemiSky = 0xc9e2ff;
@@ -7289,10 +7228,10 @@ function isVegetationPositionClear(position) {
 }
 const savedSettings = (() => { try { return JSON.parse(localStorage.getItem('gameSettings') || '{}'); } catch { return {}; } })();
 const GRAPHICS_QUALITY = {
-  low:   { maxPixelRatio: 1,   shadows: false, shadowMapSize: 768,  shadowType: THREE.PCFSoftShadowMap, detailLevel: 0, meshRatio: 0.25, distScale: 0.5, msaa: 0, ssao: false, bloom: false, film: false },
-  mid:   { maxPixelRatio: 1.5,shadows: false,  shadowMapSize: 1024, shadowType: THREE.PCFShadowMap,     detailLevel: 1, meshRatio: 0.50, distScale: 0.8, msaa: 2, ssao: false, bloom: true,  film: false },
-  high:  { maxPixelRatio: 2,   shadows: true,  shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap, detailLevel: 2, meshRatio: 0.75, distScale: 1.0, msaa: 4, ssao: true, bloom: true,  film: true  },
-  ultra: { maxPixelRatio: 3,   shadows: true,  shadowMapSize: 4096, shadowType: THREE.PCFSoftShadowMap, detailLevel: 3, meshRatio: 1.00, distScale: 1.3, msaa: 8, ssao: true,  bloom: true,  film: true  }
+  low:   { maxPixelRatio: 1,   shadows: false, shadowMapSize: 768,  shadowType: THREE.PCFSoftShadowMap, detailLevel: 0, meshRatio: 0.25, distScale: 0.5, msaa: 0, bloom: false, film: false },
+  mid:   { maxPixelRatio: 1.5,shadows: false,  shadowMapSize: 1024, shadowType: THREE.PCFShadowMap,     detailLevel: 1, meshRatio: 0.50, distScale: 0.8, msaa: 2, bloom: true,  film: false },
+  high:  { maxPixelRatio: 2,   shadows: true,  shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap, detailLevel: 2, meshRatio: 0.75, distScale: 1.0, msaa: 4, bloom: true,  film: true  },
+  ultra: { maxPixelRatio: 3,   shadows: true,  shadowMapSize: 4096, shadowType: THREE.PCFSoftShadowMap, detailLevel: 3, meshRatio: 1.00, distScale: 1.3, msaa: 8, bloom: true,  film: true  }
 };
 let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || (IS_MOBILE ? 0.5 : 1), 0.5, 2);
 let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : (IS_MOBILE ? 'mid' : 'high');
@@ -7706,7 +7645,6 @@ const settingsButton = document.getElementById('settingsButton');
 const settingsPanel = document.getElementById('settingsPanel');
 const graphicsQualitySelect = document.getElementById('graphicsQuality');
 const shadowsToggle = document.getElementById('shadowsToggle');
-const ssaoToggle = document.getElementById('ssaoToggle');
 const bloomToggle = document.getElementById('bloomToggle');
 const masterVolume = document.getElementById('masterVolume');
 const vehicleVolume = document.getElementById('vehicleVolume');
@@ -7800,19 +7738,16 @@ function applyGraphicsQuality(quality) {
   setComposerSamples(preset.msaa);
   composer.setPixelRatio(pixelRatio);
   composer.setSize(window.innerWidth, window.innerHeight);
-  resizeSSAOPass();
   if (typeof groundCover !== 'undefined') groundCover.setQuality(quality);
   filmPass.enabled = !IS_MOBILE && preset.film;
   applySceneMeshDetail(preset.meshRatio);
   if (shadowsToggle) shadowsToggle.checked = renderer.shadowMap.enabled;
 }
 const startPreset = qualityPreset();
-ssaoPass.enabled  = typeof savedSettings.ssao  === 'boolean' ? savedSettings.ssao  : (!IS_MOBILE && startPreset.ssao);
 bloomPass.enabled = typeof savedSettings.bloom === 'boolean' ? savedSettings.bloom : (!IS_MOBILE && startPreset.bloom);
 graphicsQualitySelect.value = graphicsQuality;
 applyGraphicsQuality(graphicsQuality);
 shadowsToggle.checked = renderer.shadowMap.enabled;
-ssaoToggle.checked = ssaoPass.enabled;
 bloomToggle.checked = bloomPass.enabled;
 for (const [key, input, output] of [
   ['master', masterVolume, masterVolumeValue],
@@ -7829,12 +7764,11 @@ cameraSensitivity.value = String(THREE.MathUtils.clamp(Number(savedSettings.came
 cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`;
 renderDistance.value = String(renderDistanceMultiplier);
 renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
-const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, ssao:ssaoPass.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier, detailLevel:graphicsQuality.detailLevel }));
+const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier, detailLevel:graphicsQuality.detailLevel }));
 settingsButton.addEventListener('click', () => {
   const open = settingsPanel.classList.toggle('hidden') === false;
   settingsButton.setAttribute('aria-expanded', String(open));
 });
-ssaoToggle.addEventListener('change', () => { ssaoPass.enabled = ssaoToggle.checked; saveSettings(); });
 shadowsToggle.addEventListener('change', () => {
   shadowOverride = shadowsToggle.checked;
   renderer.shadowMap.enabled = shadowsToggle.checked;
@@ -7861,8 +7795,8 @@ graphicsQualitySelect.addEventListener('change', () => {
   graphicsQuality = GRAPHICS_QUALITY[graphicsQualitySelect.value] ? graphicsQualitySelect.value : 'high';
   shadowOverride = null;
   const p = qualityPreset();
-  if (!IS_MOBILE) { ssaoPass.enabled = p.ssao; bloomPass.enabled = p.bloom; }
-  ssaoToggle.checked = ssaoPass.enabled; bloomToggle.checked = bloomPass.enabled;
+  if (!IS_MOBILE) { bloomPass.enabled = p.bloom; }
+  bloomToggle.checked = bloomPass.enabled;
   applyGraphicsQuality(graphicsQuality);
   saveSettings();
 });
@@ -10212,7 +10146,6 @@ function setRenderScale(pr) {
   updateFxaa();
   composer.setPixelRatio(p);
   composer.setSize(window.innerWidth, window.innerHeight);
-  resizeSSAOPass();
 }
 function adaptiveTick(rawDt) {
   if (!adaptive.on || rawDt > 0.5) return;          // ignore tab-switch gaps
@@ -10244,7 +10177,7 @@ const perf = createPerfMonitor({
     quality: graphicsQuality,
     adaptivePixelRatio: typeof adaptivePR === 'number' ? adaptivePR.toFixed(2) : adaptivePR,
     frameCapMs: frameInterval,
-    ssao: ssaoPass.enabled, bloom: bloomPass.enabled, shadows: renderer.shadowMap.enabled,
+    bloom: bloomPass.enabled, shadows: renderer.shadowMap.enabled,
     firstPerson,
   }),
 });
@@ -10437,9 +10370,9 @@ function animate() {
     // every 2nd / 3rd frame when the game is already struggling.
     mirrorFrameMs += (Math.min(rawDt * 1000, 100) - mirrorFrameMs) * 0.1;
     const mirrorEvery = IS_MOBILE ? 3 : mirrorFrameMs < 14 ? 1 : mirrorFrameMs < 24 ? 2 : 3;
-    groundCover.setMirrorPass(true);
+    groundCover.setMirrorPass?.(true);
     activeCockpit().renderMirror(renderer, scene, vehicleGroup, mirrorEvery);
-    groundCover.setMirrorPass(false);
+    groundCover.setMirrorPass?.(false);
   }
   perf.mark('mirror');
   if (renderer.shadowMap.enabled) {
@@ -10454,11 +10387,6 @@ function animate() {
   gradePass.uniforms.uWarm.value = enhancedTwilight * (1 - nightFactor);
   // Apply the editable, weather-independent screen fog level.
   gradePass.uniforms.uFog.value = THREE.MathUtils.clamp(window.baseFogLevel ?? 0.12, 0, 1);
-  if (ssaoPass.enabled) {
-    ssaoSkipTimer += dt;
-    if (ssaoSkipTimer > 1.5) { ssaoSkipTimer = 0; refreshSsaoSkipList(); }
-    ssaoScanStep(SSAO_SCAN_NODES_PER_FRAME);
-  }
   perf.mark('post setup');
   if (!garageOpen) { perf.gpuBegin(); composer.render(); perf.gpuEnd(); }
   perf.mark('render submit');
