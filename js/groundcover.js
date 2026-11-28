@@ -299,6 +299,7 @@ export function createGroundCover(deps) {
     needRebuild = true;
   }
   let currentQuality = getQuality();
+  let mirrorPass = false;
   function isKindEnabledByQuality(kind) {
     if (kind === 'pebble' || kind === 'rock' || kind === 'boulder') return true;
     if (currentQuality === 'low') return false;
@@ -465,6 +466,7 @@ export function createGroundCover(deps) {
     U.uTime.value += dt;
     U.uVeh.value.set(cx, cz, clamp(0.3 + Math.abs(veh.velocity || 0) / 15, 0, 1));
     tornadoUniforms(cx, cz);
+    if (mirrorPass) return;  // skip chunk streaming / rebuild / interaction during mirror pass
     streamTimer += dt;
     if (streamTimer > 0.12) { streamTimer = 0; ensure(cx, cz, scale, burstTicks-- > 0 ? 40 : 2); }
     if (needRebuild || Math.hypot(cx - lastCX, cz - lastCZ) > 10) rebuild(cx, cz, scale);
@@ -472,11 +474,14 @@ export function createGroundCover(deps) {
     recover(dt);
     tornadoUproot();
   }
+  function setMirrorPass(on) {
+    mirrorPass = !!on;
+  }
   function populate() {
     const veh = getVehicle(), s = getDistanceScale();
     ensure(veh.position.x, veh.position.z, s, 9999);
     rebuild(veh.position.x, veh.position.z, s);
     populated = true;
   }
-  return { group, update, populate, setQuality, stats: () => ({ chunks: chunks.size, crushed: crushed.size, instances: VARS.reduce((n, v) => n + v.mesh.count, 0) }) };
+  return { group, update, populate, setQuality, setMirrorPass, stats: () => ({ chunks: chunks.size, crushed: crushed.size, instances: VARS.reduce((n, v) => n + v.mesh.count, 0) }) };
 }
