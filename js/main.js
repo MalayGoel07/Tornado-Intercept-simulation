@@ -335,7 +335,7 @@ document.body.style.position = 'relative';
 document.body.appendChild(renderer.domElement);
 const windowDrops = createWindowDrops(renderer.domElement.parentElement);
 const windDust = createWindDust(renderer.domElement.parentElement);
-const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: IS_MOBILE ? 0 : 4 });
+const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, composerTarget);
 const renderPass = new RenderPass(scene, camera);
 // Keep bloom focused on emissive lights and the brightest highlights, with minimal scene-wide lift.
@@ -372,7 +372,7 @@ composer.addPass(gradePass);
 
 // FXAA Pass (added after gradePass for cheap AA rather than MSAA)
 const fxaaPass = new ShaderPass(FXAAShader);
-fxaaPass.enabled = IS_MOBILE;
+fxaaPass.enabled = false; // setComposerSamples enables it if MSAA isn't available
 composer.addPass(fxaaPass); // after gradePass
 
 function updateFxaa() {
@@ -7715,10 +7715,16 @@ function applySceneMeshDetail(ratio) {
 }
 let shadowOverride = typeof savedSettings.shadows === 'boolean' ? savedSettings.shadows : null;
 function setComposerSamples(n) {
-  n = IS_MOBILE ? 0 : Math.min(n, renderer.capabilities.maxSamples);
+  n = Math.min(n, renderer.capabilities.maxSamples);
+  // HalfFloat MSAA needs a float-renderable colour buffer, otherwise the framebuffer is incomplete (black screen)
+  const hdrOk = renderer.extensions.has('EXT_color_buffer_float') ||
+                renderer.extensions.has('EXT_color_buffer_half_float');
+  if (!hdrOk) n = 0;
   for (const t of [composer.renderTarget1, composer.renderTarget2]) {
     if (t.samples !== n) { t.samples = n; t.dispose(); }
   }
+  fxaaPass.enabled = n === 0;
+  updateFxaa();
 }
 function applyGraphicsQuality(quality) {
   const preset = qualityPreset();
@@ -10128,15 +10134,17 @@ function mountDevGiftPanel(){
 }
 if (DEV_UID_ALLOWLIST.includes(userId)) mountDevGiftPanel();
 // ---------- adaptive resolution + frame cap ----------
-const PR_STEPS = [0.75, 1, 1.25, 1.5, 2];
+const PR_STEPS = [1, 1.25, 1.5, 2];
 let frameInterval = IS_MOBILE ? 1000 / 60 : 0;   // ms between rendered frames (0 = vsync)
 let lastFrameTime = 0;
 const adaptive = { on: IS_MOBILE, warm: 4, sum: 0, frames: 0, good: 0, level: -1 };
 function basePixelRatio() {
   const preset = qualityPreset();
-  const dpr = IS_MOBILE ? 2 : (window.devicePixelRatio || 1);
-  const cap = IS_MOBILE ? Math.max(1.5, preset.maxPixelRatio) : preset.maxPixelRatio;
-  const detailScale = { 0: 0.7, 1: 0.85, 2: 1, 3: 1 }[preset.detailLevel] ?? 1;
+  const dpr = window.devicePixelRatio || 1;
+  const cap = IS_MOBILE
+    ? ({ low: 1.25, mid: 2, high: 2.5, ultra: 3 }[graphicsQuality] ?? 2)
+    : preset.maxPixelRatio;
+  const detailScale = IS_MOBILE ? 1 : ({ 0: 0.7, 1: 0.85, 2: 1, 3: 1 }[preset.detailLevel] ?? 1);
   return Math.min(dpr, cap) * detailScale;
 }
 function setRenderScale(pr) {
