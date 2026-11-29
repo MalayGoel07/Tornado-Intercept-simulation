@@ -469,7 +469,7 @@ function applySurfaceDetailMaps(material, texture, normalStrength = 0.3) {
   return material;
 }
 
-const DEFAULT_AUDIO_LEVELS = { master: 0.2, vehicle: 0.25, tornado: 0.35 };
+const DEFAULT_AUDIO_LEVELS = { master: 1.0, vehicle: 0.5, tornado: 0.35 };
 let audioLevels = { ...DEFAULT_AUDIO_LEVELS };
 let drivingBaseVolume = 0.4;
 const audioLevel = category => audioLevels.master * (category ? audioLevels[category] : 1);
@@ -7047,12 +7047,12 @@ function createTornadoSubVortices(tornadoClass, parentGroup, appearanceType = 'c
     : 0;
   const list = [];
   if (!parentGroup || count === 0) return list;
-  const subFunnelGeometry = createFunnelGeometry({ top: 5.1, bottom: 1.4, height: 153, segments: 36 });
+  const subFunnelGeometry = createFunnelGeometry({ top: 5.1, bottom: 1.4, height: 125, segments: 36 });
   for (let i = 0; i < count; i++) {
     const seed = Math.random() * 500;
     const funnelMaterial = buildFunnelMaterial({colorTop: 0x62707a, colorBottom: 0x4f5d63,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
-    funnel.position.y = 76.5;
+    funnel.position.y = 62.5;
     funnel.castShadow = true;
     funnel.receiveShadow = false;
     parentGroup.add(funnel);
@@ -7239,13 +7239,13 @@ function isVegetationPositionClear(position) {
 }
 const savedSettings = (() => { try { return JSON.parse(localStorage.getItem('gameSettings') || '{}'); } catch { return {}; } })();
 const GRAPHICS_QUALITY = {
-  low:   { maxPixelRatio: 1,   shadows: false, shadowMapSize: 768,  shadowType: THREE.PCFSoftShadowMap, detailLevel: 0, meshRatio: 0.25, distScale: 0.5, msaa: 0, bloom: false, film: false },
-  mid:   { maxPixelRatio: 1.5,shadows: false,  shadowMapSize: 1024, shadowType: THREE.PCFShadowMap,     detailLevel: 1, meshRatio: 0.50, distScale: 0.8, msaa: 2, bloom: true,  film: false },
-  high:  { maxPixelRatio: 2,   shadows: true,  shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap, detailLevel: 2, meshRatio: 0.75, distScale: 1.0, msaa: 4, bloom: true,  film: true  },
-  ultra: { maxPixelRatio: 3,   shadows: true,  shadowMapSize: 4096, shadowType: THREE.PCFSoftShadowMap, detailLevel: 3, meshRatio: 1.00, distScale: 1.3, msaa: 8, bloom: true,  film: true  }
+  low:   { maxPixelRatio: 1.5, shadows: false, shadowMapSize: 768,  shadowType: THREE.PCFSoftShadowMap, detailLevel: 0, meshRatio: 0.25, distScale: 0.5, msaa: 0, bloom: false, film: false },
+  mid:   { maxPixelRatio: 2,   shadows: false, shadowMapSize: 1024, shadowType: THREE.PCFShadowMap,     detailLevel: 1, meshRatio: 0.50, distScale: 0.8, msaa: 2, bloom: true,  film: false },
+  high:  { maxPixelRatio: 3,   shadows: true,  shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap, detailLevel: 2, meshRatio: 0.75, distScale: 1.0, msaa: 4, bloom: true,  film: true  },
+  ultra: { maxPixelRatio: 4,   shadows: true,  shadowMapSize: 4096, shadowType: THREE.PCFSoftShadowMap, detailLevel: 3, meshRatio: 1.00, distScale: 1.3, msaa: 8, bloom: true,  film: true  }
 };
-let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || (IS_MOBILE ? 0.5 : 1), 0.5, 2);
-let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : (IS_MOBILE ? 'mid' : 'high');
+let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || 0.5, 0.5, 2);
+let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : 'mid';
 const currentMeshRatio = () => (GRAPHICS_QUALITY[graphicsQuality] || GRAPHICS_QUALITY.high).meshRatio;
 const qualityPreset = () => GRAPHICS_QUALITY[graphicsQuality] ?? GRAPHICS_QUALITY.high;
 const qualityDistScale = () => qualityPreset().distScale;
@@ -8954,11 +8954,10 @@ function updateTornado(dt) {
           const centerX = Math.cos(vortex.angle) * orbitRadius + leanX;
           const centerZ = Math.sin(vortex.angle) * orbitRadius + leanZ;
           const strength = vortex.strength * (0.82 + 0.18 * Math.sin(tornado.age * 1.1 + vortex.phase));
-          vortex.funnel.position.x = centerX;
-          vortex.funnel.position.z = centerZ;
+          vortex.funnel.position.set(centerX, tornado.funnel.position.y, centerZ);   // same centre height as the parent funnel
           vortex.funnel.rotation.y += dt * vortex.spinSpeed * vortex.spinDirectionSelf;
           const funnelScale = THREE.MathUtils.clamp(strength * lifecycleFactor, 0.15, 1.3);
-          vortex.funnel.scale.set(funnelScale, 1, funnelScale);
+          vortex.funnel.scale.set(funnelScale, tornado.funnel.scale.y, funnelScale); // same height (incl. forming / evolution) as the parent
           const u = vortex.funnel.material.uniforms;
           u.uTime.value = tornado.age;
           u.uBottomFrac.value = bottomFrac;
