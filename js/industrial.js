@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { addParkedSedan } from './parkedSedan.js';
 
 // =====================================================================================
 //  MERIDIAN INDUSTRIAL WORKS - full replacement for the old factory layout in main.js
@@ -11,7 +12,7 @@ export function createIndustrialArea(center, deps) {
     createSurfaceTexture, createLabPanelTexture, createSeededRandom, createTowerBeacon,
     labFenceMeshMat, labFenceMetalMat, lampPoleMaterial, lampGlowMaterial,
     labTireMat, labCarPaints, labConcreteRoundMat, litWindowMaterial,
-    labFoliageMat, labFlagMat } = deps;
+    labFoliageMat, labFlagMat, staticWorld } = deps;
   const cx = center.x, cz = center.z, PI = Math.PI;
   const rnd = createSeededRandom(7741);
   const pick = (arr) => arr[Math.floor(rnd() * arr.length) % arr.length];
@@ -140,6 +141,10 @@ export function createIndustrialArea(center, deps) {
     g.userData.dimensions = { width: Math.min(w, 30), depth: Math.min(d, 30), height, materialIndex: 1 };   // needed by createHouseDebris / minimap
     structures.push({ object: g, type: 'building', destroyed: false, cityId: 'industrial' });
   };
+  // yard-local footprint -> world collider (yard group is not rotated or scaled)
+  const solid = (o) => staticWorld.add({
+    x: cx + o.x, z: cz + o.z, hw: o.hw, hd: o.hd, r: o.r, rot: o.rot || 0, height: o.height ?? 3, tag: o.tag || 'industrial'
+  });
 
   // ------------------------------------------------------------------ reusable parts
   const ladder = (b, x, z, y0, y1, ry = 0, cage = true) => {
@@ -160,26 +165,27 @@ export function createIndustrialArea(center, deps) {
     const pg = new THREE.PlaneGeometry(len, h), uv = pg.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * len / 0.6, uv.getY(i) * h / 0.6);
     b.B.add(pg, labFenceMeshMat, M((x1 + x2) / 2, h / 2 + 0.05, (z1 + z2) / 2, 0, ang, 0));
+    solid({ x: (x1 + x2) / 2, z: (z1 + z2) / 2, hw: len / 2, hd: 0.15, rot: ang, height: h + 0.4, tag: 'industrial-fence' });
     const n = Math.max(1, Math.round(len / 4));
     for (let i = 0; i <= n; i++) b.cyl(0.05, 0.05, h + 0.4, labFenceMetalMat, x1 + dx * i / n, (h + 0.4) / 2, z1 + dz * i / n, 6);
     b.bar([x1, h + 0.05, z1], [x2, h + 0.05, z2], 0.035, labFenceMetalMat, 5);
     if (barbed) for (const y of [h + 0.3, h + 0.45]) b.bar([x1, y, z1], [x2, y, z2], 0.01, labFenceMetalMat, 3);
   };
   const mast = (x, z, h = 12) => {
+    solid({ x, z, r: 0.4, height: h });
     S.cyl(0.28, 0.34, 0.6, mk.concrete, x, 0.3, z, 10);
     S.cyl(0.1, 0.18, h, lampPoleMaterial, x, h / 2 + 0.3, z, 10);
     S.box(2.6, 0.12, 0.12, lampPoleMaterial, x, h + 0.3, z);
     for (const s of [-1, 1]) { S.box(0.8, 0.2, 0.5, mk.dark, x + s, h + 0.2, z); S.box(0.7, 0.04, 0.42, lampGlowMaterial, x + s, h + 0.08, z); }
   };
+  // parked cars share the player sedan's chassis (js/parkedSedan.js) and are solid
   const addCar = (b, x, z, yaw, paint, big) => {
-    const P = M(x, 0, z, 0, yaw, 0), L = big ? 4.9 : 4.3, H = big ? 1.0 : 0.65;
-    b.at(P, new RoundedBoxGeometry(1.8, H, L, 2, 0.12), paint, 0, 0.3 + H / 2, 0);
-    b.at(P, new RoundedBoxGeometry(1.6, 0.55, L * 0.5, 2, 0.15), paint, 0, 0.3 + H + 0.22, -0.1);
-    b.at(P, new THREE.BoxGeometry(1.62, 0.36, L * 0.51), mk.glass, 0, 0.3 + H + 0.24, -0.1);
-    for (const sx of [-0.88, 0.88]) for (const sz of [-L * 0.32, L * 0.32]) b.at(P, new THREE.CylinderGeometry(0.32, 0.32, 0.24, 12), labTireMat, sx, 0.32, sz, 0, 0, PI / 2);
+    const c = addParkedSedan(b.B, { x, y: 0.07, z, yaw, scale: big ? 0.98 : 0.9, paint });
+    solid({ x: c.x, z: c.z, hw: c.hw, hd: c.hd, rot: c.rot, height: c.height, tag: 'industrial-car' });
   };
   const addTrailer = (b, x, z, yaw, m) => {
     const P = M(x, 0, z, 0, yaw, 0);
+    solid({ x, z, hw: 1.3, hd: 6.9, rot: yaw, height: 4, tag: 'industrial-truck' });
     b.at(P, new THREE.BoxGeometry(2.55, 2.75, 13.6), m, 0, 2.5, 0);
     b.at(P, new THREE.BoxGeometry(2.4, 0.3, 13.4), mk.dark, 0, 1.0, 0);
     for (let i = 0; i < 8; i++) b.at(P, new THREE.BoxGeometry(2.6, 0.06, 0.08), mk.galv, 0, 3.9, -6.2 + i * 1.75);
@@ -193,6 +199,7 @@ export function createIndustrialArea(center, deps) {
   };
   const addTractor = (b, x, z, yaw, m) => {
     const P = M(x, 0, z, 0, yaw, 0);
+    solid({ x: x + Math.sin(yaw) * 8, z: z + Math.cos(yaw) * 8, hw: 1.35, hd: 2.7, rot: yaw, height: 4, tag: 'industrial-truck' });
     b.at(P, new THREE.BoxGeometry(2.3, 0.4, 7.0), mk.dark, 0, 1.0, 6.8);
     b.at(P, new THREE.BoxGeometry(2.5, 2.7, 2.4), m, 0, 2.65, 7.4);
     b.at(P, new THREE.BoxGeometry(2.3, 1.0, 0.1), mk.glass, 0, 3.4, 8.62);
@@ -209,6 +216,7 @@ export function createIndustrialArea(center, deps) {
   };
   const addForklift = (b, x, z, yaw) => {
     const P = M(x, 0, z, 0, yaw, 0);
+    solid({ x: x + Math.sin(yaw) * 0.3, z: z + Math.cos(yaw) * 0.3, hw: 0.7, hd: 1.65, rot: yaw, height: 2.4, tag: 'industrial-prop' });
     b.at(P, new THREE.BoxGeometry(1.1, 0.8, 1.7), mk.yellow, 0, 0.75, -0.2);
     b.at(P, new THREE.BoxGeometry(1.1, 0.7, 0.6), mk.dark, 0, 0.95, -1.0);
     for (const s of [-1, 1]) {
@@ -222,6 +230,7 @@ export function createIndustrialArea(center, deps) {
   };
   const addPallet = (b, x, z, yaw, layers) => {
     const P = M(x, 0, z, 0, yaw, 0);
+    solid({ x, z, hw: 0.62, hd: 0.52, rot: yaw, height: 0.14 + layers * 0.46, tag: 'industrial-prop' });
     b.at(P, new THREE.BoxGeometry(1.2, 0.14, 1.0), mk.wood, 0, 0.07, 0);
     for (let l = 0; l < layers; l++) for (const sx of [-0.28, 0.28]) for (const sz of [-0.22, 0.22])
       b.at(P, new THREE.BoxGeometry(0.54, 0.46, 0.44), mk.carton, sx, 0.14 + 0.23 + l * 0.46, sz);
@@ -229,11 +238,12 @@ export function createIndustrialArea(center, deps) {
   };
   const addContainer = (b, x, y, z, yaw, m) => {
     const P = M(x, y, z, 0, yaw, 0);
+    solid({ x, z, hw: 6.15, hd: 1.25, rot: yaw, height: y + 2.6, tag: 'industrial-container' });
     b.B.add(labTiledBox(12.19, 2.59, 2.44, 4), m, P.clone().multiply(M(0, 1.3, 0)));
     for (const s of [-1, 1]) for (const px of [-0.55, 0.55]) b.at(P, new THREE.BoxGeometry(0.05, 2.3, 0.06), mk.dark, s * 6.12, 1.3, px);
     for (const s of [-1, 1]) for (const sz of [-1, 1]) b.at(P, new THREE.BoxGeometry(0.2, 2.59, 0.2), mk.dark, s * 6.0, 1.3, sz * 1.15);
   };
-  const addHydrant = (x, z) => { S.cyl(0.14, 0.17, 0.75, mk.red, x, 0.4, z, 8); S.sph(0.17, mk.red, x, 0.8, z); S.box(0.5, 0.1, 0.1, mk.red, x, 0.55, z); };
+  const addHydrant = (x, z) => { solid({ x, z, r: 0.22, height: 0.95, tag: 'industrial-prop' }); S.cyl(0.14, 0.17, 0.75, mk.red, x, 0.4, z, 8); S.sph(0.17, mk.red, x, 0.8, z); S.box(0.5, 0.1, 0.1, mk.red, x, 0.55, z); };
   const horizVessel = (b, x, y, z, r, L, m) => {
     b.cyl(r, r, L, m, x, y, z, 20, 0, 0, PI / 2);
     for (const s of [-1, 1]) b.sph(r, m, x + s * L / 2, y, z, 0.5, 1, 1);
@@ -652,10 +662,19 @@ export function createIndustrialArea(center, deps) {
   S.box(0.5, 1.0, 0.5, mk.dark, pv[0], 0.5, pv[2]);
   for (let i = 0; i < 6; i++) { const t0 = i / 6, t1 = (i + 1) / 6; S.bar([pv[0] + 2.0 * t0, pv[1] + 5.6 * t0, pv[2]], [pv[0] + 2.0 * t1, pv[1] + 5.6 * t1, pv[2]], 0.06, i % 2 ? mk.red : mk.white, 6); }
 
+  // gate pylons, sign posts, sliding gate leaf, guard house, barrier post
+  for (const sg of [-1, 1]) {
+    solid({ x: GATE_X + sg * 8, z: FENCE_Z, hw: 0.5, hd: 0.5, height: 3.6, tag: 'industrial-fence' });
+    solid({ x: GATE_X + sg * 11.5, z: FENCE_Z + 2.4, r: 0.16, height: 5 });
+  }
+  solid({ x: GATE_X + 12.4, z: FENCE_Z - 0.8, hw: 4.1, hd: 0.12, height: 2.4, tag: 'industrial-fence' });
+  solid({ x: gh.x, z: gh.z, hw: 1.9, hd: 1.9, height: 3 });
+  solid({ x: pv[0], z: pv[2], r: 0.4, height: 1.0 });
+
   // ---- light masts, hydrants, details -----------------------------------------------------------------
   for (const [mx, mz] of [[-100, -80], [-30, -80], [30, -80], [100, -80], [-100, 0], [100, 40], [-100, 80], [-40, 80], [36, 60], [100, 80], [-12, -26], [8, 12]]) mast(mx, mz);
   for (const [hx, hz] of [[-14, -28], [14, -28], [-60, -28], [96, 36], [-70, 24], [40, 40], [-20, 30]]) addHydrant(hx, hz);
-  for (const [dx, dz] of [[-44, -26], [6, -62]]) { S.box(2.2, 1.3, 1.4, mk.green, dx, 0.8, dz); S.box(2.3, 0.1, 1.5, mk.dark, dx, 1.5, dz); }
+  for (const [dx, dz] of [[-44, -26], [6, -62]]) { solid({ x: dx, z: dz, hw: 1.15, hd: 0.75, height: 1.5 }); S.box(2.2, 1.3, 1.4, mk.green, dx, 0.8, dz); S.box(2.3, 0.1, 1.5, mk.dark, dx, 1.5, dz); }
   for (const [px, pz, yw, l] of [[-64, -22, 0.3, 3], [-52, -23, -0.2, 2], [-47, -20, 0.1, 4], [30, -18, 0, 3], [62, -19, 0.2, 2], [70, -17, -0.1, 4]]) addPallet(S, px, pz, yw, l);
   addForklift(S, -58, -20, 2.4); addForklift(S, 44, -17, -0.8); addForklift(S, -38, -17, 1.2);
 
@@ -675,15 +694,17 @@ export function createIndustrialArea(center, deps) {
     fenceRun(S, sx0, sz0, sx1, sz0, 2.4, true); fenceRun(S, sx1, sz0, sx1, sz1, 2.4, true);
     fenceRun(S, sx1, sz1, sx0, sz1, 2.4, true); fenceRun(S, sx0, sz1, sx0, sz0, 2.4, true);
     for (const tx of [-98, -88]) {
+      solid({ x: tx + 0.3, z: 66, hw: 2.1, hd: 1.85, height: 4.6, tag: 'industrial-substation' });
       S.box(4, 0.3, 3.6, mk.concrete, tx, 0.25, 66);
       S.box(3.6, 3.0, 3.0, mk.green, tx, 1.9, 66);
       S.box(3.8, 0.2, 3.2, mk.dark, tx, 3.5, 66);
       for (let i = 0; i < 7; i++) S.box(0.08, 2.4, 0.9, mk.green, tx + 1.95, 1.9, 64.6 + i * 0.45);
       for (const bz of [-1, 0, 1]) { S.cyl(0.1, 0.16, 0.9, mk.ceramic, tx + bz * 0.9, 4.0, 66, 8); S.cyl(0.07, 0.07, 0.4, mk.dark, tx + bz * 0.9, 4.65, 66, 8); }
     }
-    for (const px of [-100, -92, -84]) { S.box(0.3, 7, 0.3, mk.steel, px, 3.5, 71); S.box(0.3, 7, 0.3, mk.steel, px, 3.5, 74.5); S.box(0.3, 0.3, 3.8, mk.steel, px, 7.0, 72.75); }
+    for (const px of [-100, -92, -84]) { solid({ x: px, z: 71, r: 0.3, height: 7 }); solid({ x: px, z: 74.5, r: 0.3, height: 7 }); S.box(0.3, 7, 0.3, mk.steel, px, 3.5, 71); S.box(0.3, 7, 0.3, mk.steel, px, 3.5, 74.5); S.box(0.3, 0.3, 3.8, mk.steel, px, 7.0, 72.75); }
     for (const bz of [71.6, 72.75, 73.9]) S.bar([-100, 6.8, bz], [-84, 6.8, bz], 0.05, mk.dark, 5);
     for (const px of [-100, -92, -84]) for (const bz of [71.6, 72.75, 73.9]) S.cyl(0.08, 0.08, 0.8, mk.ceramic, px, 6.4, bz, 8);
+    solid({ x: -84, z: 62, hw: 2.6, hd: 1.55, height: 3.1, tag: 'industrial-substation' });
     S.box(5, 2.8, 3, mk.panel, -84, 1.4, 62);
     S.box(5.2, 0.2, 3.2, mk.roof, -84, 2.9, 62);
     S.plane(2.4, 0.6, signMat('HIGH VOLTAGE', 'DANGER', '#a8231f', '#ffffff', '#ffe08a'), -91, 2.5, 59.1);
@@ -694,6 +715,8 @@ export function createIndustrialArea(center, deps) {
     const b0 = { x0: 58, x1: 102, z0: -14, z1: 30 }, bw = b0.x1 - b0.x0, bd = b0.z1 - b0.z0, mx = (b0.x0 + b0.x1) / 2, mz = (b0.z0 + b0.z1) / 2;
     G.tbox(bw, 0.06, bd, mk.gravel, mx, 0.08, mz, 8);
     for (const s of [-1, 1]) {
+      solid({ x: mx, z: mz + s * bd / 2, hw: bw / 2 + 0.25, hd: 0.3, height: 1.7, tag: 'industrial-bund' });
+      solid({ x: mx + s * bw / 2, z: mz, hw: 0.3, hd: bd / 2 + 0.25, height: 1.7, tag: 'industrial-bund' });
       S.tbox(bw + 0.5, 1.6, 0.5, mk.concrete, mx, 0.8, mz + s * bd / 2, 5);
       S.tbox(0.5, 1.6, bd, mk.concrete, mx + s * bw / 2, 0.8, mz, 5);
       S.box(bw + 0.8, 0.12, 0.8, mk.galv, mx, 1.66, mz + s * bd / 2);
@@ -715,6 +738,7 @@ export function createIndustrialArea(center, deps) {
     for (let px = -66; px <= 54; px += 12) if (Math.abs(px - roadX(z0)) >= 9) portals.push(px);
     for (const px of portals) {
       for (const s of [-1, 1]) {
+        solid({ x: px, z: z0 + s * 2.6, hw: 0.45, hd: 0.45, height: yT, tag: 'industrial-rack' });
         S.box(0.4, yT, 0.4, mk.steel, px, yT / 2, z0 + s * 2.6);
         S.box(0.9, 0.3, 0.9, mk.concrete, px, 0.15, z0 + s * 2.6);
         S.bar([px, yT - 2.2, z0 + s * 2.6], [px, yT, z0 + s * 1.3], 0.07, mk.steel, 5);

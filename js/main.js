@@ -46,6 +46,8 @@ import {
 } from './buildings.js';
 import { createStreetFurniture } from './streetFurniture.js';
 import { getVehicleSupport, measureVehicleFootprint, resolveVehicleBox, resolveVehicleCircle } from './vehicleCollision.js';
+import { createStaticColliders } from './staticColliders.js';
+import { addParkedSedan } from './parkedSedan.js';
 import { createLocalStorm } from './supercell/stormLocal.js';
 import { createCellCloudRig } from './supercell/cellcloudrig.js';
 import { createCellMergeTracker } from './supercell/cellMerge.js';
@@ -1862,8 +1864,9 @@ function addIntersectionCrosswalks() {
   stripeBatcher.flush();
   stopLineBatcher.flush();
 }
+const staticWorld = createStaticColliders({ groundAt: (x, z) => terrainHeightAt(x, z) });   // fences, parked cars, fallen poles / lamps
 const furniture = createStreetFurniture({
-  scene, createBatcher, terrainHeightAt, lampGlowMaterial,
+  scene, createBatcher, terrainHeightAt, lampGlowMaterial, staticWorld,
   roadLayout: ROAD_LAYOUT, cityRegions: CITY_ROAD_REGIONS,
   getTornadoes: () => tornadoes,
   getPlayerPosition: () => vehicle.position,
@@ -2478,6 +2481,20 @@ function addLaboratory(position) {
   const rnd = createSeededRandom(9151);
   const T = (x, y, z, rx = 0, ry = 0, rz = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1));
   const B = createBatcher(group);
+  // lab-local (unscaled) footprint -> world collider. group is rotated about Y and scaled by labScale.
+  const labSolid = (o) => {
+    const cs = Math.cos(group.rotation.y), sn = Math.sin(group.rotation.y);
+    staticWorld.add({
+      x: position.x + (o.x * cs + o.z * sn) * labScale,
+      z: position.z + (-o.x * sn + o.z * cs) * labScale,
+      hw: o.hw !== undefined ? o.hw * labScale : undefined,
+      hd: o.hd !== undefined ? o.hd * labScale : undefined,
+      r: o.r !== undefined ? o.r * labScale : undefined,
+      rot: group.rotation.y + (o.rot || 0),
+      height: (o.height ?? 3) * labScale,
+      tag: o.tag || 'lab'
+    });
+  };
   const box = (w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0) => B.add(new THREE.BoxGeometry(w, h, d), mat, T(x, y, z, rx, ry, rz));
   const tbox = (w, h, d, mat, x, y, z, tile = 2) => B.add(labTiledBox(w, h, d, tile), mat, T(x, y, z));
   const cyl = (rt, rb, h, mat, x, y, z, rx = 0, ry = 0, rz = 0, seg = 10) => B.add(new THREE.CylinderGeometry(rt, rb, h, seg), mat, T(x, y, z, rx, ry, rz));
@@ -2585,16 +2602,14 @@ function addLaboratory(position) {
     box(33.6, 0.01, 0.1, labStripeMat, s * (8 + 16.8), 0.068, z1 === 0.4 ? 0.4 : z1);
   }
   box(2.2, 0.01, 3.6, new THREE.MeshStandardMaterial({ color: 0x1f5fb0, roughness: 0.8 }), 9.4, 0.07, -2.6);
-  const addCar = (x, z, paint, big) => {
-    const L = big ? 4.9 : 4.3, H = big ? 1.0 : 0.65;
-    B.add(new RoundedBoxGeometry(1.8, H, L, 2, 0.12), paint, T(x, 0.3 + H / 2, z));
-    B.add(new RoundedBoxGeometry(1.6, 0.55, L * 0.5, 2, 0.15), paint, T(x, 0.3 + H + 0.22, z - 0.1));
-    box(1.62, 0.36, L * 0.51, labGlassMat, x, 0.3 + H + 0.24, z - 0.1);
-    for (const sx of [-0.88, 0.88]) for (const sz of [-L * 0.32, L * 0.32]) cyl(0.32, 0.32, 0.24, labTireMat, x + sx, 0.32, z + sz, 0, 0, Math.PI / 2, 12);
+  // parked cars use the player sedan's chassis (js/parkedSedan.js) and are solid
+  const addCar = (x, z, paint, big, yaw) => {
+    const c = addParkedSedan(B, { x, y: 0.06, z, yaw, scale: big ? 0.98 : 0.9, paint });
+    labSolid({ x: c.x, z: c.z, hw: c.hw, hd: c.hd, rot: c.rot, height: c.height, tag: 'lab-car' });
   };
-  for (const s of [-1, 1]) for (const [z0, z1] of rows) for (let i = 0; i < 12; i++) {
+  for (const s of [-1, 1]) for (const [ri, [z0, z1]] of rows.entries()) for (let i = 0; i < 12; i++) {
     if (rnd() < 0.55) continue;
-    addCar(s * (8 + (i + 0.5) * 2.8), (z0 + z1) / 2, labCarPaints[Math.floor(rnd() * labCarPaints.length)], rnd() < 0.3);
+    addCar(s * (8 + (i + 0.5) * 2.8), (z0 + z1) / 2, labCarPaints[Math.floor(rnd() * labCarPaints.length)], rnd() < 0.3, ri === 1 ? Math.PI : 0);
   }
   for (const [x, z] of [[-24, 0.4], [24, 0.4], [-24, 22.4], [24, 22.4], [-38, 10.4], [38, 10.4]]) {
     cyl(0.25, 0.3, 0.5, labConcreteMat, x, 0.25, z);
@@ -2619,6 +2634,7 @@ function addLaboratory(position) {
     const g = new THREE.PlaneGeometry(len, fenceH), uv = g.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * len / 0.6, uv.getY(i) * fenceH / 0.6);
     B.add(g, labFenceMeshMat, T(mx, fenceH / 2 + 0.05, mz, 0, ang, 0));
+    labSolid({ x: mx, z: mz, hw: len / 2, hd: 0.12, rot: ang, height: fenceH + 0.3, tag: 'lab-fence' });
     const n = Math.max(1, Math.round(len / 3));
     for (let i = 0; i <= n; i++) cyl(0.045, 0.045, fenceH + 0.3, labFenceMetalMat, x1 + dx * i / n, (fenceH + 0.3) / 2, z1 + dz * i / n, 0, 0, 0, 6);
     cyl(0.03, 0.03, len, labFenceMetalMat, mx, fenceH + 0.02, mz, 0, ang, Math.PI / 2, 5);
@@ -2697,6 +2713,26 @@ function addLaboratory(position) {
   box(1.2, 2.4, 0.12, labDarkMat, RX + 2.6, 1.2, RZ + 0.6, 0, 1.2, 0);
   const beaconB = createTowerBeacon(new THREE.SphereGeometry(0.22, 8, 6)); beaconB.position.set(RX, 18.6, RZ); group.add(beaconB);
   const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.4), labFlagMat); flag.position.set(-28.5 + 1.3, 9.1, FZ + 2.5); group.add(flag);
+
+  // ---------- collision footprints (lab-local, unscaled) ----------
+  labSolid({ x: 0, z: BZ, hw: 26, hd: 12, height: hbH + 1, tag: 'lab-building' });           // lab wing + office block
+  for (const x of [12.2, 23.8]) labSolid({ x, z: FZ + 1.6, hw: 0.8, hd: 0.8, height: 1.4 });  // planters
+  for (const x of [15, 21]) labSolid({ x, z: FZ + 3.3, r: 0.2, height: 4 });                  // canopy columns
+  for (const x of [-24.5, -15, -5.5]) labSolid({ x, z: FZ + 1.6, r: 0.2, height: 1.1 });      // bollards
+  labSolid({ x: -28.5, z: FZ + 2.5, r: 0.14, height: 10 });                                   // flagpole
+  for (const [x, z] of [[-24, 0.4], [24, 0.4], [-24, 22.4], [24, 22.4], [-38, 10.4], [38, 10.4]]) labSolid({ x, z, r: 0.32, height: 9 });
+  for (const [x, z, s] of [[-46, 2, 1], [46, 2, 1.1], [-46, 26, 1.1], [46, 26, 1], [-46, 40, 0.9], [46, 40, 1], [-46, -40, 1.1]]) labSolid({ x, z, r: 0.32 * s, height: 3 * s });
+  labSolid({ x: 10.5, z: 38.5, hw: 1.7, hd: 1.4, height: 3 });                                // guard booth
+  labSolid({ x: 4.6, z: 38.5, r: 0.26, height: 1.2 });                                        // gate-arm post
+  for (const x of [-6.5, 6.5]) labSolid({ x, z: 46, r: 0.22, height: 3.2 });                  // gate posts
+  labSolid({ x: 10.05, z: 46.5, hw: 3.3, hd: 0.14, height: 2.4, tag: 'lab-fence' });          // sliding gate leaf
+  labSolid({ x: 33, z: -38, hw: 1.25, hd: 0.95, height: 3 });                                 // transformer
+  labSolid({ x: 40, z: -33, hw: 2.5, hd: 1.1, height: 4 });                                   // generator
+  labSolid({ x: 40, z: -41, hw: 3.05, hd: 1.25, height: 2.8 });                               // tank
+  for (const z of [-31, -28.6]) labSolid({ x: 34, z, hw: 1.1, hd: 1.0, height: 1.6 });        // HVAC units
+  labSolid({ x: TX, z: TZ, r: 2.7, height: TH + 2 });                                         // radar tower
+  labSolid({ x: RX, z: RZ, r: 2.9, height: 18 });                                             // radome tower
+  group.userData.useStaticColliders = true;                                                    // replaces the old coarse lab box
 
   B.flush();
   group.traverse(o => { o.castShadow = true; o.receiveShadow = true; });
@@ -2832,7 +2868,7 @@ const farmKit = createFarmKit({
 });
 houseManager.populate(); 
 for(const center of VILLAGE_CENTERS)addVillage(center);
-createIndustrialArea(INDUSTRIAL_CENTER, { scene, structures, RIVER_BRIDGE, createBatcher, labTex, labTiledBox, createSurfaceTexture, createLabPanelTexture, createSeededRandom, createTowerBeacon, labFenceMeshMat, labFenceMetalMat, lampPoleMaterial, lampGlowMaterial, labTireMat, labCarPaints, labConcreteRoundMat, litWindowMaterial, labFoliageMat, labFlagMat });
+createIndustrialArea(INDUSTRIAL_CENTER, { scene, structures, RIVER_BRIDGE, createBatcher, labTex, labTiledBox, createSurfaceTexture, createLabPanelTexture, createSeededRandom, createTowerBeacon, labFenceMeshMat, labFenceMetalMat, lampPoleMaterial, lampGlowMaterial, labTireMat, labCarPaints, labConcreteRoundMat, litWindowMaterial, labFoliageMat, labFlagMat, staticWorld });
 farmKit.generateFarmRows();
 addRoadsideStructures();
 Math.random = _originalMathRandom;
@@ -3003,77 +3039,67 @@ const largeDebrisMaterials = [
   new THREE.MeshStandardMaterial({ color: 0x747b7d, roughness: 1 }),
   new THREE.MeshStandardMaterial({ color: 0x5e5146, roughness: 1 })
 ];
+// Debris for everything the rigid-body engine does not own (industrial buildings, windmills, legacy props).
+// It now goes through the same engine as houses and farms: real shapes, wind-driven flight, lands on the
+// terrain, sleeps, and is shoved or blocked by the vehicle.
+const _dbQ = new THREE.Quaternion(), _dbE = new THREE.Euler();
 function createLargeDebris(position, strength) {
-  let sizeMultiplier = 0.8;
-  let minCount = 4;
-  let maxCount = 12;
-  if (strength >= 5) { sizeMultiplier = 0.28; minCount = 2; maxCount = 4; }
-  else if (strength >= 4) { sizeMultiplier = 0.38; minCount = 2; maxCount = 5; }
-  const count = THREE.MathUtils.clamp(Math.round(3 + strength * 1.5), minCount, maxCount);
-  for (let i = 0; i < count; i++) {
-    if (largeDebris.length >= MAX_LARGE_DEBRIS || largeDebrisSpawnsThisFrame >= MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME) break;
-    const debris = new THREE.Mesh(debrisFragmentGeometry, largeDebrisMaterials[i % largeDebrisMaterials.length]);
-    debris.scale.set(
-      THREE.MathUtils.randFloat(0.45, 1.4) * sizeMultiplier,
-      THREE.MathUtils.randFloat(0.35, 1.1) * sizeMultiplier,
-      THREE.MathUtils.randFloat(0.45, 1.4) * sizeMultiplier
-    );
-    debris.position.copy(position);
-    debris.position.y = THREE.MathUtils.randFloat(0.5, 2.5);
-    debris.userData.velocity = new THREE.Vector3(THREE.MathUtils.randFloatSpread(8 * strength), THREE.MathUtils.randFloat(8, 18) * strength, THREE.MathUtils.randFloatSpread(8 * strength));
-    debris.userData.spin = new THREE.Vector3(THREE.MathUtils.randFloatSpread(10), THREE.MathUtils.randFloatSpread(10), THREE.MathUtils.randFloatSpread(10));
-    scene.add(debris);
-    largeDebris.push({ mesh: debris, life: THREE.MathUtils.randFloat(4, 7), grounded: false, groundTimer: 0 });
-    largeDebrisSpawnsThisFrame++;
-  }
+  const E = farmDestruction.engine, k = 0.6 + strength;
+  const c = position.clone(); c.y = terrainHeightAt(c.x, c.z) + 1.5;
+  const q = _dbQ.setFromEuler(_dbE.set(0, Math.random() * 6.283, 0)).clone();
+  E.fragmentBox(c, q, new THREE.Vector3(2.4 * k, 1.2 * k, 2.4 * k), 2500 * k,
+    { frag: 1.1, color: [0x747b7d, 0x5e5146, 0xb2b9be, 0x8a6a44], shapes: ['chunk', 'chunk', 'metal', 'plank'] },
+    new THREE.Vector3(0, 3 * strength, 0), 3 + 6 * strength);
 }
 function createHouseDebris(building, tornado) {
+  const E = farmDestruction.engine, rnd = Math.random;
   const { width, depth, height, materialIndex } = building.userData.dimensions;
-  const wallMaterial = buildingMaterials[materialIndex % buildingMaterials.length];
+  const wallMat = buildingMaterials[materialIndex % buildingMaterials.length];
+  const wallColor = (wallMat && wallMat.color) ? wallMat.color.clone() : new THREE.Color(0xbab4a6);
   const center = building.getWorldPosition(new THREE.Vector3());
-  const windOffset = center.clone().sub(tornado.group.position);
-  windOffset.y = 0;
-  const radialDirection = windOffset.lengthSq() > 0.001 ? windOffset.normalize() : new THREE.Vector3(1, 0, 0);
-  const tangentialDirection = new THREE.Vector3(-radialDirection.z, 0, radialDirection.x).multiplyScalar(tornado.spinDirection);
-  const windStrength = { EF3: 10, EF4: 17, EF5: 25 ,EF6: 40}[tornado.class.name] || 8;
-  const worldRotation = building.getWorldQuaternion(new THREE.Quaternion());
-  function addFragment(localPosition, dimensions, material, life = THREE.MathUtils.randFloat(5, 9)) {
-    if (largeDebris.length >= MAX_LARGE_DEBRIS || largeDebrisSpawnsThisFrame >= MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME) return;
-    const fragment = new THREE.Mesh(debrisFragmentGeometry, material);
-    fragment.scale.copy(dimensions);
-    building.localToWorld(fragment.position.copy(localPosition));
-    fragment.quaternion.copy(worldRotation);
-    fragment.rotateX(THREE.MathUtils.randFloatSpread(0.4));
-    fragment.rotateY(THREE.MathUtils.randFloatSpread(0.4));
-    fragment.userData.velocity = radialDirection.clone().multiplyScalar(THREE.MathUtils.randFloat(windStrength * 0.45, windStrength)).addScaledVector(tangentialDirection, THREE.MathUtils.randFloat(-windStrength * 0.45, windStrength * 0.45)).add(new THREE.Vector3(THREE.MathUtils.randFloatSpread(3), THREE.MathUtils.randFloat(4, 13), THREE.MathUtils.randFloatSpread(3)));
-    fragment.userData.spin = new THREE.Vector3(THREE.MathUtils.randFloatSpread(8), THREE.MathUtils.randFloatSpread(8), THREE.MathUtils.randFloatSpread(8));
-    fragment.userData.tornado = tornado;
-    scene.add(fragment);
-    largeDebris.push({ mesh: fragment, life, grounded: false, groundTimer: 0 });
-    largeDebrisSpawnsThisFrame++;
+  const radial = center.clone().sub(tornado.group.position); radial.y = 0;
+  if (radial.lengthSq() < 0.001) radial.set(1, 0, 0); radial.normalize();
+  const tangent = new THREE.Vector3(-radial.z, 0, radial.x).multiplyScalar(tornado.spinDirection || 1);
+  const windStrength = { EF3: 10, EF4: 17, EF5: 25, EF6: 40 }[tornado.class.name] || 8;
+  const gq = building.getWorldQuaternion(new THREE.Quaternion());
+  const gy = terrainHeightAt(center.x, center.z);
+  const scale = THREE.MathUtils.clamp(width * depth / 200, 0.6, 2.5);
+  const vel = (mul) => radial.clone().multiplyScalar(windStrength * (0.3 + 0.5 * rnd()) * mul)
+    .addScaledVector(tangent, windStrength * (rnd() - 0.3) * 0.35 * mul).add(new THREE.Vector3((rnd() - 0.5) * 2, 2 + rnd() * 5, (rnd() - 0.5) * 2));
+  const spin = () => new THREE.Vector3((rnd() - 0.5) * 6, (rnd() - 0.5) * 6, (rnd() - 0.5) * 6);
+  const up = new THREE.Vector3(0, 1, 0);
+  // wall panels, peeled off the perimeter
+  for (let i = 0, n = Math.round(18 * scale); i < n; i++) {
+    const side = (rnd() * 4) | 0, along = (rnd() - 0.5), y = 0.8 + rnd() * Math.max(1, height - 1.6);
+    const local = side < 2 ? new THREE.Vector3(along * width, y, (side ? 1 : -1) * depth / 2) : new THREE.Vector3((side === 2 ? 1 : -1) * width / 2, y, along * depth);
+    const nrm = side < 2 ? new THREE.Vector3(0, 0, side ? 1 : -1) : new THREE.Vector3(side === 2 ? 1 : -1, 0, 0);
+    const h = new THREE.Vector3(0.7 + rnd() * 0.8, 0.022, 0.9 + rnd() * 0.6);
+    const q = gq.clone().multiply(new THREE.Quaternion().setFromUnitVectors(up, nrm)).multiply(new THREE.Quaternion().setFromAxisAngle(up, rnd() * 6.283));
+    E.addPiece({ shape: 'siding', plate: true, p: building.localToWorld(local), q, h, m: Math.max(2, 12 * 4 * h.x * h.z),
+      color: wallColor.clone().multiplyScalar(0.85 + 0.3 * rnd()), spec: { color: [wallColor.getHex()] },
+      v: vel(1), w: spin(), mu: 0.55, e: 0.25, vBreak: 30 });
   }
-  const floors = 2;
-  const acrossFront = THREE.MathUtils.clamp(Math.round(width / 5), 2, 3);
-  const acrossSide = THREE.MathUtils.clamp(Math.round(depth / 5), 2, 3);
-  for (let level = 0; level < floors; level++) {
-    const y = height * ((level + 0.5) / floors);
-    for (let i = 0; i < acrossFront; i++) {
-      const x = ((i + 0.5) / acrossFront - 0.5) * width;
-      addFragment(new THREE.Vector3(x, y, -depth / 2), new THREE.Vector3(width / acrossFront * 0.92, height / floors * 0.9, 0.28), wallMaterial);
-      addFragment(new THREE.Vector3(x, y, depth / 2), new THREE.Vector3(width / acrossFront * 0.92, height / floors * 0.9, 0.28), wallMaterial);
-    }
-    for (let i = 0; i < acrossSide; i++) {
-      const z = ((i + 0.5) / acrossSide - 0.5) * depth;
-      addFragment(new THREE.Vector3(-width / 2, y, z), new THREE.Vector3(0.28, height / floors * 0.9, depth / acrossSide * 0.92), wallMaterial);
-      addFragment(new THREE.Vector3(width / 2, y, z), new THREE.Vector3(0.28, height / floors * 0.9, depth / acrossSide * 0.92), wallMaterial);
-    }
+  // roof sheets
+  for (let i = 0, n = Math.round(10 * scale); i < n; i++) {
+    const local = new THREE.Vector3((rnd() - 0.5) * width * 0.9, height + 0.2, (rnd() - 0.5) * depth * 0.9);
+    const h = new THREE.Vector3(1.0 + rnd() * 0.6, 0.012, 1.3 + rnd() * 0.7);
+    const q = gq.clone().multiply(new THREE.Quaternion().setFromAxisAngle(up, rnd() * 6.283));
+    E.addPiece({ shape: 'metal', plate: true, p: building.localToWorld(local), q, h, m: Math.max(2, 8 * 4 * h.x * h.z),
+      color: new THREE.Color(0x7b8186).multiplyScalar(0.85 + 0.3 * rnd()), spec: { color: [0x7b8186] },
+      v: vel(1.2), w: spin(), mu: 0.5, e: 0.2, vBreak: 1e9 });
   }
-  for (let i = 0; i < 4; i++) {
-    const angle = i / 4 * Math.PI * 2;
-    const radius = THREE.MathUtils.randFloat(0.15, 0.55) * Math.max(width, depth);
-    addFragment(new THREE.Vector3(Math.cos(angle) * radius, height + THREE.MathUtils.randFloat(0.6, 1.8), Math.sin(angle) * radius), new THREE.Vector3(THREE.MathUtils.randFloat(1.2, 2.5), 0.16, THREE.MathUtils.randFloat(1.2, 2.5)), roofMaterial, THREE.MathUtils.randFloat(6, 10));
+  // structural members
+  for (let i = 0, n = Math.round(9 * scale); i < n; i++) {
+    const local = new THREE.Vector3((rnd() - 0.5) * width * 0.8, 1 + rnd() * height * 0.8, (rnd() - 0.5) * depth * 0.8);
+    const h = new THREE.Vector3(0.07, 0.14, 1.4 + rnd() * 1.1);
+    const q = gq.clone().multiply(new THREE.Quaternion().setFromAxisAngle(up, rnd() * 6.283));
+    E.addPiece({ shape: 'plank', p: building.localToWorld(local), q, h, m: 90 * 8 * h.x * h.y * h.z * 6,
+      color: new THREE.Color(0x8d8f90).multiplyScalar(0.8 + 0.3 * rnd()), spec: { color: [0x8d8f90] },
+      v: vel(0.8), w: spin(), mu: 0.4, e: 0.3, vBreak: 25 });
   }
-  for (let i = 0; i < 3; i++) addFragment(new THREE.Vector3(THREE.MathUtils.randFloatSpread(width * 0.35), THREE.MathUtils.randFloat(height * 0.3, height * 0.8), depth / 2 + 0.08), new THREE.Vector3(THREE.MathUtils.randFloat(0.2, 0.5), THREE.MathUtils.randFloat(0.2, 0.5), 0.035), windowMaterial, THREE.MathUtils.randFloat(2, 4));
+  // foundation / block rubble stays close to the footprint
+  E.fragmentBox(new THREE.Vector3(center.x, gy + 0.8, center.z), gq.clone(), new THREE.Vector3(width * 0.4, 0.6, depth * 0.4),
+    width * depth * 60, { frag: 1.6, color: [0xa09d93, 0x8a877e, 0xbab4a6], shape: 'chunk' }, radial.clone().multiplyScalar(windStrength * 0.1), 2.5);
 }
 function updateLargeDebris(dt) {
   for (let i = largeDebris.length - 1; i >= 0; i--) {
@@ -3161,9 +3187,15 @@ function updateStreetLamps(dt){
         if (lamp.position.y <= gy) {
           lamp.position.y = gy;
           if (f.velocity.y < -3) { f.velocity.y *= -0.25; f.velocity.x *= 0.5; f.velocity.z *= 0.5; f.spin.multiplyScalar(0.4); }
-          else { f.grounded = true; lamp.rotation.set(0, lamp.rotation.y, 1.45); }
+          else {
+            f.grounded = true; lamp.rotation.set(0, lamp.rotation.y, 1.45);
+            // the toppled pole lies along (-cos yaw, sin yaw): solid until it despawns
+            const yaw = lamp.rotation.y, L = 7.7, dx = -Math.cos(yaw), dz = Math.sin(yaw);
+            f.col = staticWorld.add({ x: lamp.position.x + dx * L / 2, z: lamp.position.z + dz * L / 2, hw: 0.26, hd: L / 2, rot: Math.atan2(dx, dz), height: 0.5, tag: 'fallen-lamp' });
+          }
         }
       } else if ((f.life -= dt) <= 0) {
+        if (f.col) staticWorld.remove(f.col);
         scene.remove(lamp);
         lamp.traverse(o => o.geometry?.dispose());
         streetLamps.splice(i, 1);
@@ -8133,6 +8165,7 @@ function resolveBuildingCollision(){
   for(const s of structures){
     if((s.type!=='building'&&s.type!=='laboratory'&&!s.collisionOnly)||s.destroyed||s.collapsing)continue;
     const b=s.object;
+    if(b.userData.useStaticColliders)continue;
     resolveVehicleBox(
       vehicle,
       b.position.x + (b.userData.collisionCenterOffsetX || 0),
@@ -8666,6 +8699,7 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
     furniture.resolveCollision(vehicle, 0.12, bumpVehicle);
     resolveBuildingCollision();
     resolveColliders(SERVICE_COLLIDERS, vehicle, 0.12, bumpVehicle);
+    staticWorld.resolve(vehicle, 0.12, bumpVehicle);
     resolveTreeCollision();
     resolveStreetLampCollision();
     resolveWaterTankCollision();
@@ -8979,10 +9013,25 @@ function updateTornado(dt) {
 }
 function updateTornadoLifecycle(tornado, dt) {
   if (tornado.parent) {
-    tornado.state = tornado.parent.state;
-    tornado.touchdownProgress = tornado.parent.touchdownProgress;
-    tornado.liftProgress = tornado.parent.liftProgress;
-    tornado.lifecycleStrength = tornado.parent.lifecycleStrength;
+    const p = tornado.parent;
+    tornado.state = p.state;
+    tornado.touchdownProgress = p.touchdownProgress;
+    tornado.liftProgress = p.liftProgress;
+    tornado.lifecycleStrength = p.lifecycleStrength;
+    // Child tornados in a supercell family skip stepEvolution() above, so they
+    // never run applyTornadoEvolution() and their funnel stays at its class
+    // default size instead of the parent's evolved height. Inherit the parent's
+    // level/size/height so the child funnel matches the parent tornado.
+    if (!tornado.serverManaged && p.visualHeight != null) {
+      tornado.evolutionLevel = p.evolutionLevel;
+      tornado.classNum = p.classNum;
+      tornado.evolutionSize = p.evolutionSize;
+      tornado.evolutionWindMS = p.evolutionWindMS;
+      tornado.class = p.class;
+      tornado.visualHeight = p.visualHeight;
+      tornado.visualWidth = p.visualWidth;
+      applyTornadoEvolution(tornado, tornado.evolutionLevel, tornado.classNum, 0);
+    }
     return;
   }
   tornado.stateTimer += dt;

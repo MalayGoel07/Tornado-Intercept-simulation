@@ -18,7 +18,7 @@ import { resolveVehicleCircle } from './vehicleCollision.js';
 export function createStreetFurniture(deps) {
   const {
     scene, createBatcher, terrainHeightAt, roadLayout, cityRegions, lampGlowMaterial,
-    getTornadoes, getPlayerPosition,
+    getTornadoes, getPlayerPosition, staticWorld = null,
     getStorm = () => 0,                    // 0..1 storm intensity (wind sway)
     getNight = () => 0,                    // 0..1 night factor (lens brightness)
     signalRule = (xi, zi) => xi === 0 || zi === 0   // which intersections get a signal
@@ -507,10 +507,16 @@ export function createStreetFurniture(deps) {
       rec.timer += dt;
       const k = Math.min(1, rec.timer / rec.fallDur);
       g.quaternion.setFromAxisAngle(rec.fallAxis, (PI / 2 - 0.06) * k * k).multiply(rec.yawQ);
-      if (k >= 1) { rec.state = 'down'; rec.timer = 0; }
+      if (k >= 1) {
+        rec.state = 'down'; rec.timer = 0;
+        if (staticWorld && !rec.fallCol) {                        // a toppled pole lies across the road: solid until it is cleared
+          const fx = -rec.fallAxis.z, fz = rec.fallAxis.x, L = POLE_H;
+          rec.fallCol = staticWorld.add({ x: rec.x + fx * L / 2, z: rec.z + fz * L / 2, hw: 0.24, hd: L / 2, rot: Math.atan2(fx, fz), height: 0.5, tag: 'fallen-pole' });
+        }
+      }
     } else {                                                    // 'down'
       rec.timer += dt;
-      if (!rec.hidden && rec.timer > LIE_TIME) { g.visible = false; rec.hidden = true; }
+      if (!rec.hidden && rec.timer > LIE_TIME) { g.visible = false; rec.hidden = true; if (rec.fallCol) { staticWorld.remove(rec.fallCol); rec.fallCol = null; } }
       if (rec.timer > RESPAWN_AFTER) tryRespawn(rec);
     }
   }
@@ -518,6 +524,7 @@ export function createStreetFurniture(deps) {
     const pp = getPlayerPosition();
     if (pp && Math.hypot(pp.x - rec.x, pp.z - rec.z) < 70) return;                       // no pop-in
     for (const t of getTornadoes()) if (Math.hypot(rec.x - t.group.position.x, rec.z - t.group.position.z) < t.dangerRadius + 80) return;
+    if (rec.fallCol) { staticWorld.remove(rec.fallCol); rec.fallCol = null; }
     rec.group.position.set(rec.x, rec.groundY, rec.z);
     rec.group.rotation.set(0, rec.yaw, 0);
     rec.group.visible = true; rec.hidden = false;
