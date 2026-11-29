@@ -211,6 +211,8 @@ export function createHouseDestruction({ scene, engine, getTornadoes }) {
     const p = c.c.clone().applyMatrix4(mw);
     const col = new THREE.Color(hp.color).multiplyScalar(0.85 + 0.3 * rnd());
     const o = { p, color: col, src: rig, spec: { color: [hp.color] }, h: V3(), v: V3(), w: V3((rnd() - .5) * 3, (rnd() - .5) * 3, (rnd() - .5) * 3), mu: 0.55, e: 0.25 };
+    // house debris: roof shingles, lap siding, door slabs, glass shards, chimney brick, deck boards and trim
+    o.shape = cat === 'roof' ? 'shingle' : (cat === 'wall' || cat === 'door') ? 'siding' : cat === 'glass' ? 'box' : cat === 'chimney' ? 'chunk' : 'plank';
     if (cat === 'roof' || cat === 'wall' || cat === 'glass' || cat === 'door') {
       const s = Math.sqrt(c.area * c.mult);
       o.h.set(clamp(s * 0.5 * (0.85 + 0.3 * rnd()), 0.12, 1.6), hp.plate ? (cat === 'roof' ? 0.012 : 0.022) : 0.09, clamp(s * 0.5 * (0.85 + 0.3 * rnd()), 0.12, 1.6));
@@ -234,7 +236,7 @@ export function createHouseDestruction({ scene, engine, getTornadoes }) {
     const p = c.c.clone().applyMatrix4(m.mesh.matrixWorld);
     const gq = new THREE.Quaternion(); m.mesh.matrixWorld.decompose(_a, gq, _b);
     const h = roof ? V3(0.045, 0.1, len / 2) : V3(0.045, len / 2, 0.09);
-    const o = { p, color: new THREE.Color(0xb8935a).multiplyScalar(0.8 + 0.3 * rnd()), src: rig, spec: { color: [0xb8935a] }, h,
+    const o = { shape: 'plank', p, color: new THREE.Color(0xb8935a).multiplyScalar(0.8 + 0.3 * rnd()), src: rig, spec: { color: [0xb8935a] }, h,
       m: 500 * 8 * h.x * h.y * h.z, q: gq.clone().multiply(new THREE.Quaternion().setFromAxisAngle(UP, rnd() * 6.283)),
       v: V3(), w: V3((rnd() - .5) * 6, (rnd() - .5) * 6, (rnd() - .5) * 6), vBreak: 14, mu: 0.5, e: 0.3 };
     windAt(p, wind); o.v.copy(wind).multiplyScalar(0.3); o.v.y += 2 + rnd() * 3;
@@ -248,6 +250,37 @@ export function createHouseDestruction({ scene, engine, getTornadoes }) {
       if (e.k === 'lumber') spawnLumber(rig, e.m, e.c); else spawnFromCell(rig, e.m, e.c);
     }
     if (!rig.pend.length && rig.collapsed) rig.spin = null;
+  }
+
+  // ================================================================= what was inside the house
+  // [count, half extents, colour, mass kg, shape, plate]
+  const CONTENTS = [
+    [1, [0.95, 0.40, 0.45], 0x5b4636, 70, 'box', false],     // sofa
+    [1, [1.00, 0.14, 0.90], 0xd8cfb8, 25, 'box', false],     // mattress
+    [1, [0.40, 0.90, 0.40], 0xe9ebea, 90, 'box', false],     // fridge
+    [2, [0.55, 0.40, 0.30], 0x8a6a44, 40, 'box', false],     // cabinets
+    [1, [0.70, 0.04, 0.45], 0x8a6a44, 20, 'plank', false],   // table top
+    [8, [0.60, 0.008, 1.20], 0xeeeeea, 8, 'siding', true],   // drywall sheets
+    [10, [0.40, 0.07, 0.70], 0xe8a0b0, 3, 'box', false]      // insulation batts
+  ];
+  function spawnContents(rig) {
+    const d = rig.dims, g = rig.g, k = clamp(d.width * d.depth / 120, 0.5, 2), cs = Math.cos(g.rotation.y), sn = Math.sin(g.rotation.y);
+    for (const [cnt, hh, color, mass, shape, plate] of CONTENTS) {
+      for (let i = 0, n = Math.max(1, Math.round(cnt * k)); i < n; i++) {
+        const lx = (rnd() - 0.5) * d.width * 0.7, lz = (rnd() - 0.5) * d.depth * 0.7;
+        const p = V3(g.position.x + lx * cs + lz * sn, g.position.y + 0.6 + rnd() * d.height * 0.4, g.position.z - lx * sn + lz * cs);
+        windAt(p, wind);
+        const o = {
+          shape, plate, p, src: rig, color: new THREE.Color(color).multiplyScalar(0.85 + 0.3 * rnd()),
+          spec: { color: [color], shape }, h: V3(hh[0], hh[1], hh[2]), m: mass,
+          q: new THREE.Quaternion().setFromAxisAngle(UP, rnd() * 6.283),
+          v: wind.clone().multiplyScalar(0.25).add(V3((rnd() - 0.5) * 3, 1 + rnd() * 2, (rnd() - 0.5) * 3)),
+          w: V3((rnd() - 0.5) * 4, (rnd() - 0.5) * 4, (rnd() - 0.5) * 4), mu: 0.6, e: 0.15, vBreak: 1e9
+        };
+        if (mass <= 3) o.cd = 1.6;                                           // insulation drifts
+        addPiece(o);
+      }
+    }
   }
 
   // ================================================================= racking collapse (hinge on the leeward base edge)
@@ -293,7 +326,8 @@ export function createHouseDestruction({ scene, engine, getTornadoes }) {
     rig.spin.w = 1.0;
     fragmentBox(V3(g.position.x + f.dx * f.sup * 0.4, g.position.y + d.height * 0.3, g.position.z + f.dz * f.sup * 0.4),
       g.quaternion.clone(), V3(d.width * 0.42, d.height * 0.28, d.depth * 0.42), d.width * d.depth * d.height * 3.5,
-      { frag: 2.4, color: [0x7a5a38, 0xbab4a6, 0x8d8f90] }, V3(f.dx * 3, 0, f.dz * 3), 3);
+      { frag: 2.4, color: [0x7a5a38, 0xbab4a6, 0x8d8f90], shapes: ['plank', 'chunk', 'chunk'] }, V3(f.dx * 3, 0, f.dz * 3), 3);
+    spawnContents(rig);
     dust(rig.pos, 1);
     rig.collapsed = true; rig.rec.destroyed = true; rig.rec.collapsing = false;
     rig.fall = null; falling.splice(falling.indexOf(rig), 1);

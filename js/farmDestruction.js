@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createDebrisShapes, SHAPE_SHARE } from './debrisShapes.js';
 
 const RHO = 1.2, G = 9.81, TAU = Math.PI * 2;
 const { clamp } = THREE.MathUtils;
@@ -17,23 +18,23 @@ const KIND_CAP = { barn: 0.9, house: 1.25, shed: 0.75, silo: 1.0, bin: 0.9 };
 const PROP = {
   tractor:   { m: 4500, cd: 1.1, fill: 0.6, mode: 'fly', mu: 0.7, e: 0.12, vBreak: 38, color: [0x2f6b34, 0x23282c] },
   wagon:     { m: 1800, cd: 1.2, fill: 0.8, mode: 'fly', mu: 0.6, e: 0.2, vBreak: 24, color: [0x8a6a44, 0xc9a85a] },
-  bale:      { m: 650, cd: 0.9, fill: 0.9, mode: 'fly', mu: 0.8, e: 0.1, vBreak: 32, color: [0xc9a85a, 0xdfe6e0], frag: 0.7 },
-  baleStack: { m: 1900, cd: 0.9, fill: 0.9, mode: 'shatter', color: [0xc9a85a, 0xdfe6e0], frag: 1.2 },
-  rectStack: { m: 700, cd: 1.0, fill: 0.9, mode: 'shatter', color: [0xc9a85a], frag: 0.5 },
-  tree:      { m: 800, cd: 0.6, fill: 0.35, anchor: 30000, mode: 'fly', mu: 0.6, e: 0.15, vBreak: 16, color: [0x3a6a2a, 0x4b3524, 0x214a28], frag: 1.1 },
-  fence:     { lin: 15, anchorLin: 150, cd: 1.0, fill: 0.15, mode: 'shatter', color: [0x6b5538, 0x3a3d40], frag: 4 },
-  gate:      { m: 60, anchor: 400, cd: 1.0, fill: 0.3, mode: 'shatter', color: [0x8a6a44], frag: 1.5 },
-  rock:      { m: 600, cd: 0.6, fill: 0.8, mode: 'fly', mu: 0.9, e: 0.1, vBreak: 1e9, color: [0x77746c] },
-  irrigator: { lin: 40, cd: 1.0, fill: 0.25, mode: 'collapse', color: [0xb2b9be, 0x2f6b34], frag: 3 },
-  scarecrow: { m: 4, anchor: 1400, cd: 1.1, fill: 0.4, mode: 'shatter', color: [0x6b5538, 0x3a5a8a, 0xc9a85a], frag: 0.6 },
+  bale:      { shape: 'chunk', m: 650, cd: 0.9, fill: 0.9, mode: 'fly', mu: 0.8, e: 0.1, vBreak: 32, color: [0xc9a85a, 0xdfe6e0], frag: 0.7 },
+  baleStack: { shape: 'chunk', m: 1900, cd: 0.9, fill: 0.9, mode: 'shatter', color: [0xc9a85a, 0xdfe6e0], frag: 1.2 },
+  rectStack: { shape: 'chunk', m: 700, cd: 1.0, fill: 0.9, mode: 'shatter', color: [0xc9a85a], frag: 0.5 },
+  tree:      { shape: 'chunk', m: 800, cd: 0.6, fill: 0.35, anchor: 30000, mode: 'fly', mu: 0.6, e: 0.15, vBreak: 16, color: [0x3a6a2a, 0x4b3524, 0x214a28], frag: 1.1 },
+  fence:     { shape: 'plank', lin: 15, anchorLin: 150, cd: 1.0, fill: 0.15, mode: 'shatter', color: [0x6b5538, 0x3a3d40], frag: 4 },
+  gate:      { shape: 'plank', m: 60, anchor: 400, cd: 1.0, fill: 0.3, mode: 'shatter', color: [0x8a6a44], frag: 1.5 },
+  rock:      { shape: 'chunk', m: 600, cd: 0.6, fill: 0.8, mode: 'fly', mu: 0.9, e: 0.1, vBreak: 1e9, color: [0x77746c] },
+  irrigator: { shape: 'cyl', lin: 40, cd: 1.0, fill: 0.25, mode: 'collapse', color: [0xb2b9be, 0x2f6b34], frag: 3 },
+  scarecrow: { shape: 'plank', m: 4, anchor: 1400, cd: 1.1, fill: 0.4, mode: 'shatter', color: [0x6b5538, 0x3a5a8a, 0xc9a85a], frag: 0.6 },
   mailbox:   { m: 8, anchor: 500, cd: 1.1, fill: 0.5, mode: 'shatter', color: [0x0c0d0e, 0x6b5538], frag: 0.5 },
-  windpump:  { m: 350, anchor: 80000, cd: 1.8, fill: 0.2, mode: 'collapse', color: [0xb2b9be, 0xa8231f], frag: 1.6 },
-  mast:      { m: 150, anchor: 30000, cd: 1.2, fill: 0.15, mode: 'collapse', color: [0x27303a], frag: 2 },
-  tank:      { m: 12000, anchor: 100000, cd: 0.9, fill: 0.5, mode: 'collapse', color: [0xcfd6db, 0x7d858b], frag: 2 },
+  windpump:  { shape: 'metal', m: 350, anchor: 80000, cd: 1.8, fill: 0.2, mode: 'collapse', color: [0xb2b9be, 0xa8231f], frag: 1.6 },
+  mast:      { shape: 'cyl', m: 150, anchor: 30000, cd: 1.2, fill: 0.15, mode: 'collapse', color: [0x27303a], frag: 2 },
+  tank:      { shape: 'metal', m: 12000, anchor: 100000, cd: 0.9, fill: 0.5, mode: 'collapse', color: [0xcfd6db, 0x7d858b], frag: 2 },
   trough:    { m: 120, cd: 1.2, fill: 1, mode: 'fly', mu: 0.5, e: 0.2, vBreak: 20, color: [0xb2b9be] },
   propane:   { m: 900, cd: 1.0, fill: 0.8, mode: 'fly', mu: 0.5, e: 0.15, vBreak: 30, color: [0xe9ebea] },
-  woodpile:  { m: 400, cd: 1.1, fill: 0.9, mode: 'shatter', color: [0x7a5a38], frag: 0.5 },
-  misc:      { m: 150, anchor: 1000, cd: 1.1, fill: 0.5, mode: 'shatter', color: [0x8a8a80], frag: 1 }
+  woodpile:  { shape: 'cyl', m: 400, cd: 1.1, fill: 0.9, mode: 'shatter', color: [0x7a5a38], frag: 0.5 },
+  misc:      { shape: 'chunk', m: 150, anchor: 1000, cd: 1.1, fill: 0.5, mode: 'shatter', color: [0x8a8a80], frag: 1 }
 };
 // crop stem lodging thresholds (m/s, smoothstep a→b) and card height
 const CROP = {
@@ -83,26 +84,57 @@ export function createFarmDestruction(deps) {
 
   // ================================================================= debris pool (rigid bodies)
   const BOX_CAP = deps.boxCap ?? 900;
-  const boxMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 2, 2),
-    new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.12 }), BOX_CAP);
-  boxMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  boxMesh.frustumCulled = false; boxMesh.castShadow = !deps.isMobile; boxMesh.count = 0;
-  { const w = new THREE.Color(1, 1, 1); for (let i = 0; i < BOX_CAP; i++) boxMesh.setColorAt(i, w); }
-  scene.add(boxMesh);
-  const pieces = [], freeSlots = []; let high = 0, matDirty = false, colorDirty = false;
+  // one InstancedMesh per debris shape (box, plank, shingle, siding, metal, chunk, cyl): same rigid-body pool, real silhouettes
+  const SHAPES = createDebrisShapes(), bank = {};
+  for (const name of Object.keys(SHAPES)) {
+    const cap = Math.max(12, Math.round(BOX_CAP * (SHAPE_SHARE[name] ?? 0.1)));
+    const mesh = new THREE.InstancedMesh(SHAPES[name].geo, SHAPES[name].mat, cap);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false; mesh.castShadow = !deps.isMobile; mesh.receiveShadow = !deps.isMobile; mesh.count = 0;
+    const w = new THREE.Color(1, 1, 1); for (let i = 0; i < cap; i++) mesh.setColorAt(i, w);
+    scene.add(mesh);
+    bank[name] = { mesh, cap, high: 0, free: [], matDirty: false, colorDirty: false };
+  }
+  const pieces = [];
+  const _qa = new THREE.Quaternion();
+  function autoShape(o) {
+    if (o.plate) return 'siding';
+    const a = [o.h.x, o.h.y, o.h.z].sort((x, y) => y - x);
+    return a[0] > 2.6 * Math.max(a[1], 0.02) ? 'plank' : 'box';
+  }
+  // planks: longest axis -> local x ; cylinders: longest axis -> local y (permute the half extents, rotate q to match)
+  function orientLong(o, axisIdx) {
+    const h = o.h.clone(), q = o.q.clone();
+    const big = h.x >= h.y && h.x >= h.z ? 0 : h.y >= h.z ? 1 : 2;
+    if (big !== axisIdx) {
+      if (axisIdx === 0) {
+        if (big === 2) { [h.x, h.z] = [h.z, h.x]; q.multiply(_qa.setFromAxisAngle(UP, -Math.PI / 2)); }
+        else { [h.x, h.y] = [h.y, h.x]; q.multiply(_qa.setFromAxisAngle(V3(0, 0, 1), Math.PI / 2)); }
+      } else {
+        if (big === 0) { [h.x, h.y] = [h.y, h.x]; q.multiply(_qa.setFromAxisAngle(V3(0, 0, 1), -Math.PI / 2)); }
+        else { [h.y, h.z] = [h.z, h.y]; q.multiply(_qa.setFromAxisAngle(V3(1, 0, 0), Math.PI / 2)); }
+      }
+    }
+    o.h = h; o.q = q;
+  }
 
   function addPiece(o) {
-    let slot = -1;
+    let slot = -1, shape = 'box';
     if (!o.vis) {
-      if (freeSlots.length) slot = freeSlots.pop();
-      else if (high < BOX_CAP) slot = high++;
-      else { const i = pieces.findIndex(P => P.sleep && !P.vis); if (i < 0) return null; removePiece(i); slot = freeSlots.pop(); }
-      boxMesh.count = Math.max(boxMesh.count, high);
-      boxMesh.setColorAt(slot, o.color); colorDirty = true;
+      shape = o.shape || (o.spec && o.spec.shape) || autoShape(o);
+      if (!bank[shape]) shape = 'box';
+      if (shape === 'plank') orientLong(o, 0); else if (shape === 'cyl') orientLong(o, 1);
+      const b = bank[shape];
+      if (b.free.length) slot = b.free.pop();
+      else if (b.high < b.cap) slot = b.high++;
+      else { const i = pieces.findIndex(P => P.sleep && !P.vis && P.shape === shape); if (i < 0) return null; removePiece(i); slot = b.free.pop(); }
+      b.mesh.count = Math.max(b.mesh.count, b.high);
+      b.mesh.setColorAt(slot, o.color); b.colorDirty = true;
     }
     const h = o.h; h.x = Math.max(h.x, 0.03); h.y = Math.max(h.y, 0.012); h.z = Math.max(h.z, 0.03);
     const P = Object.assign({ w: V3(), cd: 1.05, cn: 1.28, plate: false, mu: 0.6, e: 0.2, vBreak: 30,
-      sleep: false, sleepT: 0, wakeTick: 0, age: 0, life: 45, hitT: 0, gen: 0, slot }, o);
+      sleep: false, sleepT: 0, wakeTick: 0, age: 0, life: 45, hitT: 0, gen: 0 }, o);
+    P.shape = shape; P.slot = slot;
     P.S = 8 * (h.x * h.y + h.y * h.z + h.z * h.x); P.A = P.S / 4; P.Ap = 4 * h.x * h.z;
     P.Aedge = 4 * (h.x + h.z) * h.y;
     P.I = P.m * (h.x * h.x + h.y * h.y + h.z * h.z) * 2 / 9;
@@ -113,30 +145,35 @@ export function createFarmDestruction(deps) {
   }
   function removePiece(i) {
     const P = pieces[i];
-    if (P.slot >= 0) { _m4.makeScale(0, 0, 0); boxMesh.setMatrixAt(P.slot, _m4); matDirty = true; freeSlots.push(P.slot); }
+    if (P.slot >= 0) { const b = bank[P.shape]; _m4.makeScale(0, 0, 0); b.mesh.setMatrixAt(P.slot, _m4); b.matDirty = true; b.free.push(P.slot); }
     if (P.vis) P.vis.removeFromParent();
     pieces[i] = pieces[pieces.length - 1]; pieces.pop();
   }
   function writePiece(P, fade = 1) {
     if (P.vis) { P.vis.quaternion.copy(P.q); P.vis.position.copy(P.p).sub(t1.copy(P.cOff).applyQuaternion(P.q)); return; }
-    _s.copy(P.h).multiplyScalar(fade); _m4.compose(P.p, P.q, _s); boxMesh.setMatrixAt(P.slot, _m4); matDirty = true;
+    _s.copy(P.h).multiplyScalar(fade); _m4.compose(P.p, P.q, _s); const b = bank[P.shape]; b.mesh.setMatrixAt(P.slot, _m4); b.matDirty = true;
   }
 
   // split a volume into a grid of rigid fragments (momentum + outward burst)
   function fragmentBox(center, q, half, mass, spec, v0, spread) {
     const fs = spec.frag ?? 0.8, div = [clamp(Math.round(half.x * 2 / fs), 1, 10), clamp(Math.round(half.y * 2 / fs), 1, 10), clamp(Math.round(half.z * 2 / fs), 1, 10)];
+    if (spec.shape === 'plank' || spec.shape === 'cyl') {            // keep the long axis in few pieces -> boards, logs, posts
+      const li = half.x >= half.y && half.x >= half.z ? 0 : half.y >= half.z ? 1 : 2;
+      div[li] = Math.max(1, Math.round(div[li] / 3));
+    }
     while (div[0] * div[1] * div[2] > 36) div[div.indexOf(Math.max(...div))]--;
     const n = div[0] * div[1] * div[2], cols = [].concat(spec.color ?? 0x888888);
     for (let i = 0; i < div[0]; i++) for (let j = 0; j < div[1]; j++) for (let k = 0; k < div[2]; k++) {
       const off = V3(((i + 0.5) / div[0] * 2 - 1) * half.x, ((j + 0.5) / div[1] * 2 - 1) * half.y, ((k + 0.5) / div[2] * 2 - 1) * half.z).applyQuaternion(q);
       const out = off.clone().normalize().multiplyScalar(spread * (0.4 + rnd()));
+      const ci = (rnd() * cols.length) | 0, shp = spec.shapes ? spec.shapes[ci % spec.shapes.length] : spec.shape;
       addPiece({
-        p: off.clone().add(center), q: q.clone(),
+        shape: shp, p: off.clone().add(center), q: q.clone(),
         v: v0.clone().add(out).add(V3((rnd() - 0.5) * spread * 0.5, rnd() * spread * 0.6, (rnd() - 0.5) * spread * 0.5)),
         w: V3((rnd() - 0.5) * 6, (rnd() - 0.5) * 6, (rnd() - 0.5) * 6),
         h: V3(half.x / div[0] * 0.92, half.y / div[1] * 0.92, half.z / div[2] * 0.92), m: mass / n,
-        color: new THREE.Color(cols[(rnd() * cols.length) | 0]).multiplyScalar(0.8 + 0.3 * rnd()),
-        spec: { frag: 0.5, color: cols }, gen: 1
+        color: new THREE.Color(cols[ci]).multiplyScalar(0.8 + 0.3 * rnd()),
+        spec: { frag: 0.5, color: cols, shape: shp }, gen: 1
       });
     }
   }
@@ -153,7 +190,7 @@ export function createFarmDestruction(deps) {
     for (const sgn of [-1, 1]) {
       const h = P.h.clone(); if (axis.x) h.x *= 0.5; else if (axis.z) h.z *= 0.5; else h.y *= 0.5;
       const off = axis.clone().multiplyScalar(sgn * hl * 0.5).applyQuaternion(P.q);
-      addPiece({ p: P.p.clone().add(off), q: P.q.clone(), h, m: P.m / 2, plate: P.plate, cd: P.cd, mu: P.mu, e: P.e,
+      addPiece({ shape: P.shape, p: P.p.clone().add(off), q: P.q.clone(), h, m: P.m / 2, plate: P.plate, cd: P.cd, mu: P.mu, e: P.e,
         vBreak: P.vBreak * 1.3, color: P.color.clone(), spec: P.spec, gen: P.gen + 1, src: P.src,
         v: P.v.clone().multiplyScalar(0.7).add(off.clone().normalize().multiplyScalar(2 + rnd() * 3)),
         w: V3((rnd() - 0.5) * 8, (rnd() - 0.5) * 8, (rnd() - 0.5) * 8) });
@@ -329,8 +366,11 @@ export function createFarmDestruction(deps) {
       }
       if (dead) removePiece(i);
     }
-    if (matDirty) { boxMesh.instanceMatrix.needsUpdate = true; matDirty = false; }
-    if (colorDirty && boxMesh.instanceColor) { boxMesh.instanceColor.needsUpdate = true; colorDirty = false; }
+    for (const k in bank) {
+      const b = bank[k];
+      if (b.matDirty) { b.mesh.instanceMatrix.needsUpdate = true; b.matDirty = false; }
+      if (b.colorDirty && b.mesh.instanceColor) { b.mesh.instanceColor.needsUpdate = true; b.colorDirty = false; }
+    }
   }
 
   // ================================================================= crops (persistent lodging map)
@@ -473,6 +513,11 @@ export function createFarmDestruction(deps) {
     const col = new THREE.Color(m.color).multiplyScalar(0.85 + 0.3 * rnd());
     const o = { p, color: col, src: rig, spec: { color: [m.color] }, h: V3(), v: V3(), w: V3((rnd() - 0.5) * 3, (rnd() - 0.5) * 3, (rnd() - 0.5) * 3), mu: 0.55, e: 0.25 };
     const cat = m.cat;
+    // farm-specific debris: tin roofing + board siding off barns and sheds, shingles off the farmhouse,
+    // sheet-metal off silos and bins, framing lumber, spilled hay / grain
+    o.shape = cat === 'roof' ? (rig.kind === 'house' ? 'shingle' : 'metal')
+      : cat === 'wall' ? ((rig.kind === 'silo' || rig.kind === 'bin') ? 'metal' : 'siding')
+      : cat === 'frame' ? 'plank' : cat === 'cargo' ? 'chunk' : 'box';
     if ((cat === 'roof' || cat === 'wall' || cat === 'glass') ) {
       const area = cell.area * cell.mult, s = Math.sqrt(area);
       o.h.set(clamp(s * 0.5 * (0.85 + 0.3 * rnd()), 0.12, 1.6), m.plate ? (cat === 'roof' ? 0.012 : 0.022) : 0.09, clamp(s * 0.5 * (0.85 + 0.3 * rnd()), 0.12, 1.6));
