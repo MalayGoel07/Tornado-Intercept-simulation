@@ -7047,12 +7047,12 @@ function createTornadoSubVortices(tornadoClass, parentGroup, appearanceType = 'c
     : 0;
   const list = [];
   if (!parentGroup || count === 0) return list;
-  const subFunnelGeometry = createFunnelGeometry({ top: 5.1, bottom: 1.4, height: 153, segments: 36 });
+  const subFunnelGeometry = createFunnelGeometry({ top: 5.1, bottom: 1.4, height: 125, segments: 36 });
   for (let i = 0; i < count; i++) {
     const seed = Math.random() * 500;
     const funnelMaterial = buildFunnelMaterial({colorTop: 0x62707a, colorBottom: 0x4f5d63,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
-    funnel.position.y = 76.5;
+    funnel.position.y = 62.5;
     funnel.castShadow = true;
     funnel.receiveShadow = false;
     parentGroup.add(funnel);
@@ -8954,11 +8954,10 @@ function updateTornado(dt) {
           const centerX = Math.cos(vortex.angle) * orbitRadius + leanX;
           const centerZ = Math.sin(vortex.angle) * orbitRadius + leanZ;
           const strength = vortex.strength * (0.82 + 0.18 * Math.sin(tornado.age * 1.1 + vortex.phase));
-          vortex.funnel.position.x = centerX;
-          vortex.funnel.position.z = centerZ;
+          vortex.funnel.position.set(centerX, tornado.funnel.position.y, centerZ);   // same centre height as the parent funnel
           vortex.funnel.rotation.y += dt * vortex.spinSpeed * vortex.spinDirectionSelf;
           const funnelScale = THREE.MathUtils.clamp(strength * lifecycleFactor, 0.15, 1.3);
-          vortex.funnel.scale.set(funnelScale, 1, funnelScale);
+          vortex.funnel.scale.set(funnelScale, tornado.funnel.scale.y, funnelScale); // same height (incl. forming / evolution) as the parent
           const u = vortex.funnel.material.uniforms;
           u.uTime.value = tornado.age;
           u.uBottomFrac.value = bottomFrac;
