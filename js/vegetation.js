@@ -79,6 +79,72 @@ function buildPine(o) {
   });
   return mergeGeometries(parts, false);
 }
+// Leaf fringe: small leaf-shaped polygons (real silhouette, no alpha test, no texture) scattered over the canopy
+// blobs so the crown reads as foliage instead of smooth lumps. ~4 verts / 2 tris per leaf, same material and
+// vertex colours as the rest of the tree, so it costs almost nothing. Tune with LEAF_DENSITY (0 turns it off).
+const LEAF_DENSITY = 1;
+function leafFringe(blobs, seed, density = LEAF_DENSITY) {
+  const pos = [], nor = [], col = [], idx = [], uv = [];
+  const rng = (() => { let a = (seed * 2654435761) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
+  const n = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), c = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  blobs.forEach(([x, y, z, r, sy]) => {
+    const count = Math.round(r * r * 3.4 * density);
+    for (let i = 0; i < count; i++) {
+      n.set(rng() * 2 - 1, rng() * 2 - 1, rng() * 2 - 1);
+      if (n.lengthSq() < 0.01) continue;
+      n.normalize();
+      if (n.y < -0.35) n.y = -n.y * 0.5 + 0.1;                         // keep leaves off the dark underside
+      n.normalize();
+      c.set(x + n.x * r * 1.04, y + n.y * r * sy * 1.04, z + n.z * r * 1.04);
+      t1.set(-n.z, 0, n.x); if (t1.lengthSq() < 1e-4) t1.set(1, 0, 0); t1.normalize();
+      t2.crossVectors(n, t1).normalize();
+      const roll = rng() * PI * 2, cr = Math.cos(roll), sr = Math.sin(roll);
+      a.copy(t1).multiplyScalar(cr).addScaledVector(t2, sr);            // long axis, lying along the canopy surface
+      a.addScaledVector(n, 0.35); a.y -= 0.22; a.normalize();           // lifted off the surface, drooping a little
+      b.crossVectors(n, a).normalize();
+      const L = (0.62 + 0.5 * rng()) * (0.8 + 0.2 * r), W = L * (0.42 + 0.12 * rng());
+      const base = pos.length / 3;
+      pos.push(c.x - a.x * L * 0.5, c.y - a.y * L * 0.5, c.z - a.z * L * 0.5,
+               c.x + b.x * W * 0.5, c.y + b.y * W * 0.5, c.z + b.z * W * 0.5,
+               c.x + a.x * L * 0.5, c.y + a.y * L * 0.5, c.z + a.z * L * 0.5,
+               c.x - b.x * W * 0.5, c.y - b.y * W * 0.5, c.z - b.z * W * 0.5);
+      const hue = 0.85 + 0.3 * rng(), tip = sstep(n.y, -0.4, 0.9);
+      const cc = mixCol(COL.leafM, COL.leafL, 0.25 + 0.6 * tip * rng()).multiplyScalar(hue);
+      for (let k = 0; k < 4; k++) { nor.push(n.x, n.y, n.z); col.push(cc.r, cc.g, cc.b); uv.push(0, 0); }
+      idx.push(base, base + 1, base + 3, base + 1, base + 2, base + 3);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+// snapped trunk left behind by an uprooted tree: splintered top, root flare
+function buildStump() {
+  const parts = [];
+  const g = new THREE.CylinderGeometry(0.15, 0.3, 1.4, 7, 3);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), top = y > 0.69, low = y + 0.7;
+    const f = 1 + 0.5 * Math.max(0, 1 - low / 0.4);
+    p.setXYZ(i, x * f, top ? y + (h3(Math.round(x * 20), 7, Math.round(z * 20)) - 0.3) * 0.5 : y, z * f);
+  }
+  g.translate(0, 0.7, 0); g.computeVertexNormals();
+  paint(g, (x, y) => mixCol(COL.trunkD, COL.trunkL, y / 1.4 * 0.7 + 0.15));
+  parts.push(g);
+  for (let i = 0; i < 3; i++) {                                           // pale splinters at the break
+    const sp = new THREE.ConeGeometry(0.035, 0.5 + 0.25 * i, 4, 1, true);
+    sp.translate(0, (0.5 + 0.25 * i) / 2, 0); sp.rotateZ((i - 1) * 0.22); sp.rotateY(i * 2.1);
+    sp.translate(Math.cos(i * 2.1) * 0.07, 1.3, Math.sin(i * 2.1) * 0.07);
+    paint(sp, () => _tc.set('#b79f78'));
+    parts.push(sp);
+  }
+  for (const gg of parts) { if (!gg.attributes.uv) gg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(gg.attributes.position.count * 2), 2)); }
+  return mergeGeometries(parts, false);
+}
 function buildRound(o) {
   const parts = [];
   const trunk = new THREE.CylinderGeometry(0.12 * o.tw, 0.30 * o.tw, o.trunkH, 8, 3);
@@ -101,6 +167,7 @@ function buildRound(o) {
     parts.push(g);
     if (i > 0 && i < 4) parts.push(makeBranch(new THREE.Vector3(0, o.trunkH * 0.8, 0), new THREE.Vector3(x * 0.8, y - r * 0.5, z * 0.8), 0.09, 0.04));
   });
+  if (LEAF_DENSITY > 0) parts.push(leafFringe(o.blobs, o.seed + 11));
   return mergeGeometries(parts, false);
 }
 function buildBush(seed) {
@@ -111,6 +178,7 @@ function buildBush(seed) {
     g.translate(x, y, z);
     return g;
   });
+  if (LEAF_DENSITY > 0) parts.push(leafFringe(blobs, seed + 5, LEAF_DENSITY * 0.7));
   return mergeGeometries(parts, false);
 }
 
@@ -121,7 +189,8 @@ const VARIANTS = [
   { id: 'oakWide', kind: 'round', h: 6.6, trunkR: 0.34, scale: [0.8, 1.3], build: () => buildRound({ tw: 1.25, trunkH: 2.4, seed: 5, blobs: [[0, 4.2, 0, 2.2, 0.75], [2.0, 3.7, 0.5, 1.7, 0.75], [-1.9, 3.8, -0.6, 1.8, 0.75], [0.4, 3.7, -2.0, 1.6, 0.75], [-0.6, 3.8, 2.0, 1.7, 0.75], [1.2, 5.0, 1.0, 1.3, 0.75]] }) },
   { id: 'bush', kind: 'bush', h: 1.5, trunkR: 0, scale: [0.55, 1.2], bush: true, build: () => buildBush(3) }
 ];
-const ROUND_IDS = [2, 3], PINE_IDS = [0, 1], BUSH_ID = 4;
+VARIANTS.push({ id: 'stump', kind: 'stump', h: 1.5, trunkR: 0.28, scale: [0.8, 1.3], build: () => buildStump() });
+const ROUND_IDS = [2, 3], PINE_IDS = [0, 1], BUSH_ID = 4, STUMP_ID = 5;
 
 // ------------------------------------------------------------------ tree wind / tornado shader
 const TREE_VERT_PARS = `
@@ -403,7 +472,7 @@ export function createVegetation(deps) {
     scene, renderer, terrain, terrainHeightAt, isPositionClear, getTornadoes, getCamera, getVehicle, getLights,
     lawnZones = [], getRain = () => 0, getDistanceScale = () => 1, worldBounds,
     maxTrees = 1500, respawnMinDistance = 700, respawnInterval = 120, enableGrass = true,
-    isGrassEnabled = () => enableGrass
+    isGrassEnabled = () => enableGrass, staticWorld = null
   } = deps;
 
   const group = new THREE.Group();
@@ -640,8 +709,38 @@ export function createVegetation(deps) {
     }
     return null;
   }
+  // snapped trunks left where trees were uprooted (instanced, capped, oldest recycled)
+  const stumps = [], MAX_STUMPS = Math.max(40, Math.round(maxTrees * 0.25));
+  function addStump(pos, yaw, scale) {
+    const v = variants[STUMP_ID];
+    let slot;
+    if (v.free.length) slot = v.free.pop(); else if (v.high < v.cap) slot = v.high++; else return;
+    v.mesh.count = Math.max(v.mesh.count, v.high);
+    writeInstance(v, slot, pos, yaw, scale * 0.9);
+    const lum = 0.8 + Math.random() * 0.25;
+    v.mesh.setColorAt(slot, _col.setRGB(lum, lum * 0.97, lum * 0.92));
+    v.dirty = true;
+    const rec = { position: pos.clone(), userData: { trunkRadius: 0.3 * scale, flight: null, noCollide: false, stump: true }, vi: STUMP_ID, slot, scale, yaw };
+    gridAdd(rec); stumps.push(rec);
+    if (stumps.length > MAX_STUMPS) { const o = stumps.shift(); hideInstance(v, o.slot); v.free.push(o.slot); gridRemove(o); }
+  }
+  // a tree that has come down is a real obstacle: trunk box + wider crown box along its lying direction
+  function addFallenColliders(rec, f) {
+    if (!staticWorld) return;
+    const def = variants[rec.vi].def;
+    if (def.bush) return;
+    const sgn = rec.yaw > 3 ? -1 : 1, xr = -sgn * Math.sin(1.45), sc = rec.scale;
+    let dx = xr * Math.cos(rec.yaw), dz = -xr * Math.sin(rec.yaw);
+    const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+    const L = def.h * 1.35 * sc, cut = def.kind === 'pine' ? 0.3 : 0.4, p = f.mesh.position, rot = Math.atan2(dx, dz);
+    const box = (s0, s1, hw, height) => staticWorld.add({
+      x: p.x + dx * L * (s0 + s1) / 2, z: p.z + dz * L * (s0 + s1) / 2, hw, hd: L * (s1 - s0) / 2, rot, height, tag: 'fallen-tree'
+    });
+    f.cols = [box(0, cut, 0.4 * sc, 0.8 * sc), box(cut, 1, (def.kind === 'pine' ? 1.8 : 2.4) * sc, 1.6 * sc)];
+  }
   function startFlight(rec, t) {
     const v = variants[rec.vi];
+    if (!v.def.bush) addStump(rec.position, rec.yaw, rec.scale);
     hideInstance(v, rec.slot);
     const offset = rec.position.clone().sub(t.group.position); offset.y = 0;
     const radial = offset.lengthSq() > 0 ? offset.normalize() : new THREE.Vector3(1, 0, 0);
@@ -910,10 +1009,10 @@ export function createVegetation(deps) {
         if (p.y <= gy) {
           p.y = gy;
           if (f.velocity.y < -4) { f.velocity.y *= -0.2; f.velocity.x *= 0.5; f.velocity.z *= 0.5; f.spin.multiplyScalar(0.4); }
-          else { f.grounded = true; f.life = 25; f.mesh.rotation.set(0, rec.yaw, (rec.yaw > 3 ? -1 : 1) * 1.45); }
+          else { f.grounded = true; f.life = 25; f.mesh.rotation.set(0, rec.yaw, (rec.yaw > 3 ? -1 : 1) * 1.45); addFallenColliders(rec, f); }
         }
       } else f.life -= dt;
-      if (f.life <= 0 && (f.grounded || p.y < -5)) { scene.remove(f.mesh); flights.splice(i, 1); removeRecord(rec); }
+      if (f.life <= 0 && (f.grounded || p.y < -5)) { if (f.cols) for (const c of f.cols) staticWorld.remove(c); scene.remove(f.mesh); flights.splice(i, 1); removeRecord(rec); }
       else if (!f.grounded) f.life = Math.max(f.life, 1);
     }
 

@@ -48,6 +48,7 @@ import { createStreetFurniture } from './streetFurniture.js';
 import { getVehicleSupport, measureVehicleFootprint, resolveVehicleBox, resolveVehicleCircle } from './vehicleCollision.js';
 import { createStaticColliders } from './staticColliders.js';
 import { addParkedSedan } from './parkedSedan.js';
+import { createDebrisFlecks } from './debrisFlecks.js';
 import { createLocalStorm } from './supercell/stormLocal.js';
 import { createCellCloudRig } from './supercell/cellcloudrig.js';
 import { createCellMergeTracker } from './supercell/cellMerge.js';
@@ -3099,7 +3100,7 @@ function createHouseDebris(building, tornado) {
   }
   // foundation / block rubble stays close to the footprint
   E.fragmentBox(new THREE.Vector3(center.x, gy + 0.8, center.z), gq.clone(), new THREE.Vector3(width * 0.4, 0.6, depth * 0.4),
-    width * depth * 60, { frag: 1.6, color: [0xa09d93, 0x8a877e, 0xbab4a6], shape: 'chunk' }, radial.clone().multiplyScalar(windStrength * 0.1), 2.5);
+    width * depth * 60, { frag: 1.6, color: [0xa09d93, 0x8a877e, 0xbab4a6], shapes: ['brick', 'chunk', 'brick'] }, radial.clone().multiplyScalar(windStrength * 0.1), 2.5);
 }
 function updateLargeDebris(dt) {
   for (let i = largeDebris.length - 1; i >= 0; i--) {
@@ -7296,7 +7297,12 @@ const vegetation = createVegetation({
     ...CITY_ROAD_REGIONS.map(r => ({ x: r.centerX, z: r.centerZ, inner: 360, outer: 520 })),
     ...VILLAGE_CENTERS.map(c => ({ x: c.x, z: c.z, inner: 80, outer: 180 }))
   ],
-  worldBounds: WORLD_BOUNDS, maxTrees: TREE_CAP
+  worldBounds: WORLD_BOUNDS, maxTrees: TREE_CAP, staticWorld
+});
+const debrisFlecks = createDebrisFlecks({
+  scene, getTornadoes: () => tornadoes, getCamera: () => camera,
+  getBrightness: () => THREE.MathUtils.lerp(1, 0.25, nightFactor) * (1 - 0.3 * Math.min(1, rainStormAmount)),
+  count: IS_MOBILE ? 800 : 2800
 });
 const trees = vegetation.trees;
 const addTree = vegetation.addTree;
@@ -10421,6 +10427,7 @@ function animate() {
   if (wetEnvTarget && skyEnvTimer > (IS_MOBILE ? 15 : 2)) { skyEnvTimer = 0; refreshSkyEnvironment(); }
   updateWindAudio(dt);
   vegetation.update(dt);
+  debrisFlecks.update(dt, currentMeshRatio());
   updateProbes(dt);
   syncServerTornadoes(dt);
 

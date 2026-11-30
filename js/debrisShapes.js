@@ -92,6 +92,14 @@ export function createDebrisShapes() {
     for (let i = 0; i < 10; i++) g.fillRect(Math.random() * w, Math.random() * h, 3 + Math.random() * 12, 2 + Math.random() * 6);
   }, true);
 
+  const brickTex = canvasTexture(128, 64, (g, w, h) => {
+    g.fillStyle = '#c9c9c9'; g.fillRect(0, 0, w, h);                       // mortar
+    const rows = 4, bh = h / rows, bw = w / 3;
+    for (let r = 0; r < rows; r++) for (let c = -1; c < 4; c++) {
+      const x = c * bw + (r % 2 ? bw / 2 : 0), shade = 232 + Math.floor(Math.random() * 23);
+      g.fillStyle = `rgb(${shade},${shade - 8},${shade - 14})`; g.fillRect(x + 2, r * bh + 2, bw - 4, bh - 4);
+    }
+  });
   const plate = () => new THREE.BoxGeometry(2, 2, 2);
   return {
     box:     { geo: new THREE.BoxGeometry(2, 2, 2), mat: mat({ roughness: 0.82, metalness: 0.12 }) },
@@ -100,9 +108,10 @@ export function createDebrisShapes() {
     siding:  { geo: plate(), mat: mat({ map: sidingTex, roughness: 0.75 }) },
     metal:   { geo: plate(), mat: mat({ map: metalTex, roughness: 0.45, metalness: 0.55 }) },
     chunk:   { geo: chunkGeometry(), mat: mat({ roughness: 0.95, metalness: 0 }) },
+    brick:   { geo: new THREE.BoxGeometry(2, 2, 2), mat: mat({ map: brickTex, roughness: 0.92 }) },
     cyl:     { geo: new THREE.CylinderGeometry(1, 1, 2, 10, 1), mat: mat({ roughness: 0.85 }) }
   };
 }
 
 // share of the debris pool each shape may use
-export const SHAPE_SHARE = { box: 0.16, plank: 0.28, shingle: 0.14, siding: 0.14, metal: 0.08, chunk: 0.14, cyl: 0.06 };
+export const SHAPE_SHARE = { box: 0.14, plank: 0.25, shingle: 0.13, siding: 0.13, metal: 0.08, chunk: 0.14, brick: 0.07, cyl: 0.06 };

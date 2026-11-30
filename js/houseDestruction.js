@@ -212,7 +212,7 @@ export function createHouseDestruction({ scene, engine, getTornadoes }) {
     const col = new THREE.Color(hp.color).multiplyScalar(0.85 + 0.3 * rnd());
     const o = { p, color: col, src: rig, spec: { color: [hp.color] }, h: V3(), v: V3(), w: V3((rnd() - .5) * 3, (rnd() - .5) * 3, (rnd() - .5) * 3), mu: 0.55, e: 0.25 };
     // house debris: roof shingles, lap siding, door slabs, glass shards, chimney brick, deck boards and trim
-    o.shape = cat === 'roof' ? 'shingle' : (cat === 'wall' || cat === 'door') ? 'siding' : cat === 'glass' ? 'box' : cat === 'chimney' ? 'chunk' : 'plank';
+    o.shape = cat === 'roof' ? 'shingle' : (cat === 'wall' || cat === 'door') ? 'siding' : cat === 'glass' ? 'box' : cat === 'chimney' ? 'brick' : 'plank';
     if (cat === 'roof' || cat === 'wall' || cat === 'glass' || cat === 'door') {
       const s = Math.sqrt(c.area * c.mult);
       o.h.set(clamp(s * 0.5 * (0.85 + 0.3 * rnd()), 0.12, 1.6), hp.plate ? (cat === 'roof' ? 0.012 : 0.022) : 0.09, clamp(s * 0.5 * (0.85 + 0.3 * rnd()), 0.12, 1.6));
@@ -261,7 +261,7 @@ export function createHouseDestruction({ scene, engine, getTornadoes }) {
     [2, [0.55, 0.40, 0.30], 0x8a6a44, 40, 'box', false],     // cabinets
     [1, [0.70, 0.04, 0.45], 0x8a6a44, 20, 'plank', false],   // table top
     [8, [0.60, 0.008, 1.20], 0xeeeeea, 8, 'siding', true],   // drywall sheets
-    [10, [0.40, 0.07, 0.70], 0xe8a0b0, 3, 'box', false]      // insulation batts
+    [10, [0.40, 0.07, 0.70], 0xe8a0b0, 3, 'chunk', false]    // insulation batts (lumpy, light)
   ];
   function spawnContents(rig) {
     const d = rig.dims, g = rig.g, k = clamp(d.width * d.depth / 120, 0.5, 2), cs = Math.cos(g.rotation.y), sn = Math.sin(g.rotation.y);
