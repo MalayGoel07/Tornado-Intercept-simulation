@@ -64,6 +64,9 @@ function distanceField(bin, w, h, cell) {
 
 export function createTerrain(deps) {
   const { renderer, WORLD_BOUNDS, LAKE, RIVER_HALF_WIDTH, RIVER_BANK_OFFSET, terrainDistanceToRiver, cityCenters = [] } = deps;
+  // Optional wilderness ring around the baked world: no textures, no bake cost. A coarse ground mesh plus
+  // analytic rolling hills that fade in from the baked edge (where the baked terrain is flat).
+  const PLAY = deps.playBounds ?? null, RING_CELL = deps.ringCell ?? 48, RING_AMP = deps.ringAmplitude ?? 9;
   const HILL_AMP = deps.hillAmplitude ?? 3.0;
   const HILL_FALLOFF = deps.hillFalloff ?? 110;
   const GROUND_CELL = deps.groundCell ?? 16;
@@ -74,7 +77,7 @@ export function createTerrain(deps) {
   const HW = Math.ceil(sizeX / HCELL) + 1, HH = Math.ceil(sizeZ / HCELL) + 1;
   const MW = Math.ceil(sizeX / MCELL) + 1, MH = Math.ceil(sizeZ / MCELL) + 1;
 
-  let hill = null, baked = false, heightTex = null, maskTex = null;
+  let hill = null, baked = false, heightTex = null, maskTex = null, wildNoise = null;
   const shapes = [];
 
   // ---------------------------------------------------------------- height
@@ -90,8 +93,15 @@ export function createTerrain(deps) {
     }
     return null;
   }
+  function ringHeight(x, z) {
+    const d = Math.max(minX - x, x - (minX + sizeX), minZ - z, z - (minZ + sizeZ));
+    if (d <= 0 || !wildNoise) return 0;
+    const f = wildNoise(x / 1400 + 5.3, z / 1400 + 2.9) * 0.6 + wildNoise(x / 520 + 3.1, z / 520 + 8.7) * 0.3 + wildNoise(x / 190 + 9.7, z / 190 + 31.9) * 0.1;
+    return RING_AMP * Math.pow(Math.max(0, (f - 0.38) / 0.62), 1.15) * sstep(d, 0, 260);
+  }
   function sampleHill(x, z) {
     if (!hill) return 0;
+    if (x < minX || x > minX + sizeX || z < minZ || z > minZ + sizeZ) return ringHeight(x, z);
     let fx = (x - minX) / HCELL, fz = (z - minZ) / HCELL;
     fx = clamp(fx, 0, HW - 1.001); fz = clamp(fz, 0, HH - 1.001);
     const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, i = iz * HW + ix;
@@ -276,6 +286,7 @@ ${GRASS_NOISE_GLSL}`)
   // ---------------------------------------------------------------- bake
   function bake(seed) {
     const noise = makeNoise(seed);
+    wildNoise = noise;
     const fbm = (x, z) => noise(x / 900, z / 900) * 0.55 + noise(x / 380 + 17.3, z / 380 + 4.1) * 0.30 + noise(x / 170 + 9.7, z / 170 + 31.9) * 0.15;
 
     const flatBin = new Uint8Array(HW * HH);
@@ -386,6 +397,39 @@ ${GRASS_NOISE_GLSL}`)
     return mesh;
   }
 
+  // four coarse strips around the baked ground, same material (wet / ground shader), one draw call
+  function buildRing(parent) {
+    if (!PLAY) return null;
+    const x0 = minX, x1 = minX + sizeX, z0 = minZ, z1 = minZ + sizeZ;
+    const strips = [[PLAY.minX, PLAY.maxX, PLAY.minZ, z0], [PLAY.minX, PLAY.maxX, z1, PLAY.maxZ], [PLAY.minX, x0, z0, z1], [x1, PLAY.maxX, z0, z1]];
+    const pos = [], nor = [], uv = [], col = [], idx = [];
+    const e = 3;
+    for (const [ax, bx, az, bz] of strips) {
+      const nx = Math.max(1, Math.ceil((bx - ax) / RING_CELL)), nz = Math.max(1, Math.ceil((bz - az) / RING_CELL));
+      const dx = (bx - ax) / nx, dz = (bz - az) / nz, base = pos.length / 3;
+      for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+        const x = ax + i * dx, z = az + j * dz, h = heightAt(x, z);
+        const hx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e), hz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
+        const nl = Math.hypot(hx, 1, hz), t = groundTint(x, z, h);
+        pos.push(x, h, z); nor.push(-hx / nl, 1 / nl, -hz / nl); uv.push(x / TILE_M, z / TILE_M); col.push(t[0], t[1], t[2]);
+      }
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+        const a = base + j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    const mesh = new THREE.Mesh(geo, groundMaterial);
+    mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.updateMatrix();
+    parent.add(mesh);
+    return mesh;
+  }
+
   function getGrassData() {
     return {
       heightTex, maskTex,
@@ -400,7 +444,7 @@ ${GRASS_NOISE_GLSL}`)
   return {
     heightAt, groundMaterial, groundTint,
     addSegment, addCircle, addRect,
-    bake, buildGround, installGroundShader, getGrassData,
+    bake, buildGround, buildRing, installGroundShader, getGrassData,
     isBaked: () => baked
   };
 }

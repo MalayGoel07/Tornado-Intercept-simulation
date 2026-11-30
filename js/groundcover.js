@@ -303,8 +303,10 @@ export function createGroundCover(deps) {
   }
   let currentQuality = getQuality();
   let mirrorPass = false;
+  let vegOn = true, rocksOn = true;                     // player toggles: vegetation / debris-type rocks
   function isKindEnabledByQuality(kind) {
-    if (kind === 'pebble' || kind === 'rock' || kind === 'boulder') return true;
+    if (kind === 'pebble' || kind === 'rock' || kind === 'boulder') return rocksOn;
+    if (!vegOn) return false;
     if (currentQuality === 'low') return false;
     if (currentQuality === 'mid') return kind === 'bush' || kind === 'flower';
     return true;
@@ -320,6 +322,13 @@ export function createGroundCover(deps) {
     needRebuild = true;
   }
   setQuality(currentQuality);
+  function setToggles(vegetation, rocks) {
+    if (vegOn === !!vegetation && rocksOn === !!rocks) return;
+    vegOn = !!vegetation; rocksOn = !!rocks;
+    for (const v of VARS) { if (!v.disabled) v.mesh.visible = isKindEnabledByQuality(v.kind); }
+    if (populated) regenerateAll();
+    needRebuild = true;
+  }
 
   function rebuild(cx, cz, scale) {
     for (const v of VARS) {
@@ -496,5 +505,5 @@ export function createGroundCover(deps) {
     rebuild(veh.position.x, veh.position.z, s);
     populated = true;
   }
-  return { group, update, populate, setQuality, setMirrorPass, stats: () => ({ chunks: chunks.size, crushed: crushed.size, instances: VARS.reduce((n, v) => n + v.mesh.count, 0) }) };
+  return { group, update, populate, setQuality, setToggles, setMirrorPass, stats: () => ({ chunks: chunks.size, crushed: crushed.size, instances: VARS.reduce((n, v) => n + v.mesh.count, 0) }) };
 }

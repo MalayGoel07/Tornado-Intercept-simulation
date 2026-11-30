@@ -27,7 +27,7 @@ import { createRepairSystem } from './repairShop.js';
 import { createFuelSystem } from './Fuel.js';
 import { createPerfMonitor } from './perfMonitor.js';
 import {getDevColorTime,createDevEventSystem,DEV_VEHICLE_TIER,buildDevInterceptor,addDevTag,hasDevVehicleAccess,getLocalUid,grantDevVehicleToUid,revokeDevVehicleFromUid,updateDevInterceptorRainbow,setDevVehicleAccess,DEV_UID_ALLOWLIST,deployDevArmor} from './DevEvent.js';
-import {API_BASE_URL, loadPlayer, queueSave, grantDevFriendToPlayer, deletePlayer } from './api.js';
+import {API_BASE_URL, loadPlayer, savePlayer, queueSave, grantDevFriendToPlayer, deletePlayer } from './api.js';
 import { createNetworkSystem } from './network.js';
 import { createRemotePlayerRenderer } from './remotePlayers.js';
 import { createRemoteProbeRenderer } from './remoteProbes.js';
@@ -49,6 +49,7 @@ import { getVehicleSupport, measureVehicleFootprint, resolveVehicleBox, resolveV
 import { createStaticColliders } from './staticColliders.js';
 import { addParkedSedan } from './parkedSedan.js';
 import { createDebrisFlecks } from './debrisFlecks.js';
+import { createSettingsPage } from './settingsPage.js';
 import { createLocalStorm } from './supercell/stormLocal.js';
 import { createCellCloudRig } from './supercell/cellcloudrig.js';
 import { createCellMergeTracker } from './supercell/cellMerge.js';
@@ -472,7 +473,7 @@ function applySurfaceDetailMaps(material, texture, normalStrength = 0.3) {
   return material;
 }
 
-const DEFAULT_AUDIO_LEVELS = { master: 1.0, vehicle: 0.5, tornado: 0.35 };
+const DEFAULT_AUDIO_LEVELS = { master: 1.0, vehicle: 0.5, tornado: 0.35, ambient: 1.0 };
 let audioLevels = { ...DEFAULT_AUDIO_LEVELS };
 let drivingBaseVolume = 0.4;
 const audioLevel = category => audioLevels.master * (category ? audioLevels[category] : 1);
@@ -619,7 +620,7 @@ function setDrivingBaseVolume(volume) {
 function applyAudioLevels() {
   ignitionSound.volume = 0.7 * audioLevel('vehicle');
   setDrivingBaseVolume(drivingBaseVolume);
-  rainAudio.volume = 0.2 * rainAmount * audioLevel(null);
+  rainAudio.volume = 0.2 * rainAmount * audioLevel('ambient');
   for (const audio of activeTornadoAlertAudio) audio.volume = audio._baseVolume * audioLevel('tornado');
   if (tornadoGain) tornadoGain.gain.value = _tVol * audioLevel('tornado');
   else tornadoAudio.volume = THREE.MathUtils.clamp(_tVol * audioLevel('tornado'), 0, 1);
@@ -998,6 +999,13 @@ scene.add(sunMesh);
 moonMesh.visible = true;
 scene.add(moonMesh);
 const WORLD_BOUNDS = Object.freeze({ minX: -2200, maxX: 2200, minZ: -1100, maxZ: 3300 });
+// Drivable area = baked world + a wilderness ring (coarse ground, rolling hills, forest, soft border).
+// The ring costs no textures / bake time; the radar, minimap and tornado bounds stay on WORLD_BOUNDS.
+const WORLD_RING = 500;
+const PLAY_BOUNDS = Object.freeze({
+  minX: WORLD_BOUNDS.minX - WORLD_RING, maxX: WORLD_BOUNDS.maxX + WORLD_RING,
+  minZ: WORLD_BOUNDS.minZ - WORLD_RING, maxZ: WORLD_BOUNDS.maxZ + WORLD_RING
+});
 const REGIONS = Object.freeze({
   mainCity: Object.freeze({ id: 'mainCity', centerX: 0, centerZ: 0 }),
   northCity: Object.freeze({ id: 'northCity', centerX: 0, centerZ: 2200 })
@@ -1049,6 +1057,7 @@ function terrainDistanceToRiver(x, z) {
 const terrain = createTerrain({
   renderer,
   WORLD_BOUNDS,
+  playBounds: PLAY_BOUNDS, ringCell: IS_MOBILE ? 64 : 40, ringAmplitude: 9,
   LAKE,
   RIVER_HALF_WIDTH,
   RIVER_BANK_OFFSET,
@@ -2982,6 +2991,7 @@ function registerTerrainFeatures() {
 registerTerrainFeatures();
 terrain.bake(WORLD_SEED);
 freezeStaticTransforms(terrain.buildGround(scene));
+terrain.buildRing(scene);
 function poleSpotClear(x, z, allowCity = false) {
   if (x < WORLD_BOUNDS.minX + 50 || x > WORLD_BOUNDS.maxX - 50 || z < WORLD_BOUNDS.minZ + 50 || z > WORLD_BOUNDS.maxZ - 50) return false;
   const h = terrainHeightAt(x, z);
@@ -3045,6 +3055,7 @@ const largeDebrisMaterials = [
 // terrain, sleeps, and is shoved or blocked by the vehicle.
 const _dbQ = new THREE.Quaternion(), _dbE = new THREE.Euler();
 function createLargeDebris(position, strength) {
+  if (!debrisEnabled) return;
   const E = farmDestruction.engine, k = 0.6 + strength;
   const c = position.clone(); c.y = terrainHeightAt(c.x, c.z) + 1.5;
   const q = _dbQ.setFromEuler(_dbE.set(0, Math.random() * 6.283, 0)).clone();
@@ -3053,6 +3064,7 @@ function createLargeDebris(position, strength) {
     new THREE.Vector3(0, 3 * strength, 0), 3 + 6 * strength);
 }
 function createHouseDebris(building, tornado) {
+  if (!debrisEnabled) return;
   const E = farmDestruction.engine, rnd = Math.random;
   const { width, depth, height, materialIndex } = building.userData.dimensions;
   const wallMat = buildingMaterials[materialIndex % buildingMaterials.length];
@@ -3545,7 +3557,7 @@ function updateRain(dt){
   // audio fades with the rain
   if(rainAmount>0.01){
     if(audioUnlocked&&rainAudio.paused)rainAudio.play().catch(()=>{});
-    rainAudio.volume=0.2*rainAmount*audioLevel(null);
+    rainAudio.volume=0.2*rainAmount*audioLevel('ambient');
   }else if(!rainAudio.paused){
     rainAudio.pause();
     rainAudio.currentTime=0;
@@ -7271,6 +7283,12 @@ function isVegetationPositionClear(position) {
   return !tornadoes.some((tornado) => position.distanceTo(tornado.group.position) <= tornado.dangerRadius);
 }
 const savedSettings = (() => { try { return JSON.parse(localStorage.getItem('gameSettings') || '{}'); } catch { return {}; } })();
+// Player-only options (this device, never networked): detail override, rain drops, vegetation, debris
+let detailOverride = [0, 1, 2, 3].includes(savedSettings.detail) ? savedSettings.detail : null;   // null = follow graphics quality
+let rainDropsEnabled = savedSettings.rainDrops !== false;
+let vegetationEnabled = savedSettings.vegetation !== false;     // grass, flowers, bushes (never trees)
+let debrisEnabled = savedSettings.debris !== false;             // all destruction debris, rocks and flying debris (never poles / trees)
+let settingsOpen = false;
 const GRAPHICS_QUALITY = {
   low:   { maxPixelRatio: 1.5, shadows: false, shadowMapSize: 768,  shadowType: THREE.PCFSoftShadowMap, detailLevel: 0, meshRatio: 0.25, distScale: 0.5, msaa: 0, bloom: false, film: false },
   mid:   { maxPixelRatio: 2,   shadows: false, shadowMapSize: 1024, shadowType: THREE.PCFShadowMap,     detailLevel: 1, meshRatio: 0.50, distScale: 0.8, msaa: 2, bloom: true,  film: false },
@@ -7279,12 +7297,15 @@ const GRAPHICS_QUALITY = {
 };
 let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || 0.5, 0.5, 2);
 let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : 'mid';
-const currentMeshRatio = () => (GRAPHICS_QUALITY[graphicsQuality] || GRAPHICS_QUALITY.high).meshRatio;
+const DETAIL_MESH_RATIO = [0.25, 0.5, 0.75, 1];
+const effectiveDetail = () => detailOverride ?? (GRAPHICS_QUALITY[graphicsQuality] || GRAPHICS_QUALITY.high).detailLevel;
+const currentMeshRatio = () => DETAIL_MESH_RATIO[effectiveDetail()];
 const qualityPreset = () => GRAPHICS_QUALITY[graphicsQuality] ?? GRAPHICS_QUALITY.high;
 const qualityDistScale = () => qualityPreset().distScale;
 const TREE_CAP = IS_MOBILE ? 500 : 2000;
 const vegetation = createVegetation({
   scene, renderer, terrain, terrainHeightAt,
+  playBounds: PLAY_BOUNDS, ringTrees: IS_MOBILE ? 160 : 700, borderTrees: IS_MOBILE ? 120 : 420,
   isPositionClear: isVegetationPositionClear,
   getTornadoes: () => tornadoes,
   getCamera: () => camera,
@@ -7292,7 +7313,7 @@ const vegetation = createVegetation({
   getLights: () => ({ sun, hemi: hemiLight, ambient: ambientLight }),
   getRain: () => groundWetness,
   getDistanceScale: () => renderDistanceMultiplier * qualityDistScale(),
-  isGrassEnabled: () => !IS_MOBILE && (graphicsQuality === 'high' || graphicsQuality === 'ultra'),
+  isGrassEnabled: () => vegetationEnabled && !IS_MOBILE && (graphicsQuality === 'high' || graphicsQuality === 'ultra'),
   lawnZones: [
     ...CITY_ROAD_REGIONS.map(r => ({ x: r.centerX, z: r.centerZ, inner: 360, outer: 520 })),
     ...VILLAGE_CENTERS.map(c => ({ x: c.x, z: c.z, inner: 80, outer: 180 }))
@@ -7800,7 +7821,7 @@ function applyGraphicsQuality(quality) {
   composer.setSize(window.innerWidth, window.innerHeight);
   if (typeof groundCover !== 'undefined') groundCover.setQuality(quality);
   filmPass.enabled = !IS_MOBILE && preset.film;
-  applySceneMeshDetail(preset.meshRatio);
+  applySceneMeshDetail(currentMeshRatio());
   if (shadowsToggle) shadowsToggle.checked = renderer.shadowMap.enabled;
 }
 const startPreset = qualityPreset();
@@ -7819,16 +7840,15 @@ for (const [key, input, output] of [
   input.value = String(Math.round(audioLevels[key] * 100));
   output.textContent = `${input.value}%`;
 }
+{ const a = Number(savedSettings.ambientVolume); audioLevels.ambient = Number.isFinite(a) && savedSettings.ambientVolume !== undefined ? THREE.MathUtils.clamp(a, 0, 1) : DEFAULT_AUDIO_LEVELS.ambient; }
 applyAudioLevels();
 cameraSensitivity.value = String(THREE.MathUtils.clamp(Number(savedSettings.cameraSensitivity) || 1, 0.25, 3));
 cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`;
 renderDistance.value = String(renderDistanceMultiplier);
 renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
-const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier, detailLevel:graphicsQuality.detailLevel }));
-settingsButton.addEventListener('click', () => {
-  const open = settingsPanel.classList.toggle('hidden') === false;
-  settingsButton.setAttribute('aria-expanded', String(open));
-});
+const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, ambientVolume:audioLevels.ambient, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier, detail:detailOverride, rainDrops:rainDropsEnabled, vegetation:vegetationEnabled, debris:debrisEnabled }));
+settingsPanel.classList.add('hidden');                  // the old dropdown is replaced by the settings page
+settingsButton.addEventListener('click', () => settingsPage.toggle());
 shadowsToggle.addEventListener('change', () => {
   shadowOverride = shadowsToggle.checked;
   renderer.shadowMap.enabled = shadowsToggle.checked;
@@ -7866,7 +7886,7 @@ renderDistance.addEventListener('input', () => {
   renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
   saveSettings();
 });
-document.getElementById('deleteAccountButton').addEventListener('click', async () => {
+async function deleteAccountFlow() {
   if (!userId || !sessionStorage.getItem('authToken')) { alert('Log in to delete your account.'); return; }
   if (!confirm('Delete your account and saved game data permanently? This cannot be undone.')) return;
   try {
@@ -7876,7 +7896,58 @@ document.getElementById('deleteAccountButton').addEventListener('click', async (
     alert('Account deleted.');
     window.location.href = '/';
   } catch (error) { alert(`Could not delete account: ${error.message}`); }
+}
+document.getElementById('deleteAccountButton').addEventListener('click', deleteAccountFlow);
+
+// Log out: flush the latest progress, drop this tab's session, go back to the login page
+async function logoutFlow() {
+  try { if (userId && sessionStorage.getItem('authToken')) await Promise.race([savePlayer(userId, snapshotForSave()), new Promise((r) => setTimeout(r, 1500))]); } catch (err) { console.warn('Save before logout failed:', err); }
+  for (const k of ['authToken', 'userId', 'gameStarted']) sessionStorage.removeItem(k);
+  window.location.href = 'index.html';
+}
+
+// Player-only world toggles (rendering only: nothing here is sent to the server or other players)
+function applyWorldToggles() {
+  groundCover.setToggles(vegetationEnabled, debrisEnabled);      // flowers / bushes / grass  |  pebbles / rocks / boulders
+  vegetation.setBushesVisible(vegetationEnabled);
+  vegetation.setGrassEnabled(vegetationEnabled && !IS_MOBILE && (graphicsQuality === 'high' || graphicsQuality === 'ultra'));
+  farmDestruction.setEnabled(debrisEnabled);
+  windowDrops.setEnabled(rainDropsEnabled);
+  if (!debrisEnabled) debrisFlecks.points.visible = false;
+}
+applyWorldToggles();
+
+const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
+const settingsPage = createSettingsPage({
+  getState: () => ({
+    quality: graphicsQuality, detail: detailOverride ?? 'auto',
+    bloom: bloomPass.enabled, shadows: renderer.shadowMap.enabled,
+    rainDrops: rainDropsEnabled, vegetation: vegetationEnabled, debris: debrisEnabled,
+    renderDistance: renderDistanceMultiplier, sensitivity: Number(cameraSensitivity.value),
+    volumes: { ...audioLevels }
+  }),
+  actions: {
+    setQuality: (q) => { graphicsQualitySelect.value = q; fire(graphicsQualitySelect, 'change'); applyWorldToggles(); },
+    setDetail: (d) => { detailOverride = d === 'auto' ? null : d; applySceneMeshDetail(currentMeshRatio()); saveSettings(); },
+    setBloom: (on) => { bloomToggle.checked = on; fire(bloomToggle, 'change'); },
+    setShadows: (on) => { shadowsToggle.checked = on; fire(shadowsToggle, 'change'); },
+    setRainDrops: (on) => { rainDropsEnabled = on; windowDrops.setEnabled(on); saveSettings(); },
+    setVegetation: (on) => { vegetationEnabled = on; applyWorldToggles(); saveSettings(); },
+    setDebris: (on) => { debrisEnabled = on; applyWorldToggles(); saveSettings(); },
+    setRenderDistance: (v) => { renderDistance.value = String(v); fire(renderDistance, 'input'); },
+    setSensitivity: (v) => { cameraSensitivity.value = String(v); fire(cameraSensitivity, 'input'); },
+    setVolume: (key, v) => {
+      const input = { master: masterVolume, vehicle: vehicleVolume, tornado: tornadoVolume }[key];
+      if (input) { input.value = String(Math.round(v * 100)); fire(input, 'input'); }
+      else { audioLevels[key] = v; applyAudioLevels(); saveSettings(); }
+    },
+    logout: logoutFlow,
+    deleteAccount: deleteAccountFlow
+  },
+  onOpen: () => { settingsOpen = true; settingsButton.setAttribute('aria-expanded', 'true'); },
+  onClose: () => { settingsOpen = false; settingsButton.setAttribute('aria-expanded', 'false'); }
 });
+
 fullscreenButton.addEventListener('click', async () => {
   try {
     if (document.fullscreenElement) { await document.exitFullscreen(); screen.orientation?.unlock?.(); }
@@ -8496,6 +8567,32 @@ function updateSkidMarks(dt, steering, onRoad, groundY) {
   skidMarks.instanceMatrix.needsUpdate = true;
 }
 
+// Soft world border: past the inner band the vehicle is nudged back and slowed, the HUD warns, and a hard
+// clamp near the edge (behind the forest wall) means nothing can ever leave the world.
+const BORDER_BAND = 260, BORDER_HARD = 70;
+let borderWarnEl = null;
+function applyWorldBorder(dt) {
+  const p = vehicle.position;
+  const l = PLAY_BOUNDS.minX + BORDER_BAND - p.x, r = p.x - (PLAY_BOUNDS.maxX - BORDER_BAND);
+  const t = PLAY_BOUNDS.minZ + BORDER_BAND - p.z, b = p.z - (PLAY_BOUNDS.maxZ - BORDER_BAND);
+  const k = Math.min(1, Math.max(0, l, r, t, b) / BORDER_BAND);
+  if (k > 0) {
+    p.x += (Math.max(0, l) - Math.max(0, r)) / BORDER_BAND * k * 22 * dt;
+    p.z += (Math.max(0, t) - Math.max(0, b)) / BORDER_BAND * k * 22 * dt;
+    vehicle.velocity *= Math.max(0, 1 - 1.4 * k * dt);
+  }
+  p.x = THREE.MathUtils.clamp(p.x, PLAY_BOUNDS.minX + BORDER_HARD, PLAY_BOUNDS.maxX - BORDER_HARD);
+  p.z = THREE.MathUtils.clamp(p.z, PLAY_BOUNDS.minZ + BORDER_HARD, PLAY_BOUNDS.maxZ - BORDER_HARD);
+  if (!borderWarnEl) {
+    if (k <= 0) return;
+    borderWarnEl = document.createElement('div');
+    borderWarnEl.textContent = 'Leaving the operational area \u2014 turn back';
+    Object.assign(borderWarnEl.style, { position: 'fixed', top: '14%', left: '50%', transform: 'translateX(-50%)', padding: '8px 18px', background: 'rgba(130,24,24,0.78)', color: '#fff', font: '600 15px system-ui, sans-serif', letterSpacing: '0.04em', borderRadius: '6px', pointerEvents: 'none', zIndex: '30', opacity: '0', transition: 'opacity 0.25s' });
+    document.body.appendChild(borderWarnEl);
+  }
+  borderWarnEl.style.opacity = k > 0.04 ? String(Math.min(1, k * 2.2)) : '0';
+}
+
 function updateVehicle(dt) {
   if (repairSystem.isDestroyed()) { tireSlipIntensity = 0; vehicleSlide = 0; return; }
 
@@ -8710,6 +8807,7 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
     resolveStreetLampCollision();
     resolveWaterTankCollision();
   }
+  applyWorldBorder(dt);
   resolveBypassCollision();
   resolveRiverBarrierCollision();
   const correctedSurfaceY = getDrivingSurfaceY(vehicle.position.x, vehicle.position.z, vehicle.position.y)
@@ -8791,6 +8889,8 @@ const _debrisScale = new THREE.Vector3(1, 1, 1);
 function updateTornadoDebrisSystem(tornado, dt) {
   const sys = tornado.debrisSystem;
   if (!sys) return;
+  if (sys.shown !== debrisEnabled) { sys.shown = debrisEnabled; for (const m of sys.meshes) m.visible = debrisEnabled; }
+  if (!debrisEnabled) return;
   const strength = tornado.lifecycleStrength;
   for (const d of sys.data) {
     d.height += (strength * 4 + d.riseScale * 3) * dt;
@@ -10235,7 +10335,7 @@ function basePixelRatio() {
   const cap = IS_MOBILE
     ? ({ low: 1.25, mid: 2, high: 2.5, ultra: 3 }[graphicsQuality] ?? 2)
     : preset.maxPixelRatio;
-  const detailScale = IS_MOBILE ? 1 : ({ 0: 0.7, 1: 0.85, 2: 1, 3: 1 }[preset.detailLevel] ?? 1);
+  const detailScale = IS_MOBILE ? 1 : ({ 0: 0.7, 1: 0.85, 2: 1, 3: 1 }[effectiveDetail()] ?? 1);
   return Math.min(dpr, cap) * detailScale;
 }
 function setRenderScale(pr) {
@@ -10417,7 +10517,7 @@ function animate() {
   syncServerWeather();
   updateRain(dt);
   updateSplashes(dt);
-  windowDrops.update(dt, getWindowRainIntensity());
+  if (rainDropsEnabled) windowDrops.update(dt, getWindowRainIntensity());
   const ds = getTornadoDustState();
   windDust.update(dt, ds.intensity, ds.wind, hpTornadoFog);
   updateDayNightCycle(dt);
@@ -10427,7 +10527,7 @@ function animate() {
   if (wetEnvTarget && skyEnvTimer > (IS_MOBILE ? 15 : 2)) { skyEnvTimer = 0; refreshSkyEnvironment(); }
   updateWindAudio(dt);
   vegetation.update(dt);
-  debrisFlecks.update(dt, currentMeshRatio());
+  if (debrisEnabled) debrisFlecks.update(dt, currentMeshRatio()); else debrisFlecks.points.visible = false;
   updateProbes(dt);
   syncServerTornadoes(dt);
 
@@ -10488,7 +10588,7 @@ function animate() {
   // Apply the editable, weather-independent screen fog level.
   gradePass.uniforms.uFog.value = THREE.MathUtils.clamp(window.baseFogLevel ?? 0.12, 0, 1);
   perf.mark('post setup');
-  if (!garageOpen) { perf.gpuBegin(); composer.render(); perf.gpuEnd(); }
+  if (!garageOpen && !settingsOpen) { perf.gpuBegin(); composer.render(); perf.gpuEnd(); }
   perf.mark('render submit');
   perf.end(rawDt * 1000);
   if (!gameReady) {

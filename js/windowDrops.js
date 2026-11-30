@@ -43,7 +43,9 @@ export function createWindowDrops(parent){
     drops.push({x,y,r,moving:false,go:true,t:0,dist:0,ph:rnd(0,6.28)});
   }
 
+  let enabled=true,domWanted=true;
   function update(dt,intensity=0.6){
+    if(!enabled)return;
     dt=Math.min(dt,0.05);
     fadeAcc+=dt;
     if(fadeAcc>0.3){fg.globalCompositeOperation='destination-out';fg.fillStyle=`rgba(0,0,0,${fadeAcc/10})`;fg.fillRect(0,0,W,H);fg.globalCompositeOperation='source-over';fadeAcc=0;}
@@ -140,5 +142,10 @@ export function createWindowDrops(parent){
       g.drawImage(spr,d.x-d.r,d.y-d.r*st,d.r*2,d.r*2*st);
     }
   }
-  return {update,resize,wipe,canvas:cv,setDomVisible:(on)=>{cv.style.display=on?'block':'none';}};
+  function setEnabled(on){
+    enabled=!!on;
+    if(!enabled){drops.length=0;trails.length=0;g.clearRect(0,0,W,H);fg.clearRect(0,0,W,H);}
+    cv.style.display=enabled&&domWanted?'block':'none';
+  }
+  return {update,resize,wipe,canvas:cv,setEnabled,setDomVisible:(on)=>{domWanted=!!on;cv.style.display=enabled&&domWanted?'block':'none';}};
 }

@@ -472,8 +472,10 @@ export function createVegetation(deps) {
     scene, renderer, terrain, terrainHeightAt, isPositionClear, getTornadoes, getCamera, getVehicle, getLights,
     lawnZones = [], getRain = () => 0, getDistanceScale = () => 1, worldBounds,
     maxTrees = 1500, respawnMinDistance = 700, respawnInterval = 120, enableGrass = true,
-    isGrassEnabled = () => enableGrass, staticWorld = null
+    isGrassEnabled = () => enableGrass, staticWorld = null,
+    playBounds = null, ringTrees = 0, borderTrees = 0          // wilderness ring around worldBounds + dense tree wall at the edge
   } = deps;
+  const coreTrees = maxTrees, totalCap = maxTrees + (playBounds ? ringTrees + borderTrees : 0);
 
   const group = new THREE.Group();
   scene.add(group);
@@ -538,7 +540,7 @@ export function createVegetation(deps) {
 { vec3 q = floor(vTLocal * 4.0); float sp = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453); diffuseColor.rgb *= 0.86 + 0.28 * sp; }`);
     };
     mat.customProgramCacheKey = () => 'treeSway1';
-    const cap = maxTrees;
+    const cap = totalCap;
     const mesh = new THREE.InstancedMesh(geo, mat, cap);
     mesh.count = 0;
     mesh.frustumCulled = false;
@@ -606,7 +608,7 @@ export function createVegetation(deps) {
 
   // opts: { scale, round (true/false/undefined), variant, minDistance }
   function addTree(fixedPosition = null, opts = {}) {
-    if (trees.length >= maxTrees) return false;
+    if (trees.length >= totalCap) return false;
     const position = fixedPosition ? fixedPosition.clone() : randomPosition(opts.minDistance || 0);
     if (!position) return false;
     const vi = opts.variant ?? pickVariant(opts.round);
@@ -676,10 +678,51 @@ export function createVegetation(deps) {
       }
     }
   }
+  // ---------------------------------------------------------------- wilderness ring + border wall
+  function inCore(x, z) { return x > worldBounds.minX && x < worldBounds.maxX && z > worldBounds.minZ && z < worldBounds.maxZ; }
+  function ringSpotOk(x, z) {
+    if (inCore(x, z)) return false;
+    if (x < playBounds.minX + 20 || x > playBounds.maxX - 20 || z < playBounds.minZ + 20 || z > playBounds.maxZ - 20) return false;
+    const h = terrainHeightAt(x, z);
+    return h > -0.2;                                              // keep out of lakes / river carve
+  }
+  function populateRing() {
+    const taken = new Set(), key = (x, z) => Math.floor(x / 5) * 100003 + Math.floor(z / 5);
+    const place = (x, z, round) => {
+      if (!ringSpotOk(x, z) || taken.has(key(x, z))) return false;
+      if (!addTree(new THREE.Vector3(x, terrainHeightAt(x, z), z), { round })) return false;
+      taken.add(key(x, z)); return true;
+    };
+    // natural groves out in the wilds
+    const groveTarget = ringTrees, clusters = Math.max(6, Math.round(groveTarget / 28));
+    let made = 0;
+    for (let c = 0, guard = 0; c < clusters && made < groveTarget && guard++ < clusters * 20;) {
+      const cx = THREE.MathUtils.randFloat(playBounds.minX + 150, playBounds.maxX - 150), cz = THREE.MathUtils.randFloat(playBounds.minZ + 150, playBounds.maxZ - 150);
+      if (inCore(cx, cz)) continue;
+      const radius = THREE.MathUtils.randFloat(40, 130), per = Math.round(groveTarget / clusters), roundShare = Math.random() < 0.5 ? 0.2 : 0.8;
+      for (let k = 0, got = 0; k < per * 3 && got < per; k++) {
+        const a = Math.random() * PI * 2, r = radius * Math.sqrt(Math.random());
+        if (place(cx + Math.cos(a) * r, cz + Math.sin(a) * r, Math.random() < roundShare)) { got++; made++; }
+      }
+      c++;
+    }
+    // thick forest band along the outer edge: a natural wall that visually closes the world
+    const W = playBounds.maxX - playBounds.minX, D = playBounds.maxZ - playBounds.minZ, per = 2 * (W + D);
+    for (let n = 0, wall = 0; n < borderTrees * 6 && wall < borderTrees; n++) {
+      let t = Math.random() * per, depth = 24 + Math.random() * 120, x, z;
+      if (t < W) { x = playBounds.minX + t; z = playBounds.minZ + depth; }
+      else if ((t -= W) < D) { x = playBounds.maxX - depth; z = playBounds.minZ + t; }
+      else if ((t -= D) < W) { x = playBounds.maxX - t; z = playBounds.maxZ - depth; }
+      else { t -= W; x = playBounds.minX + depth; z = playBounds.maxZ - t; }
+      if (place(x, z, Math.random() < 0.4)) wall++;
+    }
+  }
+
   function populate() {
-    generateGroves(Math.floor(maxTrees * 0.8));
+    generateGroves(Math.floor(coreTrees * 0.8));
     let safety = 0;
-    while (trees.length < maxTrees && safety++ < maxTrees * 4) addTree();
+    while (trees.length < coreTrees && safety++ < coreTrees * 4) addTree();
+    if (playBounds) populateRing();
     flushInstances();
   }
 
@@ -710,7 +753,7 @@ export function createVegetation(deps) {
     return null;
   }
   // snapped trunks left where trees were uprooted (instanced, capped, oldest recycled)
-  const stumps = [], MAX_STUMPS = Math.max(40, Math.round(maxTrees * 0.25));
+  const stumps = [], MAX_STUMPS = Math.max(40, Math.round(coreTrees * 0.25));
   function addStump(pos, yaw, scale) {
     const v = variants[STUMP_ID];
     let slot;
@@ -1019,8 +1062,8 @@ export function createVegetation(deps) {
     respawnTimer += dt;
     if (respawnTimer >= respawnInterval) { respawnTimer = 0; respawnPending = true; }
     if (respawnPending) {
-      const added = trees.length < maxTrees && addTree(null, { minDistance: respawnMinDistance });
-      if (!added || trees.length >= maxTrees) respawnPending = false;
+      const added = trees.length < coreTrees && addTree(null, { minDistance: respawnMinDistance });
+      if (!added || trees.length >= coreTrees) respawnPending = false;
     }
     flushInstances();
     updateTreeLOD();
@@ -1032,6 +1075,7 @@ export function createVegetation(deps) {
     group, trees, registry, addTree, populate, update, forEachNear, addTrample,
     clearTracks: () => { for (let i = 0; i < trData.length; i += 4) trNeutral(i); trTex.needsUpdate = true; trActive = false; },
     setGrassEnabled: (on) => { grassGroup.visible = !!on; },
+    setBushesVisible: (on) => { variants[BUSH_ID].mesh.visible = !!on; },
     stats: () => ({ trees: trees.length, bushes: registry.length - trees.length, grassChunks: grass.tiers.reduce((n, t) => n + t.chunks.size, 0) })
   };
 }

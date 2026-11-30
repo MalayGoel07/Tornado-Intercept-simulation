@@ -118,7 +118,14 @@ export function createFarmDestruction(deps) {
     o.h = h; o.q = q;
   }
 
+  let enabled = true;
+  function setEnabled(on) {
+    enabled = !!on;
+    for (const k in bank) bank[k].mesh.visible = enabled;
+    if (!enabled) for (let i = pieces.length - 1; i >= 0; i--) removePiece(i);
+  }
   function addPiece(o) {
+    if (!enabled) { if (o.vis) o.vis.removeFromParent(); return null; }
     let slot = -1, shape = 'box';
     if (!o.vis) {
       shape = o.shape || (o.spec && o.spec.shape) || autoShape(o);
@@ -688,7 +695,7 @@ export function createFarmDestruction(deps) {
     }
   }
   return {
-    adopt, update, stats: () => ({ pieces: pieces.length, rigs: rigs.length, props: props.length, plots: plots.length }),
+    adopt, update, setEnabled, stats: () => ({ pieces: pieces.length, rigs: rigs.length, props: props.length, plots: plots.length }),
     engine: { windAt, addPiece, fragmentBox, dust, impactTargets }
   };
 }
