@@ -21,6 +21,7 @@ import { buildDominator2, deployDom2Armor, updateDom2Rigs } from './vehicles/DOM
 import { buildDominator1, deployDom1Armor, updateDom1Rigs } from './vehicles/DOM1.js';
 import { buildRax } from './vehicles/Rax.js';
 import { buildTA, updateTA, TA_DEPLOY_LOWER_DISTANCE } from './vehicles/TA.js';
+import { buildTitus, deployTitusArmor, updateTitus } from './vehicles/titus.js';
 import { createRadarMap } from './radarMap.js';
 import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
@@ -4236,6 +4237,13 @@ const TA_VEHICLE_TIER = {
 };
 const TA_TIER_INDEX = VEHICLE_TIERS.length;   // 10
 VEHICLE_TIERS.push(TA_VEHICLE_TIER);
+const TITUS_VEHICLE_TIER = {
+  name: 'TITUS', cost: 27500, speed: 50, acceleration: 30, coast: 0.6, brake: 40, weight: 11, resistance: 80, turn: 1.7,
+  radarRange: 300, probeCapacity: 0, color: 0x4d593b, maxHealth: 100,
+  fuelCapacity: 8000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0
+};
+const TITUS_TIER_INDEX = VEHICLE_TIERS.length;
+VEHICLE_TIERS.push(TITUS_VEHICLE_TIER);
 const VEHICLE_TIER_ORDER_VERSION = 4;
 
 const PROBE_HP_BY_TYPE = {dot1: 100,dot5: 125,twistX: 250,radar: 120};
@@ -5449,6 +5457,7 @@ let dom3DeploymentButton = null, dom3DeploymentArmor = null, dom3DeploymentBody 
 let dom1DeploymentState = 'retracted', dom1DeploymentProgress = 0;
 let dom1DeploymentArmor = null, dom1DeploymentBody = null, dom1ArmorPosedProgress = -1;
 let taDeploymentState = 'retracted', taDeploymentProgress = 0, taDeploymentBody = null;
+let titusDeploymentState = 'retracted', titusDeploymentProgress = 0, titusDeploymentArmor = null, titusArmorPosedProgress = -1;
 let devArmorPosedProgress = -1;
 const DEV_DEPLOY_LOWERING = 0.2;
 const DEV_DEPLOY_LOWER_DISTANCE = 0.15;
@@ -5491,6 +5500,8 @@ buildRax(vehicleStyleGroups[RAX_TIER_INDEX], {
 buildTA(vehicleStyleGroups[TA_TIER_INDEX], { ground: ROAD_SURFACE_Y });
 taDeploymentBody = vehicleStyleGroups[TA_TIER_INDEX].userData.devDeploymentBody;
 vehicleStyleGroups[TA_TIER_INDEX].traverse(o => { if (o.userData.isVehicleWheel) suspensionWheels.push(o); }); // road bounce
+buildTitus(vehicleStyleGroups[TITUS_TIER_INDEX], { ground: ROAD_SURFACE_Y });
+titusDeploymentArmor = vehicleStyleGroups[TITUS_TIER_INDEX].userData.titusDeploymentArmor;
 vehicleStyleGroups.forEach(group => group.traverse(object => {
   if (object.userData.isVehicleWheel) vehicleWheels.push(object);
 }));
@@ -5542,6 +5553,7 @@ function isDeploymentBusyOrDeployed() {
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) return tivDeploymentState !== 'retracted';
   if (currentTierIndex === VEHICLE_TIER_INDEX.AIV) return aivDeploymentState !== 'retracted';
   if (currentTierIndex === TA_TIER_INDEX) return taDeploymentState !== 'retracted';
+  if (currentTierIndex === TITUS_TIER_INDEX) return titusDeploymentState !== 'retracted';
   return false;
 }
 function updateEngineToggleButton() {
@@ -5590,6 +5602,7 @@ function pressDeployButton() {
   else if (currentTierIndex === VEHICLE_TIER_INDEX.DOM2) toggleDom2Deployment();
   else if (currentTierIndex === DOM3_TIER_INDEX) toggleDom3Deployment();
   else if (currentTierIndex === TA_TIER_INDEX) toggleTADeployment();
+  else if (currentTierIndex === TITUS_TIER_INDEX) toggleTitusDeployment();
 }
 function updateVehicleLightsButton() {
   if (!lightsToggleButton) return;
@@ -5757,6 +5770,7 @@ function updateTIVDeploymentButton() {
     [DEV_TIER_INDEX]: 'DIV',
     [VEHICLE_TIER_INDEX.DOW6]: 'DOW-6',
     [TA_TIER_INDEX]: 'TA',
+    [TITUS_TIER_INDEX]: 'TITUS',
   };
   const vehicleName = vehicleNameByTier[currentTierIndex];
   if (!vehicleName) { tivDeploymentButton.style.display = 'none'; return; }
@@ -5936,6 +5950,53 @@ function updateDevDeploymentButton() {
   else if (devDeploymentState === 'deployed') setDeploymentButtonState(devDeploymentButton, 'DIV ON', 'deployed', false);
   else if (devDeploymentState === 'retracting') setDeploymentButtonState(devDeploymentButton, `DIV DISARMING ${Math.ceil(devDeploymentProgress * DEV_DEPLOY_TIME)}s`, 'transitioning', true);
 }
+function toggleTitusDeployment() {
+  if (currentTierIndex !== TITUS_TIER_INDEX) return;
+  if (titusDeploymentState === 'deploying' || titusDeploymentState === 'retracting') return;
+  if (titusDeploymentState === 'retracted') {
+    if (!engineStarted || !canStartDeploy()) return;
+    vehicle.velocity = 0;
+    stopDrivingAudio();
+    titusDeploymentState = 'deploying';
+  } else if (titusDeploymentState === 'deployed') {
+    titusDeploymentState = 'retracting';
+  }
+}
+function updateTitusDeployment(dt) {
+  if (!titusDeploymentArmor) return;
+  if (currentTierIndex !== TITUS_TIER_INDEX) {
+    titusDeploymentState = 'retracted';
+    titusDeploymentProgress = 0;
+    if (titusArmorPosedProgress !== 0) {
+      deployTitusArmor(titusDeploymentArmor, 0);
+      vehicleCollisionBounds[TITUS_TIER_INDEX] = measureVehicleFootprint(vehicleGroup, vehicleStyleGroups[TITUS_TIER_INDEX]);
+      titusArmorPosedProgress = 0;
+    }
+    return;
+  }
+  if (titusDeploymentState === 'deploying') {
+    titusDeploymentProgress = THREE.MathUtils.clamp(titusDeploymentProgress + dt / DEV_DEPLOY_TIME, 0, 1);
+  } else if (titusDeploymentState === 'retracting') {
+    titusDeploymentProgress = THREE.MathUtils.clamp(titusDeploymentProgress - dt / DEV_DEPLOY_TIME, 0, 1);
+  }
+  if (titusArmorPosedProgress !== titusDeploymentProgress) {
+    deployTitusArmor(titusDeploymentArmor, titusDeploymentProgress);
+    vehicleCollisionBounds[TITUS_TIER_INDEX] = measureVehicleFootprint(vehicleGroup, vehicleStyleGroups[TITUS_TIER_INDEX]);
+    titusArmorPosedProgress = titusDeploymentProgress;
+  }
+  if (titusDeploymentState === 'deploying' && titusDeploymentProgress >= 1) {
+    titusDeploymentState = 'deployed';
+    titusDeploymentProgress = 1;
+    vehicle.velocity = 0;
+    vehicle.externalVelocity.set(0, 0, 0);
+  } else if (titusDeploymentState === 'retracting' && titusDeploymentProgress <= 0) {
+    titusDeploymentState = 'retracted';
+    titusDeploymentProgress = 0;
+    vehicle.velocity = 0;
+    vehicle.externalVelocity.set(0, 0, 0);
+  }
+  updateTIVDeploymentButton();
+}
 function stopDrivingAudio() {
   if (drivingSound) { drivingSound.pause(); drivingSound.currentTime = 0; }
 }
@@ -5955,6 +6016,7 @@ function getCurrentDeploymentState() {
     case VEHICLE_TIER_INDEX.TIV:  return tivDeploymentState;
     case VEHICLE_TIER_INDEX.AIV:  return aivDeploymentState;
     case TA_TIER_INDEX: return taDeploymentState;
+    case TITUS_TIER_INDEX: return titusDeploymentState;
     default:                      return 'retracted';
   }
 }
@@ -5969,6 +6031,7 @@ function getCurrentDeploymentProgress() {
     case VEHICLE_TIER_INDEX.TIV:  return tivDeploymentProgress;
     case VEHICLE_TIER_INDEX.AIV:  return aivDeploymentProgress;
     case TA_TIER_INDEX: return taDeploymentProgress;
+    case TITUS_TIER_INDEX: return titusDeploymentProgress;
     default:                      return 0;
   }
 }
@@ -6148,6 +6211,7 @@ const remotePlayerRenderer = createRemotePlayerRenderer(scene, {
       body.position.y = ROAD_SURFACE_Y - TA_DEPLOY_LOWER_DISTANCE * THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(Number(p) || 0, 0, 1), 0, 1);
     };
   },
+  [TITUS_TIER_INDEX]: (group, opts) => buildTitus(group, { ground: ROAD_SURFACE_Y, animate: true, ...opts }),
 });
 const remoteProbeRenderer = createRemoteProbeRenderer(scene);
 const tornadoByServerId = new Map();
@@ -6303,6 +6367,7 @@ const SMOKE_SETTINGS = [
   { rate: 0.052, size: 0.56, life: 0.2, spread: 0.35, rise: 1.35, rearOffset: 3.0, yOffset: 0.65 }, // DOM1
   { rate: 0.05, size: 0.72, life: 0.24, spread: 0.4, rise: 1.4, rearOffset: 3.7, yOffset: 0.7 }, // RaXPol
   { rate: 0.06, size: 0.55, life: 0.2, spread: 0.35, rise: 1.35, rearOffset: 3.3, yOffset: 0.6 }, // TA
+  { rate: 0.055, size: 0.62, life: 0.22, spread: 0.38, rise: 1.4, rearOffset: 4.2, yOffset: 0.72 }, // TITUS
 ];
 function createSmokeTexture() {
   const canvas = document.createElement('canvas');
@@ -6477,6 +6542,13 @@ function applyVehicleTier(index) {
     taDeploymentState = 'retracted'; taDeploymentProgress = 0;
     if (taDeploymentBody) taDeploymentBody.position.y = ROAD_SURFACE_Y;
   }
+  if (index !== TITUS_TIER_INDEX) {
+    titusDeploymentState = 'retracted';
+    titusDeploymentProgress = 0;
+    if (titusDeploymentArmor) deployTitusArmor(titusDeploymentArmor, 0);
+    titusArmorPosedProgress = 0;
+    vehicleCollisionBounds[TITUS_TIER_INDEX] = measureVehicleFootprint(vehicleGroup, vehicleStyleGroups[TITUS_TIER_INDEX]);
+  }
   vehicleStyleGroups.forEach(group => group.position.set(0, 0, 0));
   vehicleTornadoPhysics?.reset();
   vehicleTornadoPhysicsTier = -1;
@@ -6632,9 +6704,9 @@ scene.add(vehicleGroup);
 applyVehicleTier(0);
 const TORNADO_DANGER_RADIUS = 63.5;
 const TORNADO_PROBE_RADIUS = 44.5;
-const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.95, 0.9, 0.85, 0.3, 1, 0.2, 0.95, 1, 0.95];
-const damageRadiusByTier    = [1, 0.875, 0.8, 0.75, 0.5, 0.4, 1, 0.4, 0.9, 1, 0.8];
-const nearbyRadiusByTier    = [1.5, 1.25, 1.15, 1.0, 1.0, 1.0, 1.5, 1.0, 1.25, 1.5, 1.25];
+const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.95, 0.9, 0.85, 0.3, 1, 0.2, 0.95, 1, 0.95, 0.9];
+const damageRadiusByTier    = [1, 0.875, 0.8, 0.75, 0.5, 0.4, 1, 0.4, 0.9, 1, 0.8, 0.75];
+const nearbyRadiusByTier    = [1.5, 1.25, 1.15, 1.0, 1.0, 1.0, 1.5, 1.0, 1.25, 1.5, 1.25, 1.0];
 const TORNADO_CHECK_INTERVAL = 120;
 const TORNADO_EXTRA_SPAWN_CHANCE_1 = 0.50;
 const TORNADO_EXTRA_SPAWN_CHANCE_2 = 0.1;
@@ -6667,6 +6739,7 @@ const TORNADO_VEHICLE_DAMAGE = {
   EF1: {
     sedan: { core: 3, nearby: 1 },
     probeTruck: { core: 1.5, nearby: 0.8 },
+    titus: { core: 0.625, nearby: 0.25 },
     dom2: { undeployed: { core: 0.4, nearby: 0.15 }, deployed: { core: 0.2, nearby: 0.08 } },
     aiv: { undeployed: { core: 0.5, nearby: 0.2 }, deployed: { core: 0.2, nearby: 0.1 } },
     tiv: { undeployed: { core: 0.25, nearby: 0.05 }, deployed: { core: 0.1, nearby: 0.02 } },
@@ -6676,6 +6749,7 @@ const TORNADO_VEHICLE_DAMAGE = {
   EF2: {
     sedan: { core: 6, nearby: 2 },
     probeTruck: { core: 3, nearby: 1.5 },
+    titus: { core: 1.875, nearby: 0.625 },
     dom2: { undeployed: { core: 1.25, nearby: 0.4 }, deployed: { core: 0.65, nearby: 0.2 } },
     aiv: { undeployed: { core: 1.5, nearby: 0.5 }, deployed: { core: 0.75, nearby: 0.25 } },
     tiv: { undeployed: { core: 1, nearby: 0.3 }, deployed: { core: 0.5, nearby: 0.1 } },
@@ -6685,6 +6759,7 @@ const TORNADO_VEHICLE_DAMAGE = {
   EF3: {
     sedan: { core: 12, nearby: 4 },
     probeTruck: { core: 7, nearby: 2 },
+    titus: { core: 5, nearby: 1.875 },
     dom2: { undeployed: { core: 3.2, nearby: 1.15 }, deployed: { core: 1.6, nearby: 0.55 } },
     aiv: { undeployed: { core: 4, nearby: 1.5 }, deployed: { core: 2, nearby: 0.75 } },
     tiv: { undeployed: { core: 2, nearby: 0.8 }, deployed: { core: 1, nearby: 0.3 } },
@@ -6694,6 +6769,7 @@ const TORNADO_VEHICLE_DAMAGE = {
   EF4: {
     sedan: { core: 30, nearby: 8 },
     probeTruck: { core: 15, nearby: 5 },
+    titus: { core: 10, nearby: 3.75 },
     dom2: { undeployed: { core: 8, nearby: 3.2 }, deployed: { core: 4, nearby: 1.6 } },
     aiv: { undeployed: { core: 8, nearby: 3 }, deployed: { core: 4, nearby: 1.6 } },
     tiv: { undeployed: { core: 5, nearby: 2 }, deployed: { core: 3, nearby: 1 } },
@@ -6703,6 +6779,7 @@ const TORNADO_VEHICLE_DAMAGE = {
   EF5: {
     sedan: { core: 40, nearby: 20 },
     probeTruck: { core: 30, nearby: 15 },
+    titus: { core: 15, nearby: 6.25 },
     dom2: { undeployed: { core: 12, nearby: 5 }, deployed: { core: 6, nearby: 2.5 } },
     aiv: { undeployed: { core: 12, nearby: 5 }, deployed: { core: 6, nearby: 3 } },
     tiv: { undeployed: { core: 8, nearby: 3 }, deployed: { core: 5, nearby: 2 } },
@@ -6712,6 +6789,7 @@ const TORNADO_VEHICLE_DAMAGE = {
   EF6: {
     sedan: { core: 100, nearby: 50 },
     probeTruck: { core: 100, nearby: 30 },
+    titus: { core: 43.75, nearby: 20 },
     dom2: { undeployed: { core: 32, nearby: 16 }, deployed: { core: 16, nearby: 8 } },
     aiv: { undeployed: { core: 35, nearby: 16 }, deployed: { core: 18, nearby: 9 } },
     tiv: { undeployed: { core: 20, nearby: 8 }, deployed: { core: 15, nearby: 4 } },
@@ -6720,11 +6798,11 @@ const TORNADO_VEHICLE_DAMAGE = {
   }
 };
 const TORNADO_CLASSES = [
-  { name:'EF1', chance:15, size:1.0, windMS:38, reward:200, repel:1, repelByTier:[1,0.5,0,0,0,0,0.5,0,0,0.5,0.5], coreDecelerationByTier:[1,0.5,0.35,0.25,0.25,0.25,0.375,0.1,0.25,0.3,0.35] },
-  { name:'EF2', chance:20, size:1.5, windMS:54, reward:800, repel:2, repelByTier:[12,8,3,3,2,2.5,7,0,5,8,5], coreDecelerationByTier:[2,1.5,1.25,1,0.75,0.875,1.25,0.25,0.9,1.1,1.15] },
-  { name:'EF3', chance:35, size:2.5, windMS:67, reward:1500, repel:10, repelByTier:[35,25,14,14,8,11,25,0,11,18,20], coreDecelerationByTier:[6,4,3.5,3,2,2.5,3.5,0.5,2.5,3.2,4], coreRepel:180 },
-  { name:'EF4', chance:25, size:4.0, windMS:83, reward:3000, repel:50, repelByTier:[100,80,55,55,35,45,80,0,40,65,50], coreDecelerationByTier:[12,8,7,6,4,5,7,0.75,5,7,7.5], coreRepel:300 },
-  { name:'EF5', chance:5, size:6.0, windMS:100, reward:5000, repel:100, repelByTier:[220,200,170,170,150,160,120,0,120,180,200], coreDecelerationByTier:[18,14,12,10,8,9,12,1,8,12,12.5], coreRepel:600 },
+  { name:'EF1', chance:15, size:1.0, windMS:38, reward:200, repel:1, repelByTier:[1,0.5,0,0,0,0,0.5,0,0,0.5,0.5,0], coreDecelerationByTier:[1,0.5,0.35,0.25,0.25,0.25,0.375,0.1,0.25,0.3,0.35,0.2] },
+  { name:'EF2', chance:20, size:1.5, windMS:54, reward:800, repel:2, repelByTier:[12,8,3,3,2,2.5,7,0,5,8,5,2.4], coreDecelerationByTier:[2,1.5,1.25,1,0.75,0.875,1.25,0.25,0.9,1.1,1.15,0.8] },
+  { name:'EF3', chance:35, size:2.5, windMS:67, reward:1500, repel:10, repelByTier:[35,25,14,14,8,11,25,0,11,18,20,11.2], coreDecelerationByTier:[6,4,3.5,3,2,2.5,3.5,0.5,2.5,3.2,4,2.4], coreRepel:180 },
+  { name:'EF4', chance:25, size:4.0, windMS:83, reward:3000, repel:50, repelByTier:[100,80,55,55,35,45,80,0,40,65,50,44], coreDecelerationByTier:[12,8,7,6,4,5,7,0.75,5,7,7.5,4.8], coreRepel:300 },
+  { name:'EF5', chance:5, size:6.0, windMS:100, reward:5000, repel:100, repelByTier:[220,200,170,170,150,160,120,0,120,180,200,136], coreDecelerationByTier:[18,14,12,10,8,9,12,1,8,12,12.5,8], coreRepel:600 },
 ];
 function getTornadoVehicleDamage(tornado, inDangerZone) {
   if (currentTierIndex === TA_TIER_INDEX) {
@@ -6783,9 +6861,16 @@ const efTable = TORNADO_VEHICLE_DAMAGE[tornado.class.name];
     const legacyTable = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
     return legacyTable?.[currentTierIndex] ?? 0;
   }
-  const vehicleKey = ['sedan', 'probeTruck', null, 'aiv', 'tiv', null, 'dow6', null, null,null][currentTierIndex];
+  const vehicleKey = ['sedan', 'probeTruck', null, 'aiv', 'tiv', null, 'dow6', null, null, null, null, 'titus'][currentTierIndex];
   const vehicleTable = efTable[vehicleKey];
   if (!vehicleTable) return 0;
+  if (vehicleKey === 'titus') {
+    if (tornado.isDevEvent) {
+      const table = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
+      return (table?.[TITUS_TIER_INDEX] ?? 0) * (titusDeploymentState === 'deployed' ? 0.5 : 1);
+    }
+    return (vehicleTable[inDangerZone ? 'core' : 'nearby'] ?? 0) * (titusDeploymentState === 'deployed' ? 0.5 : 1);
+  }
   if (vehicleKey === 'sedan' || vehicleKey === 'probeTruck') {
     return vehicleTable[inDangerZone ? 'core' : 'nearby'] ?? 0;
   }
@@ -8096,7 +8181,8 @@ const GARAGE_FAMILIES = [
   ] },
   { label: 'N-STORMS', vehicles: [
     { tier: VEHICLE_TIER_INDEX.SEDAN, label: 'Sedan' },
-    { tier: VEHICLE_TIER_INDEX.PROBE_TRUCK, label: 'Probe Truck' }
+    { tier: VEHICLE_TIER_INDEX.PROBE_TRUCK, label: 'Probe Truck' },
+    { tier: TITUS_TIER_INDEX, label: 'TITUS', deploy: true }
   ] },
   { label: 'TA', vehicles: [{ tier: TA_TIER_INDEX, label: 'TA' }] },
 ];
@@ -8116,6 +8202,7 @@ function buildGaragePreview(tier) {
     case DOM1_TIER_INDEX: buildDominator1(group, addRotatingBeacon, { ground }); break;
     case TA_TIER_INDEX: buildTA(group, { ground }); break;
     case RAX_TIER_INDEX: buildRax(group, { ground, paintColor: RAX_VEHICLE_TIER.color, addRotatingBeacon }); break;
+    case TITUS_TIER_INDEX: buildTitus(group, { ground, animate: false }); break;
   }
   return group;
 }
@@ -8363,6 +8450,7 @@ function isCurrentVehicleDeployed() {
   if (currentTierIndex === DEV_TIER_INDEX) return devDeploymentState === 'deployed';
   if (currentTierIndex === DOM3_TIER_INDEX) return dom3DeploymentState === 'deployed';
   if (currentTierIndex === TA_TIER_INDEX) return taDeploymentState === 'deployed';
+  if (currentTierIndex === TITUS_TIER_INDEX) return titusDeploymentState === 'deployed';
   return false;
 }
 function updateDeployBlocked() {
@@ -8385,6 +8473,7 @@ function cancelDeployment() {
   if (dom3DeploymentState === 'deploying') dom3DeploymentState = 'retracting';
   if (dom2DeploymentState === 'deploying') dom2DeploymentState = 'retracting';
   if (taDeploymentState === 'deploying') taDeploymentState = 'retracting';
+  if (titusDeploymentState === 'deploying') titusDeploymentState = 'retracting';
 }
 function getEffectiveRepel(tornado) {
   const tier = VEHICLE_TIERS[currentTierIndex];
@@ -8616,6 +8705,7 @@ function updateVehicle(dt) {
     currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState !== 'retracted' ||
     currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState !== 'retracted'||
     currentTierIndex === TA_TIER_INDEX && taDeploymentState !== 'retracted' ||
+    currentTierIndex === TITUS_TIER_INDEX && titusDeploymentState !== 'retracted' ||
     currentTierIndex === DOM3_TIER_INDEX && dom3DeploymentState !== 'retracted'
   );
   // canDrive: false when vehicle is not retracted (deploying, deployed, or retracting), same as TIV2
@@ -8628,6 +8718,7 @@ const isDeployedOrTransitioning = currentTierIndex === DOM1_TIER_INDEX ? dom1Dep
     : currentTierIndex === VEHICLE_TIER_INDEX.DOW6 ? chaserDeploymentState !== 'retracted'
     : currentTierIndex === DEV_TIER_INDEX ? devDeploymentState !== 'retracted'
     : currentTierIndex === TA_TIER_INDEX ? taDeploymentState !== 'retracted'
+    : currentTierIndex === TITUS_TIER_INDEX ? titusDeploymentState !== 'retracted'
     : false;
 const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning;
   const controlsLocked = locked || !canDrive;
@@ -8743,6 +8834,7 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
     : currentTierIndex === VEHICLE_TIER_INDEX.TIV ? tivDeploymentProgress
     : currentTierIndex === VEHICLE_TIER_INDEX.AIV ? aivDeploymentProgress 
     : currentTierIndex === TA_TIER_INDEX ? taDeploymentProgress
+    : currentTierIndex === TITUS_TIER_INDEX ? titusDeploymentProgress
     : currentTierIndex === DOM3_TIER_INDEX ? dom3DeploymentProgress : 0;
   if (!vehicleTornadoPhysics) {
     vehicleTornadoPhysics = createTornadoVehiclePhysics({
@@ -10460,6 +10552,7 @@ function animate() {
   updateAIVDeployment(dt);
   updateChaserDeployment(dt);
   updateDevDeployment(dt);
+  updateTitusDeployment(dt);
   updateDom2Deployment(dt);
   updateDom1Deployment(dt);
   updateDom3Deployment(dt);
@@ -10475,6 +10568,7 @@ function animate() {
   updateDom3Rigs(dt);
   updateDom2Rigs(dt);
   updateDom1Rigs(dt);
+  updateTitus(dt);
 
   perf.mark('deployments');
   // ---- network / events / vehicle ----

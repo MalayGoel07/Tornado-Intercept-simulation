@@ -27,7 +27,7 @@ const wrapPi = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.P
 
 // ---------------------------------------------------------------------------------------------
 //  Vehicle data. Index = VEHICLE_TIERS index (0 Sedan, 1 Probe Truck, 2 DOM2,
-//  3 TIV-1, 4 TIV-2, 5 DOM3, 6 Dow-6, 7 DIV, 8 DOM1, 9 RaXPol, 10 TA).
+//  3 TIV-1, 4 TIV-2, 5 DOM3, 6 Dow-6, 7 DIV, 8 DOM1, 9 RaXPol, 10 TA, 11 TITUS).
 //  mass kg | L,W,H m | cgH/cpH = centre-of-gravity / centre-of-pressure height m
 //  Af/As/Ap = frontal / side / plan area m^2 | Cd* drag coeffs | Cl lift coeff (roof + underbody)
 //  armor  : thr = joules a debris hit needs before it hurts, perHP = joules per hit-point above thr
@@ -82,6 +82,10 @@ export const VEHICLE_PHYSICS = [
   // 10 TA (similar to DOM1, without spikes)
   { name: 'TA', mass: 10000, L: 6.2, W: 2.9, H: 3.4, cgH: 1.15, cpH: 1.65, Af: 6.0, As: 16, Ap: 18,
     CdF: 0.68, CdS: 1.35, CdV: 3.5, Cl: 0.34, armor: { thr: 2500, perHP: 5000 }, impact: { e0: 15, perHP: 2.4 }, anchor: null },
+  // 11 TITUS: four deployable spikes with slightly less hold than TIV-1.
+  { name: 'TITUS', mass: 11000, L: 9.5, W: 3.8, H: 4.3, cgH: 1.55, cpH: 2.05, Af: 7.0, As: 29, Ap: 34,
+    CdF: 0.65, CdS: 1.30, CdV: 5.2, Cl: 0.30, armor: { thr: 6000, perHP: 8000 }, impact: { e0: 18, perHP: 3.0 },
+    anchor: { type: 'spikes', n: 4, hold: 2.5, pull: 0.2, contact: 0.88, spread: 0.32, slipFrac: 0.38, failScale: 0.65, baseMul: 1.2 } },
 ];
 for (const p of VEHICLE_PHYSICS) {
   p.halfTrack = p.W * 0.42;

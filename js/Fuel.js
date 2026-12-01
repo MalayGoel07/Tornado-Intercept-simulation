@@ -16,6 +16,7 @@ const DEFAULT_FUEL_STATS_BY_TIER_NAME = {
   'TIV-2': { fuelCapacity: 10000, fuelConsumption: 1.5, fuelPricePerUnit: 1.6, refuelSpeedMultiplier: 0.65 },
   DOM3: { fuelCapacity: 11000, fuelConsumption: 1.1, fuelPricePerUnit: 2, refuelSpeedMultiplier: 0.75 },
   TA: { fuelCapacity: 7000, fuelConsumption: 1.8, fuelPricePerUnit: 1, refuelSpeedMultiplier: 1.0 },
+  TITUS: { fuelCapacity: 8000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
 };
 
 function getFuelStats(tier) {

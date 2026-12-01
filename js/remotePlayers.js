@@ -5,6 +5,7 @@ import { deployDom3Armor } from './vehicles/DOM3.js';
 import { buildMIV, deployAIVArms } from './vehicles/MIV3.js';
 import { buildDominator2, deployDom2Armor } from './vehicles/DOM2.js';
 import { deployDom1Armor } from './vehicles/DOM1.js';
+import { deployTitusArmor, removeTitusRig } from './vehicles/titus.js';
 
 function makeNameplate(text) {
   const canvas = document.createElement('canvas');
@@ -70,6 +71,9 @@ function buildRemoteBody(tier, builders) {
   if (tier === 7) {
     group.userData.devArmor = group.userData.devDeploymentArmor;
   }
+  if (tier === 11) {
+    group.userData.titusArmor = group.userData.titusDeploymentArmor;
+  }
   if (tier === 5) {
     group.userData.dom3Armor = group.userData.devDeploymentArmor;
     group.userData.dom3Body = group.userData.devDeploymentBody;
@@ -79,7 +83,7 @@ function buildRemoteBody(tier, builders) {
     if (stabilizers) group.userData.applyDeploymentProgress = stabilizers.userData.applyDeploymentProgress;
   }
 
-  isolateMaterials(group);
+  if (tier !== 11) isolateMaterials(group);
   return group;
 }
 
@@ -98,6 +102,7 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
     8: injectedBuilders[8],
     9: injectedBuilders[9],
     10: injectedBuilders[10],
+    11: injectedBuilders[11],
   };
 
   const ghosts = new Map(); // userId -> { group, body, nameplate, lastTier }
@@ -119,6 +124,7 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
   }
 
   function rebuildBody(ghost, tier) {
+    removeTitusRig(ghost.body);
     ghost.group.remove(ghost.body);
     const existingDevTag = ghost.group.getObjectByName('devTag');
     if (existingDevTag) existingDevTag.parent.remove(existingDevTag);
@@ -193,6 +199,10 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
         ud.devDeploymentArmor.visible = true;
         deployDom1Armor(ud.devDeploymentArmor, progress);
       }
+      if (tier === 11 && ghost.body.userData.titusArmor) {
+        const progress = THREE.MathUtils.clamp(Number(entry.deploymentProgress) || 0, 0, 1);
+        deployTitusArmor(ghost.body.userData.titusArmor, progress);
+      }
       if (
         (tier === 6 || tier === 9)
         && ghost.body.userData.radarGroup
@@ -242,6 +252,7 @@ export function createRemotePlayerRenderer(scene, injectedBuilders = {}) {
     for(const [playerId,ghost] of ghosts){
       if(!remotePlayers.has(playerId)){
         scene.remove(ghost.group);
+        removeTitusRig(ghost.body);
         ghosts.delete(playerId);
       }
     }
