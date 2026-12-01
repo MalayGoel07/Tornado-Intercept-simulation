@@ -4197,18 +4197,18 @@ function updateWeather(dt) {
 }
 }
 const DOM2_VEHICLE_TIER = {
-  name: 'DOM2', cost: 10000, speed: 50, acceleration: 40, coast: 0.65, brake: 50, weight: 10, resistance: 75, turn: 1.8,
+  name: 'DOM2', cost: 27500, speed: 50, acceleration: 30, coast: 0.65, brake: 50, weight: 10, resistance: 153, turn: 1.8,
   radarRange: 300, probeCapacity: 0, color: 0x521d28, maxHealth: 100,
   fuelCapacity: 9000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 0.9
 };
 const VEHICLE_TIERS = [
-  { name: 'Sedan', cost: 0, speed: 70, acceleration: 30, coast: 0.8, brake: 40, weight: 2, resistance: 0, turn: 2.2, radarRange: 250, probeCapacity: 1, color: 0x996633, fuelCapacity: 3000, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'Probe-Truck', cost: 5000, speed: 60, acceleration: 40, coast: 0.7, brake: 50, weight: 5, resistance: 25, turn: 2, radarRange: 250, probeCapacity: 5, color: 0x496b52, fuelCapacity: 5000, fuelConsumption: 1, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
+  { name: 'Sedan', cost: 0, speed: 70, acceleration: 30, coast: 0.8, brake: 40, weight: 3.5, resistance: 0, turn: 2.2, radarRange: 250, probeCapacity: 1, color: 0x996633, fuelCapacity: 3000, fuelConsumption: 1.0, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'Probe-Truck', cost: 7500, speed: 60, acceleration: 40, coast: 0.7, brake: 50, weight: 5, resistance: 15, turn: 2, radarRange: 250, probeCapacity: 5, color: 0x496b52, fuelCapacity: 5000, fuelConsumption: 1, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0 },
   DOM2_VEHICLE_TIER,
-  { name: 'TIV-1', cost: 30000, speed: 45, acceleration: 30, coast: 0.6, brake: 50, weight: 13, resistance: 100, turn: 1.7, radarRange: 400, probeCapacity: 0, color: 0x555555, fuelCapacity: 8000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'TIV-2', cost: 65000, speed: 50, acceleration: 40, coast: 0.6, brake: 75, weight: 15, resistance: 200, turn: 1.6, radarRange: 400, probeCapacity: 0, color: 0x222222, fuelCapacity: 10000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
-  { name: 'DOM3', cost: 50000, devOnly: false, speed: 55, acceleration: 45, coast: 0.6, brake: 70, weight: 14, resistance: 125, turn: 1.8, radarRange: 600, probeCapacity: 0, color: 0x25272b, maxHealth: 100, fuelCapacity: 11000, fuelConsumption: 1.1, fuelPricePerUnit: 2, refuelSpeedMultiplier: 0.75 },
-  { name: 'Dow-6', cost: 150000, speed: 45, acceleration: 15, coast: 0.6, brake: 45, weight: 10, resistance: 30, turn: 1.5, radarRange: 1600, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.2, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
+  { name: 'TIV-1', cost: 25000, speed: 45, acceleration: 40, coast: 0.6, brake: 50, weight: 14, resistance: 129, turn: 1.7, radarRange: 400, probeCapacity: 0, color: 0x555555, fuelCapacity: 8000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'TIV-2', cost: 65000, speed: 50, acceleration: 40, coast: 0.6, brake: 75, weight: 15.4, resistance: 200, turn: 1.6, radarRange: 400, probeCapacity: 0, color: 0x222222, fuelCapacity: 10000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
+  { name: 'DOM3', cost: 50000, devOnly: false, speed: 55, acceleration: 45, coast: 0.6, brake: 70, weight: 13, resistance: 185, turn: 1.8, radarRange: 600, probeCapacity: 0, color: 0x25272b, maxHealth: 100, fuelCapacity: 11000, fuelConsumption: 1.1, fuelPricePerUnit: 2, refuelSpeedMultiplier: 0.75 },
+  { name: 'Dow-6', cost: 150000, speed: 45, acceleration: 15, coast: 0.6, brake: 45, weight: 10, resistance: 7, turn: 1.5, radarRange: 1600, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.2, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
 ];
 
 const VEHICLE_TIER_INDEX = { SEDAN: 0, PROBE_TRUCK: 1, DOM2: 2, AIV: 3, TIV: 4, DOM3: 5, DOW6: 6 };
@@ -4217,28 +4217,28 @@ const DEV_TIER_INDEX = VEHICLE_TIERS.length;
 const DIV_VEHICLE_TIER = { ...DEV_VEHICLE_TIER, name: 'DIV' };
 VEHICLE_TIERS.push(DIV_VEHICLE_TIER);
 const DOM1_VEHICLE_TIER = {
-  name: 'DOM1', cost: 7500, speed: 40, acceleration: 25, coast: 0.62, brake: 48, weight: 8, resistance: 55, turn: 1.9,
+  name: 'DOM1', cost: 17500, speed: 40, acceleration: 25, coast: 0.62, brake: 48, weight: 8, resistance: 126, turn: 1.9,
   radarRange: 275, probeCapacity: 0, color: 0x741b24, maxHealth: 100,
   fuelCapacity: 7000, fuelConsumption: 1.15, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 0.9
 };
 const DOM1_TIER_INDEX = VEHICLE_TIERS.length;
 VEHICLE_TIERS.push(DOM1_VEHICLE_TIER);
 const RAX_VEHICLE_TIER = {
-  name: 'RaXPol', cost: 100000, speed: 50, acceleration: 18, coast: 0.6, brake: 50, weight: 8, resistance: 20, turn: 1.6,
+  name: 'RaXPol', cost: 100000, speed: 50, acceleration: 18, coast: 0.6, brake: 50, weight: 10, resistance: 7, turn: 1.6,
   radarRange: 1000, probeCapacity: 0, color: 0xf0f1f2, maxHealth: 100,
   fuelCapacity: 10000, fuelConsumption: 1.2, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0
 };
 const RAX_TIER_INDEX = VEHICLE_TIERS.length;
 VEHICLE_TIERS.push(RAX_VEHICLE_TIER);
 const TA_VEHICLE_TIER = {
-  name: 'TA', cost: 10000, speed: 80, acceleration: 60, coast: 0.7, brake: 50, weight: 6, resistance: 75, turn: 2.1,
+  name: 'TA', cost: 12500, speed: 80, acceleration: 60, coast: 0.7, brake: 50, weight: 6, resistance: 96, turn: 2.1,
   radarRange: 150, probeCapacity: 0, color: 0xb3141b, maxHealth: 100,
   fuelCapacity: 7000, fuelConsumption: 1.8, fuelPricePerUnit: 1.0, refuelSpeedMultiplier: 1.0
 };
 const TA_TIER_INDEX = VEHICLE_TIERS.length;   // 10
 VEHICLE_TIERS.push(TA_VEHICLE_TIER);
 const TITUS_VEHICLE_TIER = {
-  name: 'TITUS', cost: 27500, speed: 50, acceleration: 30, coast: 0.6, brake: 40, weight: 11, resistance: 80, turn: 1.7,
+  name: 'TITUS', cost: 27500, speed: 50, acceleration: 30, coast: 0.6, brake: 40, weight: 12, resistance: 126, turn: 1.7,
   radarRange: 300, probeCapacity: 0, color: 0x4d593b, maxHealth: 100,
   fuelCapacity: 8000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0
 };
@@ -6705,7 +6705,7 @@ applyVehicleTier(0);
 const TORNADO_DANGER_RADIUS = 63.5;
 const TORNADO_PROBE_RADIUS = 44.5;
 const DANGER_RADIUS_BY_TIER = [1.1, 1, 0.95, 0.9, 0.85, 0.3, 1, 0.2, 0.95, 1, 0.95, 0.9];
-const damageRadiusByTier    = [1, 0.875, 0.8, 0.75, 0.5, 0.4, 1, 0.4, 0.9, 1, 0.8, 0.75];
+const damageRadiusByTier    = [1, 0.96, 0.54, 0.66, 0.43, 0.47, 0.98, 0.4, 0.64, 0.98, 0.73, 0.64];
 const nearbyRadiusByTier    = [1.5, 1.25, 1.15, 1.0, 1.0, 1.0, 1.5, 1.0, 1.25, 1.5, 1.25, 1.0];
 const TORNADO_CHECK_INTERVAL = 120;
 const TORNADO_EXTRA_SPAWN_CHANCE_1 = 0.50;
@@ -6735,68 +6735,6 @@ const TORNADO_OUTER_ZONE_WIDTH = 16;
 const tornadoes = [];
 let tornadoPopulationTimer = 0;
 
-const TORNADO_VEHICLE_DAMAGE = {
-  EF1: {
-    sedan: { core: 3, nearby: 1 },
-    probeTruck: { core: 1.5, nearby: 0.8 },
-    titus: { core: 0.625, nearby: 0.25 },
-    dom2: { undeployed: { core: 0.4, nearby: 0.15 }, deployed: { core: 0.2, nearby: 0.08 } },
-    aiv: { undeployed: { core: 0.5, nearby: 0.2 }, deployed: { core: 0.2, nearby: 0.1 } },
-    tiv: { undeployed: { core: 0.25, nearby: 0.05 }, deployed: { core: 0.1, nearby: 0.02 } },
-    dow6: { undeployed: { core: 1.25, nearby: 0.4 }, deployed: { core: 0.7, nearby: 0.3 } },
-    ta:{undeployed: {core:1,nearby:0.3},deployed :{core:0.5,nearby:0.2}}
-  },
-  EF2: {
-    sedan: { core: 6, nearby: 2 },
-    probeTruck: { core: 3, nearby: 1.5 },
-    titus: { core: 1.875, nearby: 0.625 },
-    dom2: { undeployed: { core: 1.25, nearby: 0.4 }, deployed: { core: 0.65, nearby: 0.2 } },
-    aiv: { undeployed: { core: 1.5, nearby: 0.5 }, deployed: { core: 0.75, nearby: 0.25 } },
-    tiv: { undeployed: { core: 1, nearby: 0.3 }, deployed: { core: 0.5, nearby: 0.1 } },
-    dow6: { undeployed: { core: 2.25, nearby: 1 }, deployed: { core: 1.1, nearby: 0.5 } },
-    ta:{undeployed: {core:2,nearby:0.75},deployed :{core:1,nearby:0.5}}
-  },
-  EF3: {
-    sedan: { core: 12, nearby: 4 },
-    probeTruck: { core: 7, nearby: 2 },
-    titus: { core: 5, nearby: 1.875 },
-    dom2: { undeployed: { core: 3.2, nearby: 1.15 }, deployed: { core: 1.6, nearby: 0.55 } },
-    aiv: { undeployed: { core: 4, nearby: 1.5 }, deployed: { core: 2, nearby: 0.75 } },
-    tiv: { undeployed: { core: 2, nearby: 0.8 }, deployed: { core: 1, nearby: 0.3 } },
-    dow6: { undeployed: { core: 5.5, nearby: 1.75 }, deployed: { core: 2.8, nearby: 0.9 } },
-    ta:{undeployed: {core:5,nearby:1.5},deployed :{core:2.25,nearby:1.25}}
-  },
-  EF4: {
-    sedan: { core: 30, nearby: 8 },
-    probeTruck: { core: 15, nearby: 5 },
-    titus: { core: 10, nearby: 3.75 },
-    dom2: { undeployed: { core: 8, nearby: 3.2 }, deployed: { core: 4, nearby: 1.6 } },
-    aiv: { undeployed: { core: 8, nearby: 3 }, deployed: { core: 4, nearby: 1.6 } },
-    tiv: { undeployed: { core: 5, nearby: 2 }, deployed: { core: 3, nearby: 1 } },
-    dow6: { undeployed: { core: 12.5, nearby: 4.5 }, deployed: { core: 6.5, nearby: 2.8 } },
-    ta:{undeployed: {core:10,nearby:3.75},deployed :{core:5,nearby:2.25}}
-  },
-  EF5: {
-    sedan: { core: 40, nearby: 20 },
-    probeTruck: { core: 30, nearby: 15 },
-    titus: { core: 15, nearby: 6.25 },
-    dom2: { undeployed: { core: 12, nearby: 5 }, deployed: { core: 6, nearby: 2.5 } },
-    aiv: { undeployed: { core: 12, nearby: 5 }, deployed: { core: 6, nearby: 3 } },
-    tiv: { undeployed: { core: 8, nearby: 3 }, deployed: { core: 5, nearby: 2 } },
-    dow6: { undeployed: { core: 22.5, nearby: 11 }, deployed: { core: 12, nearby: 6 } },
-    ta:{undeployed: {core:18,nearby:8},deployed :{core:9,nearby:4}}
-  },
-  EF6: {
-    sedan: { core: 100, nearby: 50 },
-    probeTruck: { core: 100, nearby: 30 },
-    titus: { core: 43.75, nearby: 20 },
-    dom2: { undeployed: { core: 32, nearby: 16 }, deployed: { core: 16, nearby: 8 } },
-    aiv: { undeployed: { core: 35, nearby: 16 }, deployed: { core: 18, nearby: 9 } },
-    tiv: { undeployed: { core: 20, nearby: 8 }, deployed: { core: 15, nearby: 4 } },
-    dow6: { undeployed: { core: 60, nearby: 25 }, deployed: { core: 30, nearby: 12 } },
-    ta:{undeployed: {core:45,nearby:20},deployed :{core:24,nearby:10}}
-  }
-};
 const TORNADO_CLASSES = [
   { name:'EF1', chance:15, size:1.0, windMS:38, reward:200, repel:1, repelByTier:[1,0.5,0,0,0,0,0.5,0,0,0.5,0.5,0], coreDecelerationByTier:[1,0.5,0.35,0.25,0.25,0.25,0.375,0.1,0.25,0.3,0.35,0.2] },
   { name:'EF2', chance:20, size:1.5, windMS:54, reward:800, repel:2, repelByTier:[12,8,3,3,2,2.5,7,0,5,8,5,2.4], coreDecelerationByTier:[2,1.5,1.25,1,0.75,0.875,1.25,0.25,0.9,1.1,1.15,0.8] },
@@ -6804,85 +6742,35 @@ const TORNADO_CLASSES = [
   { name:'EF4', chance:25, size:4.0, windMS:83, reward:3000, repel:50, repelByTier:[100,80,55,55,35,45,80,0,40,65,50,44], coreDecelerationByTier:[12,8,7,6,4,5,7,0.75,5,7,7.5,4.8], coreRepel:300 },
   { name:'EF5', chance:5, size:6.0, windMS:100, reward:5000, repel:100, repelByTier:[220,200,170,170,150,160,120,0,120,180,200,136], coreDecelerationByTier:[18,14,12,10,8,9,12,1,8,12,12.5,8], coreRepel:600 },
 ];
+const VEHICLE_STORM_RATING_MPH = {
+  0: 85,   // Sedan        EF0
+  1: 95,   // Probe Truck  EF0-EF1
+  2: 195,  // DOM2         EF4
+  3: 165,  // TIV-1        EF3
+  4: 220,  // TIV-2        EF5 low-mid
+  5: 210,  // DOM3         EF4-low EF5
+  6: 90,   // Dow-6        EF0-low EF1
+  7: 650,  // DIV          dev vehicle: lasts a full 360 s High-EF5 event
+  8: 170,  // DOM1         EF3-low EF4
+  9: 90,   // RaXPol       EF0-low EF1
+  10: 150, // TA           EF3
+  11: 170  // TITUS        170 lore (deployed) / ~140 real build (undeployed)
+};
+const STORM_CLASS_WIND_MS = { EF1: 38, EF2: 54, EF3: 67, EF4: 83, EF5: 100, EF6: 140 };
+const STORM_TICK_AT_THRESHOLD = 5;
+const STORM_NEARBY_RATIO = 0.35;
+function stormTickDamage(windMS, thresholdMph) {
+  const r = windMS / (thresholdMph * 0.44704);
+  return Math.min(100, STORM_TICK_AT_THRESHOLD * Math.pow(r, r < 1 ? 4 : 3));
+}
 function getTornadoVehicleDamage(tornado, inDangerZone) {
-  if (currentTierIndex === TA_TIER_INDEX) {
-    const zone = inDangerZone ? 'core' : 'nearby';
-    if (tornado.isDevEvent) {
-      const table = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
-      return (table?.[TA_TIER_INDEX] ?? 0) * (taDeploymentState === 'deployed' ? 0.5 : 1);
-    }
-    const state = taDeploymentState === 'deployed' ? 'deployed' : 'undeployed';
-    return TORNADO_VEHICLE_DAMAGE[tornado.class.name]?.ta?.[state]?.[zone] ?? 0;
-  }
-  if (currentTierIndex === DEV_TIER_INDEX) {
-    if (tornado.isDevEvent) {
-      const damage = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
-      return (damage?.[DEV_TIER_INDEX] ?? 0) * (devDeploymentState === 'deployed' ? 0.5 : 1);
-    }
-    const tiv = TORNADO_VEHICLE_DAMAGE[tornado.class.name]?.tiv;
-    return (tiv?.deployed?.[inDangerZone ? 'core' : 'nearby'] ?? 0) * (devDeploymentState === 'deployed' ? 0.25 : 0.5);
-  }
-  if (currentTierIndex === DOM3_TIER_INDEX) {
-    const damageTable = TORNADO_VEHICLE_DAMAGE[tornado.class.name];
-    const state = dom3DeploymentState === 'deployed' ? 'deployed' : 'undeployed';
-    const zone = inDangerZone ? 'core' : 'nearby';
-    const tiv1Damage = damageTable?.aiv?.[state]?.[zone] ?? 0;
-    const tiv2Damage = damageTable?.tiv?.[state]?.[zone] ?? 0;
-    // DOM3 sits between AIV (TIV-1) and TIV-2 in storm toughness; weight toward AIV so it
-    // takes more damage than the old 50/50 split, but still less than pure AIV/TIV-1.
-    return tiv1Damage * 0.6 + tiv2Damage * 0.4;
-  }
-  if (currentTierIndex === VEHICLE_TIER_INDEX.DOM2) {
-    const damageTable = TORNADO_VEHICLE_DAMAGE[tornado.class.name];
-    const zone = inDangerZone ? 'core' : 'nearby';
-    const state = dom2DeploymentState === 'deployed' ? 'deployed' : 'undeployed';
-    return damageTable?.dom2?.[state]?.[zone] ?? 0;
-  }
-  if (currentTierIndex === DOM1_TIER_INDEX) {
-    if (tornado.isDevEvent) {
-      const table = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
-      return (table?.[DOM1_TIER_INDEX] ?? 0) * (dom1DeploymentState === 'deployed' ? 0.85 : 1);
-    }
-    const zone = inDangerZone ? 'core' : 'nearby';
-    const state = dom1DeploymentState === 'deployed' ? 'deployed' : 'undeployed';
-    return (TORNADO_VEHICLE_DAMAGE[tornado.class.name]?.dom2?.[state]?.[zone] ?? 0) * 1.15;
-  }
-  if (currentTierIndex === RAX_TIER_INDEX) {
-    if (tornado.isDevEvent) {
-      const table = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
-      return (table?.[RAX_TIER_INDEX] ?? 0) * (chaserDeploymentState === 'deployed' ? 0.8 : 1);
-    }
-    const state = chaserDeploymentState === 'deployed' ? 'deployed' : 'undeployed';
-    const zone = inDangerZone ? 'core' : 'nearby';
-    return (TORNADO_VEHICLE_DAMAGE[tornado.class.name]?.dow6?.[state]?.[zone] ?? 0) * 1.2;
-  }
-const efTable = TORNADO_VEHICLE_DAMAGE[tornado.class.name];
-  if (!efTable) {
-    const legacyTable = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
-    return legacyTable?.[currentTierIndex] ?? 0;
-  }
-  const vehicleKey = ['sedan', 'probeTruck', null, 'aiv', 'tiv', null, 'dow6', null, null, null, null, 'titus'][currentTierIndex];
-  const vehicleTable = efTable[vehicleKey];
-  if (!vehicleTable) return 0;
-  if (vehicleKey === 'titus') {
-    if (tornado.isDevEvent) {
-      const table = inDangerZone ? tornado.class.damageByTier : tornado.class.nearbyDamageByTier;
-      return (table?.[TITUS_TIER_INDEX] ?? 0) * (titusDeploymentState === 'deployed' ? 0.5 : 1);
-    }
-    return (vehicleTable[inDangerZone ? 'core' : 'nearby'] ?? 0) * (titusDeploymentState === 'deployed' ? 0.5 : 1);
-  }
-  if (vehicleKey === 'sedan' || vehicleKey === 'probeTruck') {
-    return vehicleTable[inDangerZone ? 'core' : 'nearby'] ?? 0;
-  }
-  const deployed = currentTierIndex === RAX_TIER_INDEX ? chaserDeploymentState === 'deployed' : vehicleKey === 'aiv'
-    ? aivDeploymentState === 'deployed'
-    : vehicleKey === 'tiv'
-      ? tivDeploymentState === 'deployed'
-      : vehicleKey === 'dom3'
-        ? dom3DeploymentState === 'deployed'
-        : chaserDeploymentState === 'deployed';
-  const stateTable = vehicleTable[deployed ? 'deployed' : 'undeployed'];
-  return stateTable?.[inDangerZone ? 'core' : 'nearby'] ?? 0;
+  const wind = STORM_CLASS_WIND_MS[tornado.class.name];
+  const rated = VEHICLE_STORM_RATING_MPH[currentTierIndex];
+  if (!wind || !rated) return 0;
+  const noDeploy = currentTierIndex < VEHICLE_TIER_INDEX.DOM2;
+  const thresholdMph = noDeploy || isCurrentVehicleDeployed() ? rated : rated / 1.2;
+  const core = stormTickDamage(wind, thresholdMph);
+  return inDangerZone ? core : core * STORM_NEARBY_RATIO;
 }
 function applyTornadoEvolution(tornado, level, classNum, trend) {
   if (!Number.isFinite(level)) return;
@@ -8493,7 +8381,7 @@ function getEffectiveRepel(tornado) {
     return Math.max(resistanceAdjusted, { EF3: 0, EF4: 45, EF5: 80, EF6: 130 }[tornado.class.name]) * deploymentForceScale;
   }
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV && ['EF4', 'EF5', 'EF6'].includes(tornado.class.name)) {
-    const tivRepel = { EF4: 65, EF5: 45, EF6: 100 }[tornado.class.name];
+    const tivRepel = { EF4: 30, EF5: 45, EF6: 100 }[tornado.class.name];
     return Math.max(resistanceAdjusted, tivRepel) * (tivDeploymentState === 'deployed' ? 1 : deploymentForceScale);
   }
   return resistanceAdjusted * deploymentForceScale;
@@ -8884,7 +8772,7 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
     vehicle.position.y = groundY;
     if (vehicle.externalVelocity.y < 0) vehicle.externalVelocity.y = 0;
     if (landedHard) {
-      const damage = Math.min(vehicle.maxHealth * 0.5, physics.impactDamage(currentTierIndex, landingSpeed, deployed));
+      const damage = Math.min(vehicle.maxHealth * 0.5, vehicleTornadoPhysics.impactDamage(currentTierIndex, landingSpeed, deployed));
       repairSystem.applyDamage(damage, { source: 'impact' });
       vehicleTornadoPhysics.onLanding();
     }

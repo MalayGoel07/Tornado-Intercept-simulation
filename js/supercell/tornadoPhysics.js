@@ -39,53 +39,52 @@ const wrapPi = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.P
 // ---------------------------------------------------------------------------------------------
 export const VEHICLE_PHYSICS = [
   // 0 Sedan
-  { name: 'Sedan', mass: 3000, L: 4.8, W: 1.9, H: 1.5, cgH: 0.55, cpH: 0.80, Af: 2.2, As: 6.4, Ap: 8.4,
+  { name: 'Sedan', mass: 3500, L: 4.8, W: 1.9, H: 1.5, cgH: 0.55, cpH: 0.80, Af: 2.2, As: 6.4, Ap: 8.4,
     CdF: 0.40, CdS: 1.25, CdV: 2.10, Cl: 0.50, armor: { thr: 400, perHP: 2500 }, impact: { e0: 10, perHP: 1.3 }, anchor: null },
   // 1 Probe Truck
   { name: 'Probe Truck', mass: 4500, L: 6.2, W: 2.2, H: 2.7, cgH: 1.05, cpH: 1.35, Af: 4.9, As: 15, Ap: 13,
     CdF: 0.60, CdS: 1.30, CdV: 2.40, Cl: 0.38, armor: { thr: 1200, perHP: 4500 }, impact: { e0: 14, perHP: 2.0 }, anchor: null },
-  // 2 DOM2 (weaker than TIV-1)
-  { name: 'DOM2', mass: 11000, L: 6.4, W: 2.7, H: 2.4, cgH: 0.85, cpH: 1.15, Af: 5.2, As: 14.0, Ap: 16.0,
-    CdF: 0.55, CdS: 1.25, CdV: 3.2, Cl: 0.30, armor: { thr: 4000, perHP: 7000 }, impact: { e0: 16, perHP: 2.8 },
-    anchor: { type: 'spikes', n: 2, hold: 2.25, pull: 0.1, contact: 0.55, spread: 0.30, slipFrac: 0.40, failScale: 0.75, baseMul: 1.15 },
+  // 2 DOM2
+  { name: 'DOM2', mass: 10000, L: 6.4, W: 2.7, H: 2.4, cgH: 0.85, cpH: 1.0, Af: 5.2, As: 11.5, Ap: 16.0,
+    CdF: 0.55, CdS: 1.25, CdV: 2.0, Cl: 0.20, armor: { thr: 4000, perHP: 7000 }, impact: { e0: 16, perHP: 2.8 },
+    anchor: { type: 'spikes', n: 2, hold: 2.8, pull: 0.55, contact: 0.55, spread: 0.30, slipFrac: 0.40, failScale: 0.75, baseMul: 1.5 },
     liftMul: 1.0, dragMul: 1.0 },
   // 3 TIV-1 (formerly AIV)
-  { name: 'AIV', mass: 12000, L: 6.7, W: 2.6, H: 2.3, cgH: 1.0, cpH: 1.15, Af: 5.6, As: 14.5, Ap: 17,
+  { name: 'AIV', mass: 14000, L: 6.7, W: 2.6, H: 2.3, cgH: 1.0, cpH: 1.15, Af: 5.6, As: 14.5, Ap: 17,
     CdF: 0.60, CdS: 1.30, CdV: 3.70, Cl: 0.25, armor: { thr: 6000, perHP: 9000 }, impact: { e0: 20, perHP: 3.5 },
     anchor: { type: 'spikes', n: 4, hold: 2.5, pull: 0.2, contact: 0.55, spread: 0.32, slipFrac: 0.38, failScale: 0.5, baseMul: 1.2 } },
   // 4 TIV-2 (formerly TIV)
-  { name: 'TIV', mass: 15000, L: 6.4, W: 2.7, H: 2.2, cgH: 0.80, cpH: 0.92, Af: 5.0, As: 13.5, Ap: 15.5,
-    CdF: 0.50, CdS: 1.10, CdV: 2.60, Cl: 0.05, armor: { thr: 9000, perHP: 12000 }, impact: { e0: 22, perHP: 4 },
-    anchor: { type: 'spikes', n: 4, hold: 4.0, pull: 0.35, contact: 0.55, spread: 0.24, slipFrac: 0.40, failScale: 0.35, baseMul: 1.3 },
+  { name: 'TIV', mass: 15400, L: 6.4, W: 2.7, H: 2.2, cgH: 0.80, cpH: 0.92, Af: 5.0, As: 12.5, Ap: 15.5,
+    CdF: 0.50, CdS: 1.0, CdV: 2.2, Cl: 0.03, armor: { thr: 9000, perHP: 12000 }, impact: { e0: 22, perHP: 4 },
+    anchor: { type: 'spikes', n: 4, hold: 4.5, pull: 0.6, contact: 0.55, spread: 0.24, slipFrac: 0.40, failScale: 0.35, baseMul: 1.5 },
     liftMul: 0.7, dragMul: 0.85 },
   // 5 DOM3
-  { name: 'DOM3', mass: 13000, L: 6.5, W: 2.8, H: 2.5, cgH: 0.95, cpH: 1.20, Af: 5.7, As: 15.2, Ap: 17.0,
-    CdF: 0.54, CdS: 1.20, CdV: 2.80, Cl: 0.08, armor: { thr: 7000, perHP: 10000 }, impact: { e0: 20, perHP: 3.6 },
-    anchor: { type: 'spikes', n: 2, hold: 3.25, pull: 0.3, contact: 0.55, spread: 0.25, slipFrac: 0.45, failScale: 0.50, baseMul: 1.20 },
+  { name: 'DOM3', mass: 13000, L: 6.5, W: 2.8, H: 2.5, cgH: 0.95, cpH: 1.05, Af: 5.7, As: 12.8, Ap: 17.0,
+    CdF: 0.54, CdS: 1.20, CdV: 2.0, Cl: 0.05, armor: { thr: 7000, perHP: 10000 }, impact: { e0: 20, perHP: 3.6 },
+    anchor: { type: 'spikes', n: 2, hold: 4.2, pull: 0.7, contact: 0.55, spread: 0.25, slipFrac: 0.45, failScale: 0.35, baseMul: 1.6 },
     liftMul: 0.85, dragMul: 0.95 },
   // 6 Dow-6
   { name: 'Dow-6', mass: 8000, L: 8.9, W: 2.9, H: 3.4, cgH: 1.5, cpH: 1.9, Af: 8, As: 24, Ap: 24,
     CdF: 0.70, CdS: 1.30, CdV: 6.40, Cl: 0.30, armor: { thr: 3000, perHP: 7000 }, impact: { e0: 18, perHP: 2.5 },
     anchor: { type: 'pads', n: 4, hold: 0.60, pull: 0.0, contact: 0.78, spread: 0.08, slipFrac: 0.85, failScale: 0.8, baseMul: 1.6 } },
   // 7 DIV
-  { name: 'DIV', mass: 20000, L: 6.4, W: 2.5, H: 2.2, cgH: 0.95, cpH: 1.10, Af: 5.0, As: 13.5, Ap: 15.5,
-    CdF: 0.55, CdS: 1.30, CdV: 1.80, Cl: 0.08, armor: { thr: 25000, perHP: 40000 }, impact: { e0: 40, perHP: 14 },
-    anchor: { type: 'spikes', n: 4, hold: 6.0, pull: 0.6, contact: 0.55, spread: 0.25, slipFrac: 0.30, failScale: 0.15, baseMul: 1.5 } },
-  // 8 DOM1 (lighter and less storm resistant than DOM2; two weaker deployed spikes)
-  { name: 'DOM1', mass: 10000, L: 6.2, W: 2.9, H: 3.4, cgH: 1.15, cpH: 1.65, Af: 6.0, As: 16, Ap: 18,
-    CdF: 0.68, CdS: 1.35, CdV: 3.5, Cl: 0.34, armor: { thr: 2500, perHP: 5000 }, impact: { e0: 15, perHP: 2.4 },
-    anchor: { type: 'spikes', n: 2, hold: 1.5, pull: 0.1, contact: 0.58, spread: 0.35, slipFrac: 0.48, failScale: 1.0, baseMul: 1.05 } },
+  { name: 'DIV', mass: 30800, L: 6.4, W: 2.5, H: 2.2, cgH: 0.95, cpH: 1.0, Af: 5.0, As: 12, Ap: 15.5,
+    CdF: 0.55, CdS: 1.30, CdV: 1.2, Cl: 0.02, armor: { thr: 250000, perHP: 800000 }, impact: { e0: 40, perHP: 14 },
+    anchor: { type: 'spikes', n: 4, hold: 9.0, pull: 3.0, contact: 0.55, spread: 0.25, slipFrac: 0.30, failScale: 0.15, baseMul: 2.0 } },
+  // 8 DOM1
+  { name: 'DOM1', mass: 8000, L: 6.2, W: 2.9, H: 3.4, cgH: 1.05, cpH: 1.25, Af: 6.0, As: 12, Ap: 18,
+    CdF: 0.68, CdS: 1.35, CdV: 2.0, Cl: 0.20, armor: { thr: 2500, perHP: 5000 }, impact: { e0: 15, perHP: 2.4 }, anchor: null },
   // 9 RaXPol: Dow-6 performance with lighter storm protection and deployable pads.
-  { name: 'RaXPol', mass: 7000, L: 8.0, W: 2.7, H: 4.0, cgH: 1.5, cpH: 2.1, Af: 6.0, As: 22, Ap: 22,
+  { name: 'RaXPol', mass: 10000, L: 8.0, W: 2.7, H: 4.0, cgH: 1.5, cpH: 2.1, Af: 6.0, As: 22, Ap: 22,
     CdF: 0.70, CdS: 1.35, CdV: 6.6, Cl: 0.36, armor: { thr: 2200, perHP: 5500 }, impact: { e0: 15, perHP: 2.2 },
     anchor: { type: 'pads', n: 4, hold: 0.45, pull: 0.0, contact: 0.78, spread: 0.12, slipFrac: 0.90, failScale: 1.0, baseMul: 1.4 } },
   // 10 TA (similar to DOM1, without spikes)
   { name: 'TA', mass: 10000, L: 6.2, W: 2.9, H: 3.4, cgH: 1.15, cpH: 1.65, Af: 6.0, As: 16, Ap: 18,
     CdF: 0.68, CdS: 1.35, CdV: 3.5, Cl: 0.34, armor: { thr: 2500, perHP: 5000 }, impact: { e0: 15, perHP: 2.4 }, anchor: null },
   // 11 TITUS: four deployable spikes with slightly less hold than TIV-1.
-  { name: 'TITUS', mass: 11000, L: 9.5, W: 3.8, H: 4.3, cgH: 1.55, cpH: 2.05, Af: 7.0, As: 29, Ap: 34,
-    CdF: 0.65, CdS: 1.30, CdV: 5.2, Cl: 0.30, armor: { thr: 6000, perHP: 8000 }, impact: { e0: 18, perHP: 3.0 },
-    anchor: { type: 'spikes', n: 4, hold: 2.5, pull: 0.2, contact: 0.6, spread: 0.32, slipFrac: 0.38, failScale: 0.5, baseMul: 1.2 } },
+  { name: 'TITUS', mass: 12000, L: 9.5, W: 3.8, H: 4.3, cgH: 1.35, cpH: 1.55, Af: 7.0, As: 17, Ap: 34,
+    CdF: 0.65, CdS: 1.30, CdV: 2.6, Cl: 0.20, armor: { thr: 6000, perHP: 8000 }, impact: { e0: 18, perHP: 3.0 },
+    anchor: { type: 'spikes', n: 4, hold: 3.6, pull: 1.0, contact: 0.88, spread: 0.32, slipFrac: 0.38, failScale: 0.5, baseMul: 1.6 } },
 ];
 for (const p of VEHICLE_PHYSICS) {
   p.halfTrack = p.W * 0.42;

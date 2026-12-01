@@ -21,8 +21,8 @@ export const DEV_VEHICLE_TIER = {
   acceleration: 50,
   coast: 10,        // explicit, because weight below no longer feeds the coast fallback
   maxHealth: 200,
-  weight: 20,       // twice the TIV's mass, with matching plated armor
-  resistance: 400,  // twice the TIV's tornado resistance
+  weight: 31,       // about 2x TIV-2 (15.4)
+  resistance: 400,  // twice TIV-2 (200)
   turn: 2.5,
   radarRange: 2500,
   probeCapacity: 5,
@@ -38,11 +38,11 @@ export function buildEF6Class(devTierIndex = 7) {
   const nearbyDamageByTier = [50, 30, 22, 15, 8, 12, 25, 3, 14, 24, 25, 12];
   const coreDecelerationByTier = [45, 32, 26, 20, 10, 15, 26, 4, 8, 22, 28, 16];
   const repelByTier = [420, 340, 290, 240, 170, 205, 200, 680, 110, 160, 320, 192];
-  damageByTier[devTierIndex] = 8;
-  nearbyDamageByTier[devTierIndex] = 3;
+  damageByTier[devTierIndex] = 0.3;
+  nearbyDamageByTier[devTierIndex] = 0.1;
   coreDecelerationByTier[devTierIndex] = 4;
   repelByTier[devTierIndex] = 680;
-  return { name: 'EF6', displayName: 'High EF5', isDevEvent: true, chance: 0, size: 7.2, reward: 25000, repel: 260, repelByTier, damageByTier, nearbyDamageByTier, coreDecelerationByTier, coreRepel: 1400 };
+  return { name: 'EF6', displayName: 'High EF5', isDevEvent: true, chance: 0, size: 7.2, windMS: 140, reward: 25000, repel: 260, repelByTier, damageByTier, nearbyDamageByTier, coreDecelerationByTier, coreRepel: 1400 };
 }
 const DEFAULT_TRIGGER_CODE = 'DEVSTORM-EF6-9X4Q';
 
