@@ -1,237 +1,202 @@
 # Tornado Interceptor
 
-A browser-based tornado interception game built with Three.js, a static front-end, and a FastAPI realtime backend. The project blends a stylized weather simulation, vehicle progression, probe deployment, and online player save/login flow into a single playable experience.
+Tornado Interceptor is a browser-based storm-chasing game. Drive through a generated world, track evolving tornadoes, deploy probes, and upgrade or repair your vehicle. The frontend is built with Three.js and Vite; a FastAPI and Socket.IO backend provides player accounts, saved progress, and a shared real-time game world.
 
-This repo is a "vibe-coded" storm-chasing prototype with a live game world, persistent player data, world generation, and multiplayer-ready networking hooks.
+## Features
 
-## Highlights
+- Drivable vehicles with keyboard and touch controls, an exterior camera, and an optional first-person view
+- A generated town and countryside with roads, buildings, farms, industrial areas, service locations, and destructible objects
+- Moving tornadoes that evolve in strength, with cone, wedge, multiple-vortex, and high-precipitation appearances
+- Radar, storm tracking, deployable probes, and coin-based rewards
+- Vehicle progression, a garage, probe shop, fuel stations, and repair shops
+- A shared multiplayer world with real-time player, tornado, probe, and weather updates
+- An in-game field manual at `tutorial.html`
 
-- Driveable interceptor / chase vehicle with acceleration, turning, braking, and damage states
-- Procedural storm fields with multiple tornado intensity classes (EF1–EF5) and appearance types
-- Coin-based progression and garage upgrades
-- Probe system with different probe types and radar support
-- World map with roads, buildings, rural areas, bridge routes, and a large playable area
-- Login / account creation flow backed by FastAPI + MongoDB
-- Real-time backend for world seed, player state, and socket-based game data
+## Technology
 
-## Project structure
+- **Frontend:** JavaScript ES modules, Three.js, Socket.IO client, and Vite
+- **Backend:** Python, FastAPI, and python-socketio
+- **Player storage:** MongoDB
+
+## Project layout
 
 ```text
 .
-├── README.md
-├── index.html                 # landing screen / login screen
-├── start.html                 # main gameplay shell
-├── tutorial.html              # tutorial/instructions page
+├── index.html                    # Login and landing page
+├── start.html                    # Game interface
+├── tutorial.html                 # In-game field manual
+├── package.json                  # Frontend scripts and dependencies
+├── package-lock.json
+├── vite.config.js                # Vite multi-page build configuration
+├── vehicle_tier_list_by_index.md # Vehicle tier/index reference
 ├── css/
 │   ├── start.css
 │   ├── style.css
 │   └── tutorial.css
 ├── js/
-│   ├── api.js                 # backend API helpers
-│   ├── main.js                # core game logic and world simulation
-│   ├── start.js               # animated title screen and login flow
-│   ├── buildings.js
-│   ├── DevEvent.js
-│   ├── Fuel.js
+│   ├── main.js                   # Game initialization, world, and gameplay
+│   ├── start.js                  # Login and landing-page behavior
+│   ├── tutorial.js               # Field-manual interactions and previews
+│   ├── api.js                    # Player API and save helpers
+│   ├── network.js                # Socket.IO client and multiplayer state
 │   ├── hud.js
-│   ├── industrial.js
-│   ├── network.js
-│   ├── probeResearch.js
 │   ├── radarMap.js
+│   ├── radarCockpit.js
+│   ├── cockpit.js
+│   ├── garage.js
+│   ├── probeShop.js
+│   ├── probeResearch.js
+│   ├── probe.js
 │   ├── remotePlayers.js
 │   ├── remoteProbes.js
 │   ├── repairShop.js
+│   ├── Fuel.js
+│   ├── settingsPage.js
+│   ├── DevEvent.js
+│   ├── buildings.js
 │   ├── roads.js
+│   ├── bypass.js
+│   ├── farm.js
+│   ├── industrial.js
+│   ├── housekit.js
+│   ├── houseDestruction.js
+│   ├── farmDestruction.js
+│   ├── vegetation.js
+│   ├── groundcover.js
+│   ├── terrain_slight.js
 │   ├── streetFurniture.js
-│   ├── tutorial.js
-│   └── vehicles/
-│       ├── MIV3.js
-│       └── TIV2.js
-├── audio/
-│   ├── car_driving.wav
-│   ├── car_ignition.wav
-│   ├── close-t2.wav
-│   ├── dev_event_alarm.wav
-│   ├── dev_event_radio.wav
-│   ├── rain.wav
-│   ├── t1.wav
-│   ├── tornado.mp3
-│   ├── tornadoMobile.mp3
-│   └── tornadoReport.mp3
-├── fastapi-server/
-│   ├── .env.example
-│   ├── requirements.txt
-│   ├── Procfile
-│   └── app/
-│       ├── __init__.py
-│       ├── database.py
-│       ├── main.py
-│       ├── models.py
-│       ├── realtime/
-│       │   ├── __init__.py
-│       │   ├── game_state.py
-│       │   ├── probe_state.py
-│       │   ├── socket_server.py
-│       │   ├── tornado_state.py
-│       │   └── weather.py
-│       └── routes/
-│           ├── __init__.py
-│           ├── player.py
-│           └── world.py
-└── .gitignore
+│   ├── staticColliders.js
+│   ├── vehicleCollision.js
+│   ├── parkedSedan.js
+│   ├── debrisFlecks.js
+│   ├── debrisShapes.js
+│   ├── windDust.js
+│   ├── windowDrops.js
+│   ├── perfMonitor.js
+│   ├── supercell/                # Storm cells, tornado visuals, and evolution
+│   └── vehicles/                 # Vehicle models and deployment animations
+├── public/
+│   └── audio/                    # Game sound effects and ambience
+└── fastapi-server/
+    ├── requirements.txt
+    ├── Procfile
+    ├── .env.example
+    ├── tests/
+    └── app/
+        ├── main.py               # FastAPI app and background loops
+        ├── database.py           # MongoDB connection and indexes
+        ├── models.py             # Player data models
+        ├── routes/               # Player and world HTTP endpoints
+        └── realtime/             # Socket.IO, game state, storms, probes, weather
 ```
 
-## How to run locally
+The `js/supercell/` directory contains `ambientClouds.js`, `cellMerge.js`, `cellcloudrig.js`, `cloudNoise.js`, `stormLocal.js`, `tornadoEvolution.js`, `tornadoFunnel.js`, and `tornadoPhysics.js`. The `js/vehicles/` directory contains the vehicle implementations, including TIV-2, DOM1/2/3, DIV, Dow-6, RaXPol, TA, TITUS, and MIV3.
 
-### 1) Front-end game
+## Run the frontend
 
-The browser app expects to be served over HTTP, not opened directly from disk. ES modules in the project will fail if opened as `file://`.
-
-Recommended option: VS Code Live Server
-
-1. Open the repo in VS Code
-2. Install the Live Server extension
-3. Right-click `index.html` and choose "Open with Live Server"
-
-Alternative:
+Install the JavaScript dependencies and start Vite from the repository root:
 
 ```bash
-cd /path/to/Tornado-Intercept-simulation
-python -m http.server 8000
+npm ci
+npm run dev
 ```
 
-Then open:
+Open the local URL printed by Vite (normally `http://localhost:5173`). Serve the app over HTTP; opening `index.html` directly with a `file://` URL will not work with its ES modules.
 
-```text
-http://localhost:8000/
+To create and preview a production build:
+
+```bash
+npm run build
+npm run preview
 ```
 
-### 2) API / backend server
+The Vite build includes the landing page, game page, and tutorial page. Three.js and Socket.IO client are frontend dependencies; the HTML pages also declare browser import maps for these modules.
 
-The game checks its API base URL in `js/api.js`.
+## Run the backend locally
 
-For local development, the default is:
-
-```js
-http://127.0.0.1:8000
-```
-
-Start the FastAPI backend:
+The backend needs Python and a MongoDB database. From the repository root:
 
 ```bash
 cd fastapi-server
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+```
+
+Activate the virtual environment, then install the backend dependencies:
+
+```bash
+# macOS / Linux
+source .venv/bin/activate
+
+# Windows PowerShell
+# .venv\Scripts\Activate.ps1
+
 pip install -r requirements.txt
+```
+
+Create a local `.env` from the supplied template and set the MongoDB connection values:
+
+```bash
 cp .env.example .env
 ```
 
-Populate `.env` with your MongoDB Atlas settings:
+Set `MONGO_USERNAME`, `MONGO_PASSWORD`, and `MONGO_CLUSTER` in `.env`. `MONGO_DB_NAME` is optional and defaults to `tornado_game`. `ALLOWED_ORIGINS` can be set to a comma-separated list of frontend origins; the server also permits localhost origins for development.
 
-```env
-MONGO_USERNAME=your_db_username
-MONGO_PASSWORD=your_db_password
-MONGO_CLUSTER=your-cluster-name.xxxxx.mongodb.net
-MONGO_DB_NAME=tornado_game
-ALLOWED_ORIGINS=http://localhost:8000
-```
-
-Then run:
+Start the API and Socket.IO server:
 
 ```bash
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-If you want the frontend to talk to the local backend, keep using the default local API base URL from `js/api.js`.
+When the frontend runs on `localhost` or `127.0.0.1`, `js/api.js` points it at `http://127.0.0.1:8000`. Other hostnames use the hosted API URL configured in that file. The backend imports its database settings at startup, so the required MongoDB environment variables must be present before starting it.
 
-## Game controls
+## Controls
 
-### Keyboard / mouse
+| Action | Control |
+| --- | --- |
+| Accelerate / reverse or brake | `W` / `S` or Up / Down arrows |
+| Steer | `A` / `D` or Left / Right arrows |
+| Brake pedal | Hold `B` |
+| Deploy a probe | `Q` or the on-screen probe button |
+| Toggle the engine | `E` or the engine button |
+| Refuel at a gas station | `F` |
+| Repair near a repair shop | `R` |
+| Toggle radar map | `M` |
+| Toggle first-person view | `V` |
+| Toggle lights / windshield wipers | `G` / `Z` |
+| Look around | Right-click and drag; touch and drag on touchscreens |
+| Open the garage / probe shop | Use the corresponding HUD buttons |
 
-- `W / A / S / D` or arrow keys: drive vehicle
-- `Space`: drop a probe
-- `B`: open the garage and buy upgrades
-- `Mouse drag`: rotate camera / look around
-- `Right-click drag`: camera movement in the game viewport
-- `F` / fullscreen button: toggle fullscreen mode (where supported)
+On touchscreens, use the on-screen joystick and buttons. Fullscreen is available from the HUD where the browser supports it.
 
-### Mobile / touch
+## Backend API and multiplayer
 
-- On-screen joystick: drive and steer
-- Probe button: deploy a probe
-- HUD actions: garage, shop, and toggle menu controls
+The API is served by FastAPI, with Socket.IO mounted at `/socket.io`. Player routes are under `/api/player`; the world seed route is under `/api/world`.
 
-## Gameplay overview
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/player/claim` | Create an account and initial player save |
+| `POST` | `/api/player/login` | Log in and receive a bearer session token |
+| `GET` | `/api/player/{user_id}` | Load the authenticated player's save |
+| `PUT` | `/api/player/{user_id}` | Save player progression |
+| `DELETE` | `/api/player/{user_id}` | Delete the authenticated player's account |
+| `PATCH` | `/api/player/{user_id}/dev-access` | Update the authenticated player's developer-vehicle access |
+| `PATCH` | `/api/player/{user_id}/dev-friend` | Grant developer-vehicle access to a player (restricted by server configuration) |
+| `GET` | `/api/world/seed` | Get the current server process's world-generation seed |
+| `GET` | `/health` | Check API health |
 
-The player is a storm chaser operating in a large map with:
+Player sessions are held in server memory rather than persisted as JWTs, so restarting the backend invalidates existing sessions and players need to log in again. The shared realtime world currently allows up to six connected players.
 
-- a city/town area
-- farm/rural patches
-- industrial zones
-- roads and bridges
-- several tornado spawns moving across the world
-- coin rewards from successful storm monitoring and probe placement
+The login and claim responses return a bearer token. Protected player routes require that token in the `Authorization: Bearer <token>` header and only allow access to the matching player ID.
 
-Tornado intensity is represented by EF class:
+## Tests
 
-- EF1: low-risk, smaller storm
-- EF2: standard storm encounter
-- EF3: larger and more dangerous
-- EF4: severe storm conditions
-- EF5: extreme storm threat
+Install pytest in the backend virtual environment (it is not a runtime dependency), then run the realtime-state tests from the repository root:
 
-The game rewards players for safe storm monitoring and successful probe placement while penalizing poor positioning and sustained exposure to the storm core.
-
-### Tornado appearance types
-
-Tornado appearance is independent from EF intensity. An EF1–EF5 tornado can use any of these visual types:
-
-- **Cone**: the standard funnel appearance, narrow at the ground and wider toward the cloud base.
-- **Wedge**: a broad funnel with a larger ground circulation and stronger gameplay damage multiplier.
-- **Multiple-Vortex**: a parent tornado with 2–5 persistent subvortices orbiting around it. Subvortices are visual components and are not separate tornado entities.
-
-For regular tornadoes, the current appearance selection is uniform:
-
-| Appearance type | Spawn chance |
-|---|---:|
-| Cone | 33% |
-| Wedge | 33% |
-| Multiple-Vortex | 34% |
-
-These are appearance chances, not EF-rating chances. The EF rating is selected separately using the EF1–EF5 class probabilities. Developer EF6 events use the developer-event path and default to the standard cone appearance unless explicitly configured otherwise.
-
-## Backend details
-
-The server includes:
-
-- FastAPI app with CORS enabled
-- MongoDB-backed player storage
-- JWT-like session handling for login auth flow
-- world seed endpoint for map generation consistency
-- socket server and realtime loops for weather and player state updates
-
-Relevant API endpoints include:
-
-- `POST /api/player/claim`
-- `POST /api/player/login`
-- `GET /api/player/{user_id}`
-- `PUT /api/player/{user_id}`
-- `GET /api/world/seed`
-
-## Notes
-
-- The project uses a static HTML/JS front-end and is intended to be served through a browser environment.
-- The sampled world and simulation are intentionally stylized and do not aim to be a realistic weather model.
-- The repo is a prototype / game prototype, with several systems still evolving.
+```bash
+python -m pip install pytest
+python -m pytest fastapi-server/tests
+```
 
 ## License
 
-No explicit license file is included in the repository. If you plan to reuse or distribute this project, confirm the desired licensing terms before publishing or forking it.
-
-## Development status
-
-This project is a functional prototype with a strong game-loop and simulation focus. It is suitable for experimentation, local play, and iterative feature work.
-
----
-
-Original README summary: the project started as a "pure code, no-build-step Three.js prototype" and has since grown into a more complete browser game with a backend login and data layer.
+There is no license file in this repository. Contact the project owner before reusing or distributing the code.
