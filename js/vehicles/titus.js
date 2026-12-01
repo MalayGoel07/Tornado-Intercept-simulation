@@ -30,7 +30,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const TIT_WHEEL_R = 0.7, TIT_WHEEL_W = 0.58, TIT_WHEEL_X = 1.52;
-const TIT_AXLES = [-2.7, 2.2];
+const TIT_AXLES = [-2.8, 2.6];
 const TIT_SCALE = 0.9;
 
 // deployable stabiliser arms (the side step panels): 2 per side, hinged at the outer end, free ends meet at the mid
@@ -38,7 +38,7 @@ const TIT_SCALE = 0.9;
 // rear arm   : pivot at the rear end,  swings its free end from -z (stowed) outward by 90 deg   (dir = -1)
 // each arm carries one spike (4 in total) that slides down after the arm has swung out
 const TIT_ARM_X = 1.72, TIT_ARM_Y = 0.84, TIT_ARM_SWING = Math.PI / 2;
-const TIT_ARMS = [{ z: -1.75, len: 1.35, dir: 1 }, { z: 1.35, len: 1.25, dir: -1 }];
+const TIT_ARMS = [{ z: -1.8, len: 1.4, dir: 1 }, { z: 1.6, len: 1.45, dir: -1 }];
 const TIT_SPIKE_STOW = 0.2, TIT_SPIKE_DOWN = -0.4;   // 0.6 m of travel; DOWN drives the tip into the road
 
 const _tE = new THREE.Euler(), _tQ = new THREE.Quaternion(), _tOne = new THREE.Vector3(1, 1, 1), _tUp = new THREE.Vector3(0, 1, 0);
@@ -736,7 +736,7 @@ export function buildTitus(group, addRotatingBeacon, opts = {}) {
   armor.userData.titusRig = rig;
   group.add(armor);
   group.userData.titusDeploymentArmor = armor;
-  group.scale.set(TIT_SCALE, TIT_SCALE, TIT_SCALE);
+  group.scale.set(0.9, 0.9, 1);
   group.userData.titusBody = bodyGroup;
   group.userData.titusRig = rig;
   cloneMaterials(group, rig);
