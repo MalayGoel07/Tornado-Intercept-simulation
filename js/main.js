@@ -100,6 +100,11 @@ if (gameLoadingFact && GAME_LOADING_FACTS.length > 1) {
 let gameReady = false;
 await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
+async function yieldLoadingFrame(message) {
+  if (gameLoadingMessage && message) gameLoadingMessage.textContent = message;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}
+
 const scene = new THREE.Scene();
 scene.matrixAutoUpdate = false;
 function freezeStaticTransforms(root) {
@@ -5471,36 +5476,42 @@ let aivDeploymentArms = null;
 const aivDeploymentAnchor = new THREE.Vector3();
 let aivArmorPosedProgress = -1;
 const tivWheels = [];
-buildTwistexStyleCar(vehicleStyleGroups[VEHICLE_TIER_INDEX.SEDAN]);
-buildProbeTruck(vehicleStyleGroups[VEHICLE_TIER_INDEX.PROBE_TRUCK]);
-buildDominator2(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOM2], addRotatingBeacon, { ground: ROAD_SURFACE_Y });
+let vehicleBuildStep = 0;
+async function buildLoadingVehicle(label, build) {
+  vehicleBuildStep++;
+  await yieldLoadingFrame(`Building vehicle ${vehicleBuildStep} of ${VEHICLE_TIERS.length}: ${label}...`);
+  return build();
+}
+await buildLoadingVehicle('Sedan', () => buildTwistexStyleCar(vehicleStyleGroups[VEHICLE_TIER_INDEX.SEDAN]));
+await buildLoadingVehicle('Probe-Truck', () => buildProbeTruck(vehicleStyleGroups[VEHICLE_TIER_INDEX.PROBE_TRUCK]));
+await buildLoadingVehicle('DOM2', () => buildDominator2(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOM2], addRotatingBeacon, { ground: ROAD_SURFACE_Y }));
 dom2DeploymentArmor = vehicleStyleGroups[VEHICLE_TIER_INDEX.DOM2].userData.devDeploymentArmor;
 dom2DeploymentBody = vehicleStyleGroups[VEHICLE_TIER_INDEX.DOM2].userData.devDeploymentBody;
-const aivBody = buildMIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.AIV]);
+const aivBody = await buildLoadingVehicle('AIV', () => buildMIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.AIV]));
 aivDeploymentArms = aivBody.userData.aivDeploymentArms;
 deployAIVArms(aivDeploymentArms,0);
 const tivOpts = { ground: ROAD_SURFACE_Y, lamps: { head: lightMat, tail: redLightMat, amber: amberLightMat } };
-const tivBody = buildTIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV], tivOpts);
-buildDow6(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]);
-buildDevInterceptor(vehicleStyleGroups[DEV_TIER_INDEX], addRotatingBeacon, { ground: ROAD_SURFACE_Y });
+const tivBody = await buildLoadingVehicle('TIV-2', () => buildTIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV], tivOpts));
+await buildLoadingVehicle('Dow-6', () => buildDow6(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]));
+await buildLoadingVehicle('DIV', () => buildDevInterceptor(vehicleStyleGroups[DEV_TIER_INDEX], addRotatingBeacon, { ground: ROAD_SURFACE_Y }));
 devDeploymentArmor = vehicleStyleGroups[DEV_TIER_INDEX].userData.devDeploymentArmor;
 devDeploymentBody = vehicleStyleGroups[DEV_TIER_INDEX].userData.devDeploymentBody;
 
-buildDominator3(vehicleStyleGroups[DOM3_TIER_INDEX], addRotatingBeacon, { ground: ROAD_SURFACE_Y });
+await buildLoadingVehicle('DOM3', () => buildDominator3(vehicleStyleGroups[DOM3_TIER_INDEX], addRotatingBeacon, { ground: ROAD_SURFACE_Y }));
 dom3DeploymentArmor = vehicleStyleGroups[DOM3_TIER_INDEX].userData.devDeploymentArmor;
 dom3DeploymentBody  = vehicleStyleGroups[DOM3_TIER_INDEX].userData.devDeploymentBody;
-buildDominator1(vehicleStyleGroups[DOM1_TIER_INDEX], addRotatingBeacon, { ground: ROAD_SURFACE_Y });
+await buildLoadingVehicle('DOM1', () => buildDominator1(vehicleStyleGroups[DOM1_TIER_INDEX], addRotatingBeacon, { ground: ROAD_SURFACE_Y }));
 dom1DeploymentArmor = vehicleStyleGroups[DOM1_TIER_INDEX].userData.devDeploymentArmor;
 dom1DeploymentBody = vehicleStyleGroups[DOM1_TIER_INDEX].userData.devDeploymentBody;
-buildRax(vehicleStyleGroups[RAX_TIER_INDEX], {
+await buildLoadingVehicle('RaXPol', () => buildRax(vehicleStyleGroups[RAX_TIER_INDEX], {
   ground: ROAD_SURFACE_Y,
   paintColor: RAX_VEHICLE_TIER.color,
   addRotatingBeacon
-});
-buildTA(vehicleStyleGroups[TA_TIER_INDEX], { ground: ROAD_SURFACE_Y });
+}));
+await buildLoadingVehicle('TA', () => buildTA(vehicleStyleGroups[TA_TIER_INDEX], { ground: ROAD_SURFACE_Y }));
 taDeploymentBody = vehicleStyleGroups[TA_TIER_INDEX].userData.devDeploymentBody;
 vehicleStyleGroups[TA_TIER_INDEX].traverse(o => { if (o.userData.isVehicleWheel) suspensionWheels.push(o); }); // road bounce
-buildTitus(vehicleStyleGroups[TITUS_TIER_INDEX], { ground: ROAD_SURFACE_Y });
+await buildLoadingVehicle('TITUS', () => buildTitus(vehicleStyleGroups[TITUS_TIER_INDEX], { ground: ROAD_SURFACE_Y }));
 titusDeploymentArmor = vehicleStyleGroups[TITUS_TIER_INDEX].userData.titusDeploymentArmor;
 vehicleStyleGroups.forEach(group => group.traverse(object => {
   if (object.userData.isVehicleWheel) vehicleWheels.push(object);
@@ -10591,7 +10602,10 @@ async function warmGraphics() {
   const extras = [];
   audioUnlocked = false;
   try {
+    let appearanceIndex = 0;
     for (const appearanceType of TORNADO_APPEARANCE_TYPES) {
+      appearanceIndex++;
+      await yieldLoadingFrame(`Preparing storm visuals ${appearanceIndex} of ${TORNADO_APPEARANCE_TYPES.length}...`);
       temporaryTornadoes.push(createTornado(vehicle.position, TORNADO_CLASSES[2], null, {
         id: `warm-${appearanceType}`,
         x: vehicle.position.x,
