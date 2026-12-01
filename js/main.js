@@ -4320,8 +4320,11 @@ const devSidebarTab=document.getElementById('devSidebarTab');
 const devSidebar=document.getElementById('devSidebar');
 const devEf6Button=document.getElementById('devEf6Button');
 const devTornadoButtons = document.getElementById('devTornadoButtons');
+let releasePlayerSaveApply;
+const playerSetupReady = new Promise((resolve) => { releasePlayerSaveApply = resolve; });
 const playerLoadPromise = loadPlayer(userId, sessionStorage.getItem('authToken')).then(
-  (save) => {
+  async (save) => {
+    await playerSetupReady;
 
     coins = save.money;
 
@@ -10676,6 +10679,7 @@ const UI_UPDATE_INTERVAL = IS_MOBILE ? 1 / 20 : 1 / 30;
 let uiUpdateAccumulator = 0;
 const RADAR_UPDATE_INTERVAL = IS_MOBILE ? 1 / 12 : 1 / 30;
 let radarUpdateAccumulator = 0;
+releasePlayerSaveApply();
 try { await playerLoadPromise; }
 catch (e) { console.error(e); gameLoadingMessage.textContent = 'Setup error. Check the console.'; }
 if (playerSaveLoaded) {
