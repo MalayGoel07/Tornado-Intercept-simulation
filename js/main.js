@@ -49,7 +49,6 @@ import { createStreetFurniture } from './streetFurniture.js';
 import { getVehicleSupport, measureVehicleFootprint, resolveVehicleBox, resolveVehicleCircle } from './vehicleCollision.js';
 import { createStaticColliders } from './staticColliders.js';
 import { addParkedSedan } from './parkedSedan.js';
-import { createDebrisFlecks } from './debrisFlecks.js';
 import { createSettingsPage } from './settingsPage.js';
 import { createLocalStorm } from './supercell/stormLocal.js';
 import { createCellCloudRig } from './supercell/cellcloudrig.js';
@@ -2946,7 +2945,11 @@ const houseDestruction = createHouseDestruction({
   scene, engine: farmDestruction.engine, getTornadoes: () => tornadoes
 });
 houseDestruction.adopt(structures);
-houseDestruction.warm(3);
+{
+  // Registering a house splits its meshes and clones its materials. Do all of it now, a few houses per frame,
+  // instead of freezing a frame each time a tornado first gets near a house.
+  while (houseDestruction.warm(2) > 0) await yieldLoadingFrame('Preparing buildings...');
+}
 houseKit.hooks.onBuilt = rec => houseDestruction.adopt([rec]);   // respawned houses
 function registerTerrainFeatures() {
   const T = terrain;
@@ -7271,10 +7274,19 @@ function isVegetationPositionClear(position) {
 }
 const savedSettings = (() => { try { return JSON.parse(localStorage.getItem('gameSettings') || '{}'); } catch { return {}; } })();
 // Player-only options (this device, never networked): detail override, rain drops, vegetation, debris
-let detailOverride = [0, 1, 2, 3].includes(savedSettings.detail) ? savedSettings.detail : null;   // null = follow graphics quality
+let detailOverride = [0, 1, 2, 3].includes(savedSettings.detail) ? savedSettings.detail : 1;
 let rainDropsEnabled = savedSettings.rainDrops !== false;
-let vegetationEnabled = savedSettings.vegetation !== false;     // grass, flowers, bushes (never trees)
-let debrisEnabled = savedSettings.debris !== false;             // all destruction debris, rocks and flying debris (never poles / trees)
+let vegetationEnabled = savedSettings.vegetation === true;         // grass, flowers, bushes (never trees)
+let debrisEnabled = savedSettings.debris === true;                 // all destruction debris, rocks and flying debris (never poles / trees)
+// Player-only performance options (this device, never networked)
+let mirrorMode = ['off', 'low', 'auto'].includes(savedSettings.mirror) ? savedSettings.mirror : 'off';    // first-person rear-view mirror
+let frameCap = [0, 30, 60, 72, 90].includes(savedSettings.frameCap) ? savedSettings.frameCap : 60;      // desktop fps cap, 0 = unlimited
+let vehicleFx = ['off', 'low', 'high'].includes(savedSettings.vehicleFx) ? savedSettings.vehicleFx : 'off'; // tyre trails / spray / smoke / dust / grass tracks
+let radarRate = [10, 15, 30].includes(savedSettings.radarRate) ? savedSettings.radarRate : 30;          // storm radar refresh (Hz) while the map is closed
+let hudRate = [15, 30].includes(savedSettings.hudRate) ? savedSettings.hudRate : 30;                    // HUD + minimap refresh (Hz)
+let msaaOverride = [0, 2, 4, 8].includes(savedSettings.msaa) ? savedSettings.msaa : 2;
+let filmOverride = typeof savedSettings.film === 'boolean' ? savedSettings.film : false;
+let windDustEnabled = savedSettings.windDust !== false;
 let settingsOpen = false;
 const GRAPHICS_QUALITY = {
   low:   { maxPixelRatio: 1.5, shadows: false, shadowMapSize: 768,  shadowType: THREE.PCFSoftShadowMap, detailLevel: 0, meshRatio: 0.25, distScale: 0.5, msaa: 0, bloom: false, film: false },
@@ -7306,11 +7318,6 @@ const vegetation = createVegetation({
     ...VILLAGE_CENTERS.map(c => ({ x: c.x, z: c.z, inner: 80, outer: 180 }))
   ],
   worldBounds: WORLD_BOUNDS, maxTrees: TREE_CAP, staticWorld
-});
-const debrisFlecks = createDebrisFlecks({
-  scene, getTornadoes: () => tornadoes, getCamera: () => camera,
-  getBrightness: () => THREE.MathUtils.lerp(1, 0.25, nightFactor) * (1 - 0.3 * Math.min(1, rainStormAmount)),
-  count: IS_MOBILE ? 800 : 2800
 });
 const trees = vegetation.trees;
 const addTree = vegetation.addTree;
@@ -7775,7 +7782,7 @@ function applySceneMeshDetail(ratio) {
   updateBuildingLOD();
   updateFarmLOD();
 }
-let shadowOverride = typeof savedSettings.shadows === 'boolean' ? savedSettings.shadows : null;
+let shadowOverride = typeof savedSettings.shadows === 'boolean' ? savedSettings.shadows : true;
 function setComposerSamples(n) {
   n = Math.min(n, renderer.capabilities.maxSamples);
   // HalfFloat MSAA needs a float-renderable colour buffer, otherwise the framebuffer is incomplete (black screen)
@@ -7803,16 +7810,16 @@ function applyGraphicsQuality(quality) {
   sun.shadow.map?.dispose();
   sun.shadow.map = null;
   sun.shadow.needsUpdate = true;
-  setComposerSamples(preset.msaa);
+  setComposerSamples(msaaOverride ?? preset.msaa);
   composer.setPixelRatio(pixelRatio);
   composer.setSize(window.innerWidth, window.innerHeight);
   if (typeof groundCover !== 'undefined') groundCover.setQuality(quality);
-  filmPass.enabled = !IS_MOBILE && preset.film;
+  filmPass.enabled = !IS_MOBILE && (filmOverride ?? preset.film);
   applySceneMeshDetail(currentMeshRatio());
   if (shadowsToggle) shadowsToggle.checked = renderer.shadowMap.enabled;
 }
 const startPreset = qualityPreset();
-bloomPass.enabled = typeof savedSettings.bloom === 'boolean' ? savedSettings.bloom : (!IS_MOBILE && startPreset.bloom);
+bloomPass.enabled = typeof savedSettings.bloom === 'boolean' ? savedSettings.bloom : startPreset.bloom;
 graphicsQualitySelect.value = graphicsQuality;
 applyGraphicsQuality(graphicsQuality);
 shadowsToggle.checked = renderer.shadowMap.enabled;
@@ -7829,11 +7836,11 @@ for (const [key, input, output] of [
 }
 { const a = Number(savedSettings.ambientVolume); audioLevels.ambient = Number.isFinite(a) && savedSettings.ambientVolume !== undefined ? THREE.MathUtils.clamp(a, 0, 1) : DEFAULT_AUDIO_LEVELS.ambient; }
 applyAudioLevels();
-cameraSensitivity.value = String(THREE.MathUtils.clamp(Number(savedSettings.cameraSensitivity) || 1, 0.25, 3));
-cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`;
+cameraSensitivity.value = String(THREE.MathUtils.clamp(Number(savedSettings.cameraSensitivity) || 0.25, 0.25, 3));
+cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(2).replace(/0$/, '')}×`;
 renderDistance.value = String(renderDistanceMultiplier);
 renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
-const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, ambientVolume:audioLevels.ambient, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier, detail:detailOverride, rainDrops:rainDropsEnabled, vegetation:vegetationEnabled, debris:debrisEnabled }));
+const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, ambientVolume:audioLevels.ambient, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier, detail:detailOverride, rainDrops:rainDropsEnabled, vegetation:vegetationEnabled, debris:debrisEnabled, mirror:mirrorMode, frameCap, vehicleFx, radarRate, hudRate, msaa:msaaOverride, film:filmOverride, windDust:windDustEnabled }));
 settingsPanel.classList.add('hidden');                  // the old dropdown is replaced by the settings page
 settingsButton.addEventListener('click', () => settingsPage.toggle());
 shadowsToggle.addEventListener('change', () => {
@@ -7867,7 +7874,7 @@ graphicsQualitySelect.addEventListener('change', () => {
   applyGraphicsQuality(graphicsQuality);
   saveSettings();
 });
-cameraSensitivity.addEventListener('input', () => { cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(1)}×`; saveSettings(); });
+cameraSensitivity.addEventListener('input', () => { cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(2).replace(/0$/, '')}×`; saveSettings(); });
 renderDistance.addEventListener('input', () => {
   renderDistanceMultiplier = Number(renderDistance.value);
   renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
@@ -7900,7 +7907,6 @@ function applyWorldToggles() {
   vegetation.setGrassEnabled(vegetationEnabled && !IS_MOBILE && (graphicsQuality === 'high' || graphicsQuality === 'ultra'));
   farmDestruction.setEnabled(debrisEnabled);
   windowDrops.setEnabled(rainDropsEnabled);
-  if (!debrisEnabled) debrisFlecks.points.visible = false;
 }
 applyWorldToggles();
 
@@ -7911,7 +7917,9 @@ const settingsPage = createSettingsPage({
     bloom: bloomPass.enabled, shadows: renderer.shadowMap.enabled,
     rainDrops: rainDropsEnabled, vegetation: vegetationEnabled, debris: debrisEnabled,
     renderDistance: renderDistanceMultiplier, sensitivity: Number(cameraSensitivity.value),
-    volumes: { ...audioLevels }
+    volumes: { ...audioLevels },
+    mirror: mirrorMode, frameCap, vehicleFx, radarRate, hudRate, windDust: windDustEnabled, mobile: IS_MOBILE,
+    msaa: msaaOverride ?? 'auto', film: filmOverride === null ? 'auto' : filmOverride ? 'on' : 'off'
   }),
   actions: {
     setQuality: (q) => { graphicsQualitySelect.value = q; fire(graphicsQualitySelect, 'change'); applyWorldToggles(); },
@@ -7928,6 +7936,14 @@ const settingsPage = createSettingsPage({
       if (input) { input.value = String(Math.round(v * 100)); fire(input, 'input'); }
       else { audioLevels[key] = v; applyAudioLevels(); saveSettings(); }
     },
+    setMirror: (m) => { mirrorMode = m; saveSettings(); },
+    setFrameCap: (v) => { frameCap = Number(v); if (!IS_MOBILE) frameInterval = frameCap ? 1000 / frameCap : 0; saveSettings(); },
+    setVehicleFx: (l) => { setVehicleFxLevel(l); saveSettings(); },
+    setRadarRate: (v) => { radarRate = Number(v); saveSettings(); },
+    setHudRate: (v) => { hudRate = Number(v); saveSettings(); },
+    setWindDust: (on) => { windDustEnabled = on; saveSettings(); },
+    setMsaa: (v) => { msaaOverride = v === 'auto' ? null : Number(v); setComposerSamples(msaaOverride ?? qualityPreset().msaa); saveSettings(); },
+    setFilm: (v) => { filmOverride = v === 'auto' ? null : v === 'on'; filmPass.enabled = !IS_MOBILE && (filmOverride ?? qualityPreset().film); saveSettings(); },
     logout: logoutFlow,
     deleteAccount: deleteAccountFlow
   },
@@ -9874,7 +9890,7 @@ const MAX_CAMERA_DISTANCE = 35;
 const ZOOM_SPEED = 0.05;
 let shadowRefreshTimer = 0;
 let lodTimer = 0;
-const SHADOW_REFRESH_INTERVAL = 1 / 45;
+let shadowRefreshInterval = 1 / 45;
 window.addEventListener('wheel', (event) => {
   cameraDistance += event.deltaY * ZOOM_SPEED;
   cameraDistance = THREE.MathUtils.clamp(cameraDistance,MIN_CAMERA_DISTANCE,MAX_CAMERA_DISTANCE);
@@ -10319,10 +10335,10 @@ function mountDevGiftPanel(){
 }
 if (DEV_UID_ALLOWLIST.includes(userId)) mountDevGiftPanel();
 // ---------- adaptive resolution + frame cap ----------
-const PR_STEPS = [1, 1.25, 1.5, 2];
-let frameInterval = IS_MOBILE ? 1000 / 60 : 0;   // ms between rendered frames (0 = vsync)
+const PR_STEPS = IS_MOBILE ? [1, 1.25, 1.5, 2] : [0.6, 0.75, 1, 1.25, 1.5, 2];
+let frameInterval = IS_MOBILE ? 1000 / 60 : (frameCap ? 1000 / frameCap : 0);   // ms between rendered frames (0 = vsync)
 let lastFrameTime = 0;
-const adaptive = { on: IS_MOBILE, warm: 4, sum: 0, frames: 0, good: 0, level: -1 };
+const adaptive = { on: true, warm: 4, sum: 0, frames: 0, good: 0, needGood: 3, level: -1 };
 function basePixelRatio() {
   const preset = qualityPreset();
   const dpr = window.devicePixelRatio || 1;
@@ -10341,12 +10357,19 @@ function setRenderScale(pr) {
   composer.setSize(window.innerWidth, window.innerHeight);
 }
 function adaptiveTick(rawDt) {
-  if (!adaptive.on || rawDt > 0.5) return;          // ignore tab-switch gaps
+  if (!adaptive.on || rawDt > (IS_MOBILE ? 0.5 : 0.1)) return;   // ignore tab-switch gaps (and, on desktop, one-off hitches)
+  if (!IS_MOBILE && (graphicsQuality === 'high' || graphicsQuality === 'ultra')) {
+    // The player picked a high-quality preset: never trade resolution for speed there.
+    if (adaptivePR !== Infinity) { adaptive.level = -1; adaptive.needGood = 3; setRenderScale(Infinity); }
+    adaptive.sum = 0; adaptive.frames = 0;
+    return;
+  }
   if (adaptive.warm > 0) { adaptive.warm -= rawDt; return; }
   adaptive.sum += rawDt; adaptive.frames++;
   if (adaptive.sum < 2) return;                      // evaluate every 2 s
   const avg = adaptive.sum / adaptive.frames * 1000;
   adaptive.sum = 0; adaptive.frames = 0;
+  if (!IS_MOBILE) shadowRefreshInterval = avg > 24 ? 1 / 20 : avg > 18.5 ? 1 / 30 : 1 / 45;   // shadow pass is a second scene render
   const base = basePixelRatio();
   const steps = PR_STEPS.filter(s => s < base - 1e-6);
   steps.push(base);
@@ -10354,15 +10377,50 @@ function adaptiveTick(rawDt) {
   const budget = frameInterval > 25 ? 33.3 : 16.7;
   if (avg > budget * 1.25) {
     adaptive.good = 0;
-    if (frameInterval < 25) frameInterval = 1000 / 30;      // 1st: cap at 30 fps
-    else if (adaptive.level > 0) setRenderScale(steps[--adaptive.level]);  // 2nd: lower res
+    if (IS_MOBILE && frameInterval < 25) frameInterval = 1000 / 30;      // mobile 1st: cap at 30 fps
+    else if (adaptive.level > 0) {                                        // lower res
+      setRenderScale(steps[--adaptive.level]);
+      if (!IS_MOBILE) adaptive.needGood = Math.min(adaptive.needGood * 2, 30);   // desktop: climb back slowly, no resize ping-pong
+    }
   }
   else if (avg < budget * 1.1) {                   // headroom: climb back slowly
-    if (++adaptive.good >= 3 && adaptive.level < steps.length - 1) { adaptive.good = 0; setRenderScale(steps[++adaptive.level]); }
+    if (++adaptive.good >= adaptive.needGood && adaptive.level < steps.length - 1) { adaptive.good = 0; setRenderScale(steps[++adaptive.level]); }
   } else adaptive.good = 0;
 }
+try {   // shows in the console which GPU the browser really picked (hybrid laptops often fall back to the integrated one)
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'unknown';
+  console.info('[gpu]', gpu);
+  if (!IS_MOBILE && /intel|uhd|iris|basic render|swiftshader|llvmpipe/i.test(gpu))
+    console.warn('[gpu] The game is running on a weak or software GPU. Set the browser to "High performance" in Windows Settings > System > Display > Graphics.');
+} catch {}
 const _cloudCells = [];
 let mirrorFrameMs = 16;
+// ---------- vehicle effects level: tyre trails, spray, smoke, dust, grass tracks (visual only) ----------
+let vehicleFxDt = 0, vehicleFxSkip = false;
+function vehicleFxTick(dt) {
+  if (vehicleFx === 'off') return;
+  if (vehicleFx === 'low') {                       // half rate, with the skipped time carried over
+    vehicleFxDt += dt;
+    vehicleFxSkip = !vehicleFxSkip;
+    if (vehicleFxSkip) return;
+    dt = vehicleFxDt; vehicleFxDt = 0;
+  }
+  updateTireWaterSpray(dt);
+  updateTireTrails(dt);
+  updateVehicleSmoke(dt);
+  updateTireSmoke(dt);
+  updateWheelDust(dt);
+  stampGrassTracks();
+}
+function setVehicleFxLevel(level) {
+  vehicleFx = level;
+  if (level !== 'off') return;
+  for (const p of vehicleSmokeParticles) { scene.remove(p.mesh); p.mesh.material.dispose(); }
+  vehicleSmokeParticles.length = 0;
+  tireWaterDropMesh.visible = false;
+}
 const perf = createPerfMonitor({
   renderer,
   scene,
@@ -10374,15 +10432,37 @@ const perf = createPerfMonitor({
     firstPerson,
   }),
 });
+// ---------- pooled spot lights only exist in the shaders when they are needed ----------
+// Every visible light is evaluated for every lit pixel even at intensity 0. The 8 street-lamp and 4 beacon spots
+// do nothing in clear daylight, so they are taken out of the shaders then. Only two light layouts ever exist
+// and warmGraphics() compiles both, so switching is a program lookup, not a compile.
+let poolLightsActive = true;
+function setPoolLightsActive(on) {
+  if (on === poolLightsActive) return;
+  poolLightsActive = on;
+  for (const spot of streetLampLightPool) spot.visible = on;
+  for (const spot of rotatingBeaconSpots) spot.visible = on;
+}
+function updatePoolLightGate() {
+  const dark = nightFactor > 0.02 || supFog > 0.35 || rainAmount > 0.45;
+  const bright = nightFactor < 0.005 && supFog < 0.25 && rainAmount < 0.3;
+  if (dark) setPoolLightsActive(true);
+  else if (bright) setPoolLightsActive(false);
+}
 function animate() {
   const now = performance.now();
   requestAnimationFrame(animate);
-  if (frameInterval && now - lastFrameTime < frameInterval - 1) return;
-  lastFrameTime = now;
+  if (frameInterval) {
+    const elapsed = now - lastFrameTime;
+    if (elapsed < frameInterval - 1) return;
+    // keep the pacing locked to the cap instead of drifting, so 60 fps really is 60 fps
+    lastFrameTime = elapsed >= frameInterval ? now - (elapsed % frameInterval) : now;
+  } else lastFrameTime = now;
   const rawDt = clock.getDelta();
   const dt = Math.min(rawDt, 0.05);
   adaptiveTick(rawDt);
   perf.begin(rawDt * 1000);
+  updatePoolLightGate();
 
   // ---- tower beacons ----
   for (const beacon of towerBeacons) {
@@ -10484,13 +10564,8 @@ function animate() {
   updateWindshieldCrack(dt);
   fuelSystem.update(dt);
   updateRoadTireSuspension(dt);
-  updateTireWaterSpray(dt);
-  updateTireTrails(dt);
-  updateVehicleSmoke(dt);
-  updateTireSmoke(dt);
+  vehicleFxTick(dt);
   updateScreechAudio(dt);
-  updateWheelDust(dt);
-  stampGrassTracks();
 
   perf.mark('vehicle+fx');
   // ---- world ----
@@ -10515,7 +10590,7 @@ function animate() {
   updateSplashes(dt);
   if (rainDropsEnabled) windowDrops.update(dt, getWindowRainIntensity());
   const ds = getTornadoDustState();
-  windDust.update(dt, ds.intensity, ds.wind, hpTornadoFog);
+  if (windDustEnabled) windDust.update(dt, ds.intensity, ds.wind, hpTornadoFog); else windDust.update(dt, 0, ds.wind, 0);
   updateDayNightCycle(dt);
   updateStarTwinkle(clock.elapsedTime);
   updateWeather(dt);
@@ -10523,7 +10598,6 @@ function animate() {
   if (wetEnvTarget && skyEnvTimer > (IS_MOBILE ? 15 : 2)) { skyEnvTimer = 0; refreshSkyEnvironment(); }
   updateWindAudio(dt);
   vegetation.update(dt);
-  if (debrisEnabled) debrisFlecks.update(dt, currentMeshRatio()); else debrisFlecks.points.visible = false;
   updateProbes(dt);
   syncServerTornadoes(dt);
 
@@ -10546,15 +10620,16 @@ function animate() {
   perf.mark('clouds+remote');
   // ---- UI ----
   uiUpdateAccumulator += dt;
-  if (uiUpdateAccumulator >= UI_UPDATE_INTERVAL) {
+  if (uiUpdateAccumulator >= (IS_MOBILE ? UI_UPDATE_INTERVAL : 1 / hudRate)) {
     uiUpdateAccumulator = 0;
     updateHUD();
     updateMinimap();
   }
   radarUpdateAccumulator += dt;
-  if (radarUpdateAccumulator >= RADAR_UPDATE_INTERVAL) {
+  const radarStep = (IS_MOBILE || stormRadar.isOpen() || (firstPerson && activeCockpit() === radarCockpit)) ? RADAR_UPDATE_INTERVAL : 1 / radarRate;
+  if (radarUpdateAccumulator >= radarStep) {
     const radarDt = radarUpdateAccumulator;
-    radarUpdateAccumulator %= RADAR_UPDATE_INTERVAL;
+    radarUpdateAccumulator %= radarStep;
     stormRadar.update(radarDt);
   }
 
@@ -10565,7 +10640,7 @@ function animate() {
     // Spend the mirror's extra scene render only when there is headroom: every frame when fast,
     // every 2nd / 3rd frame when the game is already struggling.
     mirrorFrameMs += (Math.min(rawDt * 1000, 100) - mirrorFrameMs) * 0.1;
-    const mirrorEvery = IS_MOBILE ? 3 : mirrorFrameMs < 14 ? 1 : mirrorFrameMs < 24 ? 2 : 3;
+    const mirrorEvery = mirrorMode === 'off' ? 0 : mirrorMode === 'low' ? 3 : IS_MOBILE ? 3 : mirrorFrameMs < 14 ? 1 : mirrorFrameMs < 24 ? 2 : 3;   // 0 = mirror off
     groundCover.setMirrorPass?.(true);
     activeCockpit().renderMirror(renderer, scene, vehicleGroup, mirrorEvery);
     groundCover.setMirrorPass?.(false);
@@ -10573,8 +10648,8 @@ function animate() {
   perf.mark('mirror');
   if (renderer.shadowMap.enabled) {
     shadowRefreshTimer += dt;
-    if (shadowRefreshTimer >= SHADOW_REFRESH_INTERVAL) {
-      shadowRefreshTimer %= SHADOW_REFRESH_INTERVAL;
+    if (shadowRefreshTimer >= shadowRefreshInterval) {
+      shadowRefreshTimer %= shadowRefreshInterval;
       renderer.shadowMap.needsUpdate = true;
     }
   }
@@ -10648,9 +10723,33 @@ async function warmGraphics() {
     primeWetEnv();
     scene.updateMatrixWorld(true);
     camera.updateMatrixWorld(true);
-    await renderer.compileAsync(scene, camera);
+    // Shader programs are keyed on the render target they are built for. The game draws into the composer's
+    // half-float target (linear output, no tone mapping), so compiling against the canvas builds variants that
+    // are never used and leaves the real ones to compile in the middle of play.
+    const compileForComposer = async () => {
+      const previousTarget = renderer.getRenderTarget();
+      renderer.setRenderTarget(composer.renderTarget1);
+      try { await renderer.compileAsync(scene, camera); }
+      finally { renderer.setRenderTarget(previousTarget); }
+    };
+    // Both light layouts (pool spots on / off) are compiled here so switching between them later is free.
+    setPoolLightsActive(true);
+    await compileForComposer();
+    setPoolLightsActive(false);
+    await compileForComposer();
     renderer.shadowMap.needsUpdate = true;
-    composer.render();
+    // Draw every visible object once, ignoring the camera frustum, so geometry, textures and instance buffers
+    // are uploaded to the GPU now rather than the first time something comes into view.
+    const wasCulled = [];
+    scene.traverse(object => {
+      if (object.frustumCulled && (object.isMesh || object.isPoints || object.isLine || object.isSprite)) {
+        object.frustumCulled = false;
+        wasCulled.push(object);
+      }
+    });
+    try { composer.render(); }
+    finally { for (const object of wasCulled) object.frustumCulled = true; }
+    updatePoolLightGate();
   } finally {
     audioUnlocked = audioWas;
     for (const [object, visible] of vehicleVisibility) object.visible = visible;

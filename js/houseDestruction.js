@@ -422,6 +422,7 @@ export function createHouseDestruction({ scene, engine, getTornadoes }) {
   function warm(n = 3) {                   // compile the patched shaders during the loading screen
     let k = 0;
     for (const r of houses) { if (k >= n) break; if (!r.reg) { register(r); k++; } }
+    return k;
   }
   function update(dt) {
     regBudget = 1;

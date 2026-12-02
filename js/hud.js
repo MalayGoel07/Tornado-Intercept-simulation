@@ -568,13 +568,13 @@ const HTML = String.raw`
       <section id="settingsPanel" class="plate hidden" aria-label="Settings">
         <div class="setting-row"><label for="graphicsQuality"><span>Graphics quality</span></label><select id="graphicsQuality" aria-label="Graphics quality"><option value="low">Low</option><option value="mid">Mid</option><option value="high">High</option><option value="ultra">Ultra</option></select></div>
 <div class="setting-row"><label for="detailLevel"><span>Detail level</span></label><select id="detailLevel" aria-label="Detail level"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option></select></div>
-        <label><span>Shadows</span><input id="shadowsToggle" type="checkbox" checked></label>
-        <label><span>Bloom</span><input id="bloomToggle" type="checkbox" checked></label>
-        <div class="setting-row"><label for="masterVolume"><span>Master volume</span><span id="masterVolumeValue">20%</span></label><input id="masterVolume" type="range" min="0" max="100" step="1" value="20"></div>
-        <div class="setting-row"><label for="vehicleVolume"><span>Vehicle volume</span><span id="vehicleVolumeValue">25%</span></label><input id="vehicleVolume" type="range" min="0" max="100" step="1" value="25"></div>
-        <div class="setting-row"><label for="tornadoVolume"><span>Tornado volume</span><span id="tornadoVolumeValue">35%</span></label><input id="tornadoVolume" type="range" min="0" max="100" step="1" value="35"></div>
-        <div class="setting-row"><label for="cameraSensitivity"><span>Camera sensitivity</span><span id="cameraSensitivityValue">1.0×</span></label><input id="cameraSensitivity" type="range" min="0.25" max="3" step="0.05" value="1"></div>
-        <div class="setting-row"><label for="renderDistance"><span>Render distance</span><span id="renderDistanceValue">1.0×</span></label><input id="renderDistance" type="range" min="0.5" max="2" step="0.1" value="1" aria-label="Render distance"></div>
+        <label><span>Shadows</span><input id="shadowsToggle" type="checkbox"></label>
+        <label><span>Bloom</span><input id="bloomToggle" type="checkbox"></label>
+        <div class="setting-row"><label for="masterVolume"><span>Master volume</span><span id="masterVolumeValue">0%</span></label><input id="masterVolume" type="range" min="0" max="100" step="1" value="0"></div>
+        <div class="setting-row"><label for="vehicleVolume"><span>Vehicle volume</span><span id="vehicleVolumeValue">0%</span></label><input id="vehicleVolume" type="range" min="0" max="100" step="1" value="0"></div>
+        <div class="setting-row"><label for="tornadoVolume"><span>Tornado volume</span><span id="tornadoVolumeValue">0%</span></label><input id="tornadoVolume" type="range" min="0" max="100" step="1" value="0"></div>
+        <div class="setting-row"><label for="cameraSensitivity"><span>Camera sensitivity</span><span id="cameraSensitivityValue">0.25×</span></label><input id="cameraSensitivity" type="range" min="0.25" max="3" step="0.05" value="0.25"></div>
+        <div class="setting-row"><label for="renderDistance"><span>Render distance</span><span id="renderDistanceValue">0.5×</span></label><input id="renderDistance" type="range" min="0.5" max="2" step="0.1" value="0.5" aria-label="Render distance"></div>
         <button id="deleteAccountButton" type="button">Delete account</button>
       </section>
     </nav>

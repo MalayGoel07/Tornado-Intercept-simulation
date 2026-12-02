@@ -1057,10 +1057,22 @@ export function createCockpit({ minimapCanvas, isMobile = false, dropsCanvas = n
 
   const _mPos = new THREE.Vector3(), _mLook = new THREE.Vector3(), _mUp = new THREE.Vector3(0, 1, 0);
   let mirrorFrame = 0;
-  function renderMirror(renderer, scene, vehicleGroup) {
+  let mirrorBlank = false;
+  function renderMirror(renderer, scene, vehicleGroup, every = 1) {
     if (!body.visible) return;
+    if (every === 0) {                         // mirror switched off: show a dark glass once, then do nothing
+      if (!mirrorBlank) {
+        mirrorBlank = true;
+        const prevColor = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha(), prevTarget = renderer.getRenderTarget();
+        renderer.setClearColor(0x15191c, 1); renderer.setRenderTarget(mirrorRT); renderer.clear();
+        renderer.setRenderTarget(prevTarget); renderer.setClearColor(prevColor, prevAlpha);
+      }
+      return;
+    }
+    mirrorBlank = false;
     mirrorFrame++;
-    if (isMobile && mirrorFrame % 3 !== 0) return;
+    const n = isMobile ? Math.max(3, every) : every;
+    if (n > 1 && mirrorFrame % n !== 0) return;
     group.updateMatrixWorld(true);
     mirrorGlass.getWorldPosition(_mPos);
     _mLook.set(mirror.position.x, 0.25, 10).applyMatrix4(group.matrixWorld);
