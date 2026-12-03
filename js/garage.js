@@ -544,5 +544,27 @@ export function createGarage(cfg) {
 
   function toggle() { if (isOpen) close(); else open(); }
 
-  return { open, close, toggle, refresh, isOpen: () => isOpen, redeemSlot: $('.gx-redeem') };
+  // The garage draws with its own WebGL renderer (a second GL context). Creating it, compiling its shaders and
+  // uploading the first model all used to happen on the first click on GARAGE, which froze the game for a moment.
+  // Call this once while the loading screen is still up: it builds the renderer, builds the equipped vehicle's
+  // preview, compiles its shaders and draws it once off screen. Opening the garage later just reuses all of that.
+  async function prewarm() {
+    if (renderer || isOpen) return;
+    try {
+      initGL();
+      const e = getEntry(getCurrentTier());
+      setShown(e);
+      renderer.setPixelRatio(1);
+      renderer.setSize(THUMB_W, THUMB_H, false);
+      frame(e, THUMB_W / THUMB_H, 0.2, 1);
+      scene.updateMatrixWorld(true);
+      await renderer.compileAsync(scene, camera);
+      renderer.render(scene, camera);          // uploads geometry and textures
+      setShown(null);                          // open() picks the preview to show
+    } catch (err) {
+      console.warn('Garage prewarm skipped:', err);
+    }
+  }
+
+  return { open, close, toggle, refresh, prewarm, isOpen: () => isOpen, redeemSlot: $('.gx-redeem') };
 }

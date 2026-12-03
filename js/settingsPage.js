@@ -71,6 +71,13 @@ const CSS = String.raw`
 .st-desc p { margin: 0 0 10px; font: 500 16px/1.35 'Barlow', 'Segoe UI', Arial, sans-serif; letter-spacing: 0; color: #bdbdb7; }
 .st-desc .st-tag { display: inline-block; margin-top: 4px; padding: 2px 8px; font-weight: 700; font-size: 13px; letter-spacing: .12em; background: #2c2c2a; color: var(--acc); }
 
+.st-busy { position: absolute; left: 50%; bottom: calc(9px + var(--sa-b)); transform: translateX(-50%); z-index: 2; display: none; align-items: center; gap: 12px;
+  padding: 8px 20px 7px 16px; background: rgba(5,5,5,.94); border: 1px solid #3a3a37; border-left: 4px solid var(--acc); pointer-events: none;
+  font-weight: 700; font-size: 15px; letter-spacing: .16em; color: #f3f3ee; white-space: nowrap; }
+.st-busy.on { display: flex; }
+.st-spin { flex: none; width: 18px; height: 18px; border: 3px solid #4a4a47; border-top-color: var(--acc); border-radius: 50%; animation: st-spin .8s linear infinite; }
+@keyframes st-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .st-spin { animation-duration: 2.4s; } }
 .st-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 0 calc(34px + var(--sa-r)) var(--sa-b) calc(34px + var(--sa-l)); background: #050505; border-top: 1px solid #1b1b1a; }
 .st-hint { display: flex; align-items: center; gap: 22px; font-weight: 700; letter-spacing: .14em; }
 .st-hint span { display: inline-flex; align-items: center; gap: 10px; }
@@ -87,6 +94,7 @@ const CSS = String.raw`
   .st-desc h2 { font-size: 18px; margin-bottom: 4px; } .st-desc p { font-size: 14px; margin-bottom: 4px; }
   .st-row { grid-template-columns: minmax(0, 1fr) minmax(0, 52%); min-height: 46px; }
   .st-hint .st-keys { display: none; }
+  .st-busy { bottom: calc(54px + var(--sa-b)); }
   .st-foot { min-height: 44px; padding-left: calc(14px + var(--sa-l)); padding-right: calc(14px + var(--sa-r)); }
 }
 @media (max-height: 520px) { .st-head { min-height: 52px; } .st-desc { display: none; } }
@@ -178,12 +186,45 @@ export function createSettingsPage({ getState, actions, onOpen = () => {}, onClo
     <footer class="st-foot">
       <div class="st-hint"><span><b class="st-kbd">Esc</b> CLOSE</span></div>
       <div class="st-hint"><span class="st-keys"><b class="st-kbd">Q</b><b class="st-kbd">E</b> CATEGORY</span><span><b class="st-kbd">\u25c0 \u25b6</b> CHANGE</span></div>
-    </footer>`;
+    </footer>
+    <div class="st-busy" role="status" aria-live="polite"><span class="st-spin" aria-hidden="true"></span><span>APPLYING SETTINGS\u2026</span></div>`;
   document.body.appendChild(root);
 
   const catsEl = root.querySelector('.st-cats'), listEl = root.querySelector('.st-list'), tabEl = root.querySelector('[data-tab]');
   const descTitle = root.querySelector('.st-desc h2'), descText = root.querySelector('.st-desc p');
   catsEl.innerHTML = CATEGORIES.map((c, i) => `<button type="button" class="st-cat" role="tab" data-cat="${i}" aria-selected="false">${c.label}</button>`).join('');
+
+  const busyEl = root.querySelector('.st-busy');
+  // Settings whose change does real work (shadow map, render targets, mesh swaps, shader programs). They get the
+  // "applying" indicator; cheap ones (sliders, rates, volumes) apply instantly and never flash it.
+  const HEAVY = new Set(['quality', 'detail', 'shadows', 'msaa', 'vegetation', 'debris']);
+  const MIN_BUSY_MS = 500;                       // never flash the indicator for a blink
+  let busyCount = 0, busyShownAt = 0, busyHideTimer = 0, heavyPending = false;
+  // Counted, so the page and the game can both hold it open (the game keeps it on while shaders rebuild).
+  function setBusy(on) {
+    if (on) {
+      busyCount++;
+      clearTimeout(busyHideTimer);
+      if (busyCount === 1) { busyShownAt = performance.now(); busyEl.classList.add('on'); }
+    } else if (busyCount > 0 && --busyCount === 0) {
+      const wait = Math.max(0, MIN_BUSY_MS - (performance.now() - busyShownAt));
+      busyHideTimer = setTimeout(() => { if (busyCount === 0) busyEl.classList.remove('on'); }, wait);
+    }
+  }
+  // Show the indicator first and let it paint, then run the blocking work. The spinner animates on the compositor,
+  // so it keeps turning even while the main thread is busy.
+  function runHeavy(fn) {
+    heavyPending = true;
+    setBusy(true);
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      try { fn(); } finally { heavyPending = false; paintAll(); setBusy(false); }
+    };
+    requestAnimationFrame(() => requestAnimationFrame(go));
+    setTimeout(go, 250);                          // rAF does not fire in a hidden tab
+  }
 
   let cat = 0, sel = 0, rows = [];   // rows = visible rows of the current category: { def, el }
   const memory = CATEGORIES.map(() => 0);
@@ -268,7 +309,8 @@ export function createSettingsPage({ getState, actions, onOpen = () => {}, onClo
   function setChoice(r, n) {
     const def = r.def;
     const next = Math.max(0, Math.min(def.opts.length - 1, n));
-    if (next === optIndex(def, getState())) return;
+    if (heavyPending || next === optIndex(def, getState())) return;     // ignore clicks while a heavy change is applying
+    if (HEAVY.has(def.id)) { runHeavy(() => def.set(actions, def.opts[next][0])); return; }
     def.set(actions, def.opts[next][0]);
     paintAll();
   }
@@ -362,5 +404,5 @@ export function createSettingsPage({ getState, actions, onOpen = () => {}, onClo
     root.classList.remove('open');
     onClose();
   }
-  return { open, close, toggle: () => (isOpen ? close() : open()), isOpen: () => isOpen, refresh: () => { if (isOpen) paintAll(); } };
+  return { open, close, toggle: () => (isOpen ? close() : open()), isOpen: () => isOpen, setBusy, refresh: () => { if (isOpen) paintAll(); } };
 }

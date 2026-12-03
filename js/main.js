@@ -566,6 +566,13 @@ class GaplessDrivingLoop {
       .then(buffer => { this.buffer = buffer; })
       .catch(error => console.warn('Could not load driving audio:', error));
   }
+  // The context is created at load, before any user gesture, so it starts suspended. Waking the audio device for the
+  // first time on the first drive start was a likely cause of the hitch on the first move; wake it on the first
+  // key press / click instead, which always happens earlier (engine start, menus, login).
+  prime() {
+    if (this.fallback || !this.context || this.context.state !== 'suspended') return;
+    this.context.resume().catch(() => {});
+  }
   get volume() { return this.fallback ? this.fallback.volume : this._volume; }
   set volume(value) {
     if (this.fallback) this.fallback.volume = value;
@@ -618,6 +625,14 @@ class GaplessDrivingLoop {
   }
 }
 const drivingSound = new GaplessDrivingLoop('../audio/car_driving.wav?v=2');
+{
+  const GESTURES = ['pointerdown', 'keydown', 'touchstart'];
+  const primeAudio = () => {
+    drivingSound.prime?.();
+    for (const type of GESTURES) window.removeEventListener(type, primeAudio, true);
+  };
+  for (const type of GESTURES) window.addEventListener(type, primeAudio, { capture: true, passive: true });
+}
 function setDrivingBaseVolume(volume) {
   drivingBaseVolume = volume;
   drivingSound.volume = volume * audioLevel('vehicle');
@@ -7783,6 +7798,53 @@ function applySceneMeshDetail(ratio) {
   updateFarmLOD();
 }
 let shadowOverride = typeof savedSettings.shadows === 'boolean' ? savedSettings.shadows : true;
+// ---------- shader rebuild after a setting changes the shader layout ----------
+// renderer.shadowMap.enabled/type are baked into every shader program, so changing them invalidates all of them.
+// Before, every material was flagged and the programs rebuilt synchronously on the next rendered frame: a multi-second
+// freeze right after closing the menu. Now they are rebuilt in the background while the settings page is still open
+// (the game does not render then), and the page shows its "Applying settings" indicator until it is done.
+// Settings that do not touch the shader layout (quality tiers with the same shadow type, MSAA, detail...) skip it.
+let graphicsWarmed = false;                 // set once warmGraphics() has compiled everything the first time
+let shaderStateKeyApplied = '';
+let shaderRebuilding = false, shaderRebuildAgain = false;
+let setSettingsBusy = () => {};             // wired to the settings page once it exists
+const shaderStateKey = () => `${renderer.shadowMap.enabled}|${renderer.shadowMap.type}`;
+function compileSceneForComposer() {
+  // Programs are keyed on the render target, so compile against the composer's half-float target (what the game draws into).
+  // The target only has to be bound for the synchronous part of compileAsync(); the rest is polling.
+  const previousTarget = renderer.getRenderTarget();
+  renderer.setRenderTarget(composer.renderTarget1);
+  try { return renderer.compileAsync(scene, camera); }
+  finally { renderer.setRenderTarget(previousTarget); }
+}
+async function rebuildShaderPrograms() {
+  if (!graphicsWarmed) return;              // before the first warm-up nothing is compiled yet, so there is nothing to rebuild
+  if (shaderRebuilding) { shaderRebuildAgain = true; return; }
+  shaderRebuilding = true;
+  setSettingsBusy(true);
+  const layoutWas = poolLightsActive;
+  try {
+    do {
+      shaderRebuildAgain = false;
+      const key = shaderStateKey();
+      if (key === shaderStateKeyApplied) continue;
+      shaderStateKeyApplied = key;
+      scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
+      // both pool-light layouts, like warmGraphics(), so dusk / rain never compiles in the middle of play
+      for (const layout of [layoutWas, !layoutWas]) {
+        setPoolLightsActive(layout);
+        await Promise.race([compileSceneForComposer(), new Promise(resolve => setTimeout(resolve, 10000))]);
+      }
+    } while (shaderRebuildAgain);
+  } catch (error) {
+    console.warn('Shader rebuild failed:', error);
+  } finally {
+    shaderRebuilding = false;
+    setPoolLightsActive(layoutWas);
+    updatePoolLightGate();
+    setSettingsBusy(false);
+  }
+}
 function setComposerSamples(n) {
   n = Math.min(n, renderer.capabilities.maxSamples);
   // HalfFloat MSAA needs a float-renderable colour buffer, otherwise the framebuffer is incomplete (black screen)
@@ -7804,8 +7866,8 @@ function applyGraphicsQuality(quality) {
   renderer.shadowMap.enabled = shadowOverride === null ? preset.shadows : shadowOverride;
   renderer.shadowMap.type = preset.shadowType;
   renderer.shadowMap.needsUpdate = true;
-  // ShadowMap.enabled/type are baked into shader programs; force recompile of all materials.
-  scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); });
+  // ShadowMap.enabled/type are baked into shader programs: rebuild them in the background (no-op if unchanged).
+  rebuildShaderPrograms();
   sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
   sun.shadow.map?.dispose();
   sun.shadow.map = null;
@@ -7847,8 +7909,8 @@ shadowsToggle.addEventListener('change', () => {
   shadowOverride = shadowsToggle.checked;
   renderer.shadowMap.enabled = shadowsToggle.checked;
   renderer.shadowMap.needsUpdate = true;
-  // ShadowMap.enabled/type are baked into shader programs; force recompile of all materials.
-  scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); });
+  // ShadowMap.enabled/type are baked into shader programs: rebuild them in the background (no-op if unchanged).
+  rebuildShaderPrograms();
   sun.shadow.needsUpdate = true;
   saveSettings();
 });
@@ -7950,6 +8012,7 @@ const settingsPage = createSettingsPage({
   onOpen: () => { settingsOpen = true; settingsButton.setAttribute('aria-expanded', 'true'); },
   onClose: () => { settingsOpen = false; settingsButton.setAttribute('aria-expanded', 'false'); }
 });
+setSettingsBusy = (on) => settingsPage.setBusy(on);
 
 fullscreenButton.addEventListener('click', async () => {
   try {
@@ -10444,6 +10507,7 @@ function setPoolLightsActive(on) {
   for (const spot of rotatingBeaconSpots) spot.visible = on;
 }
 function updatePoolLightGate() {
+  if (shaderRebuilding) return;             // rebuildShaderPrograms() owns the light layout while it compiles both
   const dark = nightFactor > 0.02 || supFog > 0.35 || rainAmount > 0.45;
   const bright = nightFactor < 0.005 && supFog < 0.25 && rainAmount < 0.3;
   if (dark) setPoolLightsActive(true);
@@ -10716,7 +10780,13 @@ async function warmGraphics() {
     addExtra(standard);
 
     rainGroup.visible = true;
-    vehicleGroup.traverse(object => {
+    // Force EVERYTHING visible for the warm-up, not just the vehicle. renderer.compileAsync() and the draw below
+    // both skip invisible objects, so anything the game keeps hidden at load (far-LOD swaps, the first-person
+    // cockpit, damage stages, other vehicle tiers) was never compiled or uploaded and caused a freeze the first
+    // time it appeared. Lights are skipped on purpose: their visibility decides the shader light layout, and the
+    // pool-light on/off layouts are handled explicitly below. Original visibility is restored in `finally`.
+    scene.traverse(object => {
+      if (object.isLight) return;
       vehicleVisibility.push([object, object.visible]);
       object.visible = true;
     });
@@ -10786,6 +10856,10 @@ if (playerSaveLoaded) {
   try {
     vegetation.update(0);
     await warmGraphics();
+    graphicsWarmed = true;
+    shaderStateKeyApplied = shaderStateKey();
+    await yieldLoadingFrame('Preparing the garage...');
+    await garage.prewarm();                    // second WebGL context + first preview, so the first GARAGE click does not stall
   } catch (error) {
     console.error('Could not prepare game graphics:', error);
     gameLoadingMessage.textContent = 'Graphics setup failed. Please refresh to try again.';
