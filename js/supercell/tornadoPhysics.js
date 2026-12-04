@@ -64,9 +64,9 @@ export const VEHICLE_PHYSICS = [
     anchor: { type: 'spikes', n: 2, hold: 4.2, pull: 0.7, contact: 0.55, spread: 0.25, slipFrac: 0.45, failScale: 0.35, baseMul: 1.6 },
     liftMul: 0.85, dragMul: 0.95 },
   // 6 Dow-6
-  { name: 'Dow-6', mass: 8000, L: 8.9, W: 2.9, H: 3.4, cgH: 1.5, cpH: 1.9, Af: 8, As: 24, Ap: 24,
+  { name: 'Dow-6', mass: 12000, L: 8.9, W: 2.9, H: 3.4, cgH: 1.5, cpH: 1.9, Af: 8, As: 24, Ap: 24,
     CdF: 0.70, CdS: 1.30, CdV: 6.40, Cl: 0.30, armor: { thr: 3000, perHP: 7000 }, impact: { e0: 18, perHP: 2.5 },
-    anchor: { type: 'pads', n: 4, hold: 0.60, pull: 0.0, contact: 0.78, spread: 0.08, slipFrac: 0.85, failScale: 0.8, baseMul: 1.6 } },
+    anchor: { type: 'pads', n: 4, hold: 0.60, pull: 0.1, contact: 0.78, spread: 0.08, slipFrac: 0.80, failScale: 0.8, baseMul: 1.6 } },
   // 7 DIV
   { name: 'DIV', mass: 30800, L: 6.4, W: 2.5, H: 2.2, cgH: 0.95, cpH: 1.0, Af: 5.0, As: 12, Ap: 15.5,
     CdF: 0.55, CdS: 1.30, CdV: 1.2, Cl: 0.02, armor: { thr: 250000, perHP: 800000 }, impact: { e0: 40, perHP: 14 },
@@ -77,7 +77,7 @@ export const VEHICLE_PHYSICS = [
   // 9 RaXPol: Dow-6 performance with lighter storm protection and deployable pads.
   { name: 'RaXPol', mass: 10000, L: 8.0, W: 2.7, H: 4.0, cgH: 1.5, cpH: 2.1, Af: 6.0, As: 22, Ap: 22,
     CdF: 0.70, CdS: 1.35, CdV: 6.6, Cl: 0.36, armor: { thr: 2200, perHP: 5500 }, impact: { e0: 15, perHP: 2.2 },
-    anchor: { type: 'pads', n: 4, hold: 0.45, pull: 0.0, contact: 0.78, spread: 0.12, slipFrac: 0.90, failScale: 1.0, baseMul: 1.4 } },
+    anchor: { type: 'pads', n: 2, hold: 0.45, pull: 0.1, contact: 0.78, spread: 0.12, slipFrac: 0.90, failScale: 1.0, baseMul: 1.4 } },
   // 10 TA (similar to DOM1, without spikes)
   { name: 'TA', mass: 10000, L: 6.2, W: 2.9, H: 3.4, cgH: 1.15, cpH: 1.65, Af: 6.0, As: 16, Ap: 18,
     CdF: 0.68, CdS: 1.35, CdV: 3.5, Cl: 0.34, armor: { thr: 2500, perHP: 5000 }, impact: { e0: 15, perHP: 2.4 }, anchor: null },

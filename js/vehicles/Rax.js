@@ -14,8 +14,8 @@
 //    - a group named "radarDishGroup" exists (main.js spins it while deployed)
 //    - wheels use the same userData contract as main.js addWheel
 //      (isVehicleWheel / spin / spinRadius / isFront / suspensionBaseY / suspensionRadius)
-//    - two mid stabilizer legs are added by main.js createChaserStabilizers.
-//      Hard-points stay at x = +-1.8 / z = 1.05; an outrigger beam reaches them.
+//    - one front and one rear stabilizer leg are added by main.js createChaserStabilizers.
+//      Both hard-points are centered on the chassis.
 //
 //  Light hooks understood by the main.js animate() loop:
 //    userData.vehicleLampLens      -> headlights follow the lights toggle
@@ -35,7 +35,7 @@ import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeom
 const PI = Math.PI;
 export const RAX_DIMS = Object.freeze({
   tireR: 0.7, frontAxleZ: -2.45, rearAxles: [2.75], deckTop: 1.8, radarZ: 3.6, groupScale: 1.1,
-  stabilizerMounts: Object.freeze({ mid: [1.8, 1.05] })
+  stabilizerMounts: Object.freeze({ front: [0, -3.5], rear: [0, 4.35] })
 });
 const { tireR: TIRE_R, frontAxleZ: FRONT_AXLE_Z, rearAxles: REAR_AXLES, deckTop: DECK_TOP, radarZ: RADAR_Z } = RAX_DIMS;
 
@@ -519,13 +519,9 @@ export function buildRax(group, opts = {}) {
     bk.box(0.22, 0.1, 0.03, M.head, [s * 1.12, 1.28, 4.7]);
     // rear mud flaps
     bk.box(0.5, 0.55, 0.04, M.rubber, [s * 0.95, 0.7, 3.52]);
-    // mid stabilizer receiver (hard-point x = +-1.8, z = 1.05)
-    bk.box(0.22, 0.36, 0.22, M.dark, [s * 1.8, 1.45, 1.05]);
-    bk.cyl(0.03, 0.03, 0.06, 6, M.chrome, [s * 1.8, 1.65, 1.05]);
     // black bulkhead posts
     bk.rbox(0.12, 1.4, 0.14, M.bed, [s * 1.19, 2.5, 1.1], null, 0.02);
   }
-  bk.box(3.6, 0.2, 0.2, M.darkSteel, [0, 1.38, 1.05]);                                                // outrigger beam under the deck
   // wheel arch shells over the dual rears
   for (const s of SIDES) {
     const arch = new THREE.CylinderGeometry(0.82, 0.82, 0.74, 24, 1, true, PI / 2 - 1.25, 2.5);
@@ -631,13 +627,14 @@ export function buildRax(group, opts = {}) {
   dishAssembly.rotation.x = -DISH_TILT;
   radarGroup.add(dishAssembly);
   const dk = raxKit(dishAssembly);
-  const backY = (r) => DISH_OFF + DISH_DEPTH * (r / DISH_R) ** 2 - (0.1 + 0.28 * (1 - r / DISH_R));
+  const frontY = (r) => DISH_OFF + DISH_DEPTH * (1 - (r / DISH_R) ** 2);
+  const backY = (r) => frontY(r) - (0.1 + 0.28 * (1 - r / DISH_R));
   const shell = [];
-  for (let i = 0; i <= 16; i++) { const r = DISH_R * i / 16; shell.push(new THREE.Vector2(r, DISH_OFF + DISH_DEPTH * (r / DISH_R) ** 2)); }
-  shell.push(new THREE.Vector2(DISH_R + 0.015, DISH_OFF + DISH_DEPTH - 0.02));
+  for (let i = 0; i <= 16; i++) { const r = DISH_R * i / 16; shell.push(new THREE.Vector2(r, frontY(r))); }
+  shell.push(new THREE.Vector2(DISH_R + 0.015, DISH_OFF - 0.02));
   for (let i = 16; i >= 0; i--) { const r = DISH_R * i / 16; shell.push(new THREE.Vector2(r, backY(r))); }
   dk.geo(new THREE.LatheGeometry(shell, 48), M.dishWhite);                                             // smooth thick reflector
-  dk.geo(new THREE.TorusGeometry(DISH_R + 0.005, 0.04, 8, 48), M.dishWhite, [0, DISH_OFF + DISH_DEPTH - 0.04, 0], [PI / 2, 0, 0]);   // rim roll
+  dk.geo(new THREE.TorusGeometry(DISH_R + 0.005, 0.04, 8, 48), M.dishWhite, [0, DISH_OFF, 0], [PI / 2, 0, 0]);   // rim roll
   dk.geo(new THREE.TorusGeometry(0.2, 0.025, 6, 24), M.pedestal, [0, DISH_OFF + 0.03, 0], [PI / 2, 0, 0]);                             // feed ring
   dk.cyl(0.14, 0.2, 0.1, 20, M.dishWhite, [0, DISH_OFF + 0.06, 0]);                                    // centre feed bump
   dk.sph(0.14, M.dishWhite, [0, DISH_OFF + 0.1, 0]);
@@ -650,8 +647,8 @@ export function buildRax(group, opts = {}) {
     dk.bar(V3(Math.cos(a) * 0.3, backY(0.3) + 0.01, Math.sin(a) * 0.3),
            V3(Math.cos(a) * DISH_R * 0.92, backY(DISH_R * 0.92) + 0.01, Math.sin(a) * DISH_R * 0.92), 0.022, M.dishWhite);
   }
-  dk.rbox(0.12, 0.08, 0.16, M.darkSteel, [DISH_R * 0.99, DISH_OFF + DISH_DEPTH + 0.02, 0], null, 0.015);   // rim bracket + tube
-  dk.cyl(0.03, 0.03, 0.3, 8, M.steel, [DISH_R * 0.99 + 0.12, DISH_OFF + DISH_DEPTH + 0.02, 0], [0, 0, PI / 2]);
+  dk.rbox(0.12, 0.08, 0.16, M.darkSteel, [DISH_R * 0.99, DISH_OFF + 0.02, 0], null, 0.015);   // rim bracket + tube
+  dk.cyl(0.03, 0.03, 0.3, 8, M.steel, [DISH_R * 0.99 + 0.12, DISH_OFF + 0.02, 0], [0, 0, PI / 2]);
   dk.flush();
 
   // ================= wheels (stay on the group, not part of the body) =================

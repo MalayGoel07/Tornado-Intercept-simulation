@@ -19,7 +19,7 @@ import { buildMIV, deployAIVArms } from './vehicles/MIV3.js';
 import { buildDominator3, deployDom3Armor, updateDom3Rigs } from './vehicles/DOM3.js';
 import { buildDominator2, deployDom2Armor, updateDom2Rigs } from './vehicles/DOM2.js';
 import { buildDominator1, deployDom1Armor, updateDom1Rigs } from './vehicles/DOM1.js';
-import { buildRax } from './vehicles/Rax.js';
+import { buildRax, RAX_DIMS } from './vehicles/Rax.js';
 import { buildTA, updateTA, TA_DEPLOY_LOWER_DISTANCE } from './vehicles/TA.js';
 import { buildTitus, deployTitusArmor, updateTitus } from './vehicles/titus.js';
 import { createRadarMap } from './radarMap.js';
@@ -4234,7 +4234,7 @@ const VEHICLE_TIERS = [
   { name: 'TIV-1', cost: 25000, speed: 45, acceleration: 40, coast: 0.6, brake: 50, weight: 14, resistance: 129, turn: 1.7, radarRange: 400, probeCapacity: 0, color: 0x555555, fuelCapacity: 8000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
   { name: 'TIV-2', cost: 65000, speed: 50, acceleration: 40, coast: 0.6, brake: 75, weight: 15.4, resistance: 200, turn: 1.6, radarRange: 400, probeCapacity: 0, color: 0x222222, fuelCapacity: 10000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0  },
   { name: 'DOM3', cost: 50000, devOnly: false, speed: 55, acceleration: 45, coast: 0.6, brake: 70, weight: 13, resistance: 185, turn: 1.8, radarRange: 600, probeCapacity: 0, color: 0x25272b, maxHealth: 100, fuelCapacity: 11000, fuelConsumption: 1.1, fuelPricePerUnit: 2, refuelSpeedMultiplier: 0.75 },
-  { name: 'Dow-6', cost: 150000, speed: 45, acceleration: 15, coast: 0.6, brake: 45, weight: 10, resistance: 7, turn: 1.5, radarRange: 1600, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.2, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
+  { name: 'Dow-6', cost: 150000, speed: 45, acceleration: 15, coast: 0.6, brake: 50, weight: 12, resistance: 15, turn: 1.5, radarRange: 1600, probeCapacity: 0, color: 0x3377cc, fuelCapacity: 10000, fuelConsumption: 1.2, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0  }
 ];
 
 const VEHICLE_TIER_INDEX = { SEDAN: 0, PROBE_TRUCK: 1, DOM2: 2, AIV: 3, TIV: 4, DOM3: 5, DOW6: 6 };
@@ -4250,7 +4250,7 @@ const DOM1_VEHICLE_TIER = {
 const DOM1_TIER_INDEX = VEHICLE_TIERS.length;
 VEHICLE_TIERS.push(DOM1_VEHICLE_TIER);
 const RAX_VEHICLE_TIER = {
-  name: 'RaXPol', cost: 100000, speed: 50, acceleration: 18, coast: 0.6, brake: 50, weight: 10, resistance: 7, turn: 1.6,
+  name: 'RaXPol', cost: 100000, speed: 50, acceleration: 18, coast: 0.6, brake: 40, weight: 10, resistance: 10, turn: 1.6,
   radarRange: 1000, probeCapacity: 0, color: 0xf0f1f2, maxHealth: 100,
   fuelCapacity: 10000, fuelConsumption: 1.2, fuelPricePerUnit: 2, refuelSpeedMultiplier: 1.0
 };
@@ -5422,18 +5422,26 @@ function buildHeavyDutyChaser(group, options = {}) {
   if (options.remote) createChaserStabilizers(group);
   return radarGroup;
 }
-function createChaserStabilizers(group, { midOnly = false } = {}) {
+function createChaserStabilizers(group, { raxEnds = false } = {}) {
   const stabilizerGroup = new THREE.Group();
   const postMat = new THREE.MeshStandardMaterial({ color: 0x101316, metalness: 0.6, roughness: 0.4 });
   const padMat = new THREE.MeshStandardMaterial({ color: 0x2b3034, metalness: 0.6, roughness: 0.45 });
   const beaconMat = new THREE.MeshStandardMaterial({ color: 0xffb52e, emissive: 0xff6a00, emissiveIntensity: 1.5 });
   const fixed = chaserBatcher(stabilizerGroup);
-  const legPositions = midOnly
-    ? [[-1.8, 1.05, true], [1.8, 1.05, true]]
+  const { front, rear } = RAX_DIMS.stabilizerMounts;
+  const legPositions = raxEnds
+    ? [[front[0], front[1], false], [rear[0], rear[1], true]]
     : [[-1.55, -3.5, false], [1.55, -3.5, false], [-1.8, 1.05, true], [1.8, 1.05, true]];
   for (const [x, z, rear] of legPositions) {
     fixed.add(chaserRoundedBox(0.4, 0.6, 0.4, 0.05), postMat, chaserMatrix(x, rear ? 1.72 : 1.1, z));
-    if (rear) fixed.add(new THREE.BoxGeometry(0.34, 0.22, 0.36), postMat, chaserMatrix(Math.sign(x) * 1.68, 1.72, z));
+    if (rear && !raxEnds) fixed.add(new THREE.BoxGeometry(0.34, 0.22, 0.36), postMat, chaserMatrix(Math.sign(x) * 1.68, 1.72, z));
+    if (raxEnds) {
+      const centerMount = Math.abs(x) < 0.01;
+      const beamWidth = centerMount ? 1.3 : Math.abs(x) - 0.5;
+      const beamX = centerMount ? 0 : Math.sign(x) * (0.5 + beamWidth / 2);
+      fixed.add(chaserRoundedBox(beamWidth, 0.14, 0.18, 0.02), postMat,
+        chaserMatrix(beamX, rear ? 1.65 : 1.35, z));
+    }
     const leg = new THREE.Group();
     leg.position.set(x, 2.0, z);
     leg.userData.isChaserStabilizerLeg = true;
@@ -5497,8 +5505,10 @@ let aivDeploymentState = 'retracted';
 let aivDeploymentProgress = 0;
 let aivDeploymentButton = null;
 let aivDeploymentArms = null;
+let aivDeploymentBody = null;
 const aivDeploymentAnchor = new THREE.Vector3();
 let aivArmorPosedProgress = -1;
+let aivLowerPosedProgress = -1;
 const tivWheels = [];
 let vehicleBuildStep = 0;
 async function buildLoadingVehicle(label, build) {
@@ -5512,6 +5522,8 @@ await buildLoadingVehicle('DOM2', () => buildDominator2(vehicleStyleGroups[VEHIC
 dom2DeploymentArmor = vehicleStyleGroups[VEHICLE_TIER_INDEX.DOM2].userData.devDeploymentArmor;
 dom2DeploymentBody = vehicleStyleGroups[VEHICLE_TIER_INDEX.DOM2].userData.devDeploymentBody;
 const aivBody = await buildLoadingVehicle('AIV', () => buildMIV(vehicleStyleGroups[VEHICLE_TIER_INDEX.AIV]));
+aivDeploymentBody = aivBody;
+aivDeploymentBody.position.y = ROAD_SURFACE_Y;
 aivDeploymentArms = aivBody.userData.aivDeploymentArms;
 deployAIVArms(aivDeploymentArms,0);
 const tivOpts = { ground: ROAD_SURFACE_Y, lamps: { head: lightMat, tail: redLightMat, amber: amberLightMat } };
@@ -5543,7 +5555,7 @@ vehicleStyleGroups.forEach(group => group.traverse(object => {
 tivDeploymentArmor = createTIVDeploymentArmor(vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV], tivOpts);
 vehicleStyleGroups.forEach(g => { g.position.y = 0; });
 chaserStabilizers = createChaserStabilizers(vehicleStyleGroups[VEHICLE_TIER_INDEX.DOW6]);
-const raxStabilizers = createChaserStabilizers(vehicleStyleGroups[RAX_TIER_INDEX], { midOnly: true });
+const raxStabilizers = createChaserStabilizers(vehicleStyleGroups[RAX_TIER_INDEX], { raxEnds: true });
 vehicleStyleGroups[RAX_TIER_INDEX].userData.applyDeploymentProgress = raxStabilizers.userData.applyDeploymentProgress;
 const vehicleCollisionBounds = vehicleStyleGroups.map(group => measureVehicleFootprint(vehicleGroup, group));
 const vehicleLightBeams = [], vehicleWarningRotators = [];
@@ -5837,24 +5849,32 @@ function toggleAIVDeployment(){
   }
 }
 function updateAIVDeployment(dt){
-  if(!aivDeploymentArms)return;
+  if(!aivDeploymentArms||!aivDeploymentBody)return;
   if(currentTierIndex!==VEHICLE_TIER_INDEX.AIV){
     aivDeploymentState='retracted';
     aivDeploymentProgress=0;
-    if(aivArmorPosedProgress!==0){
+    aivDeploymentBody.position.y=ROAD_SURFACE_Y;
+    if(aivArmorPosedProgress!==0||aivLowerPosedProgress!==0){
       deployAIVArms(aivDeploymentArms,0);
       vehicleCollisionBounds[VEHICLE_TIER_INDEX.AIV]=measureVehicleFootprint(vehicleGroup,vehicleStyleGroups[VEHICLE_TIER_INDEX.AIV]);
       aivArmorPosedProgress=0;
+      aivLowerPosedProgress=0;
     }
     updateAIVDeploymentButton();
     return;
   }
   if(aivDeploymentState==='deploying')aivDeploymentProgress=THREE.MathUtils.clamp(aivDeploymentProgress+dt/AIV_DEPLOY_TIME,0,1);
   else if(aivDeploymentState==='retracting')aivDeploymentProgress=THREE.MathUtils.clamp(aivDeploymentProgress-dt/AIV_DEPLOY_TIME,0,1);
-  if(aivArmorPosedProgress!==aivDeploymentProgress){
-    deployAIVArms(aivDeploymentArms,aivDeploymentProgress);
+  const lowerProgress=THREE.MathUtils.smoothstep(aivDeploymentProgress,0,TIV_DEPLOY_LOWERING);
+  const armProgress=THREE.MathUtils.clamp((aivDeploymentProgress-TIV_DEPLOY_LOWERING)/(1-TIV_DEPLOY_LOWERING),0,1);
+  aivDeploymentBody.position.y=ROAD_SURFACE_Y-TIV_DEPLOY_LOWER_DISTANCE*lowerProgress;
+  if(aivArmorPosedProgress!==armProgress||aivLowerPosedProgress!==lowerProgress){
+    if(aivArmorPosedProgress!==armProgress){
+      deployAIVArms(aivDeploymentArms,armProgress);
+      aivArmorPosedProgress=armProgress;
+    }
     vehicleCollisionBounds[VEHICLE_TIER_INDEX.AIV]=measureVehicleFootprint(vehicleGroup,vehicleStyleGroups[VEHICLE_TIER_INDEX.AIV]);
-    aivArmorPosedProgress=aivDeploymentProgress;
+    aivLowerPosedProgress=lowerProgress;
   }
   if(aivDeploymentState==='deploying'&&aivDeploymentProgress>=1){
     aivDeploymentState='deployed';
@@ -6240,7 +6260,7 @@ const remotePlayerRenderer = createRemotePlayerRenderer(scene, {
   [DOM1_TIER_INDEX]: (group, opts) => buildDominator1(group, addRotatingBeacon, { ground: ROAD_SURFACE_Y, ...opts }),
   [RAX_TIER_INDEX]: (group, opts) => {
     buildRax(group, { ground: ROAD_SURFACE_Y, paintColor: RAX_VEHICLE_TIER.color, addRotatingBeacon, ...opts });
-    const stabilizers = createChaserStabilizers(group, { midOnly: true });
+    const stabilizers = createChaserStabilizers(group, { raxEnds: true });
     group.userData.applyDeploymentProgress = stabilizers.userData.applyDeploymentProgress;
   },
   [TA_TIER_INDEX]: (group, opts) => {

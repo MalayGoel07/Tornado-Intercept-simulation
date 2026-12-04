@@ -416,7 +416,7 @@ function tiv2WheelMaterials() {
 //   (bottom y / half-widths: bottom, lower side, belt, shoulder, roof / heights: lower side top, shoulder, roof)
 const TIV2_BASE_TABLE = [
     // z, yb, wb, wl, yl, wu, ws, ys, wt, yt
-    [-4.60, 0.19, 0.95, 1.05, 0.92, 1.02, 0.98, 1.04, 0.78, 1.10],
+    [-4.60, 0.19, 0.95, 1.05, 0.92, 1.02, 0.98, 1.04, 0.78, TIV2_FLAP_STOW_Y],
     [-4.15, 0.29, 1.45, 1.55, 1.17, 1.53, 1.50, 1.29, 1.15, 1.37],
     [-2.40, 0.40, 1.55, 1.62, 1.42, 1.60, 1.56, 1.68, 1.30, 1.84],
     [-2.28, 0.40, 1.55, 1.62, 1.44, 1.60, 1.56, 1.70, 1.28, 1.88],
@@ -800,14 +800,39 @@ function buildTIV2Nose(ctx) {
 
     P.group.add(rail);
 
-    // ---- center mesh grille insert (recessed between the headlights) ----
+    // ---- tall, louvered nose grille, tilted to follow the front armor ----
+    const grilleX = 0;
+    const grilleY = 0.75;
+    const grilleZ = -4.61;
+    const grilleTilt = 0.34;
+    const grilleZAt = y => grilleZ + Math.sin(grilleTilt) * (y - grilleY);
+    const grilleRotation = [grilleTilt, 0, 0];
+
     rbox(
-        1.25, 0.17, 0.10,
+        0.46, 0.56, 0.045,
         M.mesh,
-        [0, 0.42, -4.62],
-        [0, 0, 0],
-        0.02
+        [grilleX, grilleY, grilleZ],
+        grilleRotation,
+        0.012
     );
+
+    // Reinforced perimeter around the recessed opening.
+    for (const s of [-1, 1]) {
+        rbox(0.035, 0.62, 0.045, M.plateTrim,
+            [grilleX + s * 0.25, grilleY, grilleZ], grilleRotation, 0.008);
+    }
+    for (const y of [0.44, 1.06]) {
+        rbox(0.54, 0.035, 0.045, M.plateTrim,
+            [grilleX, y, grilleZAt(y)], grilleRotation, 0.008);
+    }
+
+    // Horizontal steel louvers give the center intake the deep, slatted look
+    // of the reference vehicle.
+    for (let i = 0; i < 7; i++) {
+        const y = 0.53 + i * 0.073;
+        rbox(0.39, 0.022, 0.025, M.darkSteel,
+            [grilleX, y, grilleZAt(y) - 0.025], grilleRotation, 0.006);
+    }
 
     // ---- fog / driving lamps flanking the chin, with dark steel bezels ----
     for (const s of [-1, 1]) {

@@ -580,18 +580,58 @@ function buildMIV(group) {
   }
 
   // ---------- rear ----------
-  K.rbox(1.4, 0.5, 0.04, M.plate, [0, 1.6, 4.32 + DL], null, 0.015);
-  K.box(0.02, 1.4, 0.02, M.black, [0, 1.3, 4.325 + DL]);
-  for (const s of [-1, 1]) {
-    K.rbox(0.36, 0.56, 0.03, M.armor, [s * 0.62, 1.05, 4.31 + DL], null, 0.02);
-    K.rbox(0.3, 0.5, 0.06, M.redLamp, [s * 0.62, 1.05, 4.335 + DL], null, 0.02);
-    K.bolt([s * 0.8, 1.38, 4.33 + DL], V3(0, 0, 1), M.steel);
-    K.bolt([s * 0.8, 0.75, 4.33 + DL], V3(0, 0, 1), M.steel);
+  {
+    const rearZ = 4.3 + DL;
+    const rearPolygon = (points, mat, z) => {
+      const shape = new THREE.Shape();
+      points.forEach(([x, y], i) => (i ? shape.lineTo(x, y) : shape.moveTo(x, y)));
+      shape.closePath();
+      const geometry = new THREE.ShapeGeometry(shape);
+      K.geo(geometry, mat, [0, 0, z]);
+      geometry.dispose();
+    };
+
+    // Faceted corner armor frames the hatch and follows the tapered rear body.
+    for (const s of [-1, 1]) {
+      const points = [
+        [-1.13, 0.5], [-0.53, 0.47], [-0.48, 1.48], [-1.33, 1.54]
+      ].map(([x, y]) => [s * x, y]);
+      if (s > 0) points.reverse();
+      rearPolygon(points, M.plate, rearZ + 0.025);
+    }
+
+    rearPolygon([
+      [-0.56, 0.47], [0.56, 0.47], [0.46, 1.57], [-0.46, 1.57]
+    ], M.black, rearZ + 0.04);
+    rearPolygon([
+      [-0.49, 0.52], [0.49, 0.52], [0.4, 1.53], [-0.4, 1.53]
+    ], M.dark, rearZ + 0.055);
+
+    const windowA = V3(-0.67, 1.61, rearZ + 0.065);
+    const windowB = V3(0.67, 1.61, rearZ + 0.065);
+    const windowC = V3(0.55, 1.91, rearZ + 0.065);
+    const windowD = V3(-0.55, 1.91, rearZ + 0.065);
+    mivPanel(K, M, windowA, windowB, windowC, windowD, V3(0, 0, 1), M.dark, {
+      size: 0.045,
+      uprights: [0.33, 0.66],
+      glass: M.glassClear
+    });
+
+    // Small red marker lamps sit between the window and lower hatch.
+    for (const x of [-0.24, 0, 0.24]) {
+      K.cyl(0.045, 0.045, 0.045, 14, M.redLamp, [x, 1.56, rearZ + 0.09], [PI / 2, 0, 0]);
+    }
+
+    for (const s of [-1, 1]) {
+      K.cyl(0.13, 0.13, 0.06, 16, M.dark, [s * 0.91, 1.52, rearZ + 0.055], [PI / 2, 0, 0]);
+      K.cyl(0.085, 0.085, 0.07, 16, M.redLamp, [s * 0.91, 1.52, rearZ + 0.1], [PI / 2, 0, 0]);
+      K.cyl(0.045, 0.045, 0.035, 12, M.white, [s * 1.08, 1.38, rearZ + 0.07], [PI / 2, 0, 0]);
+      K.bolt([s * 0.43, 0.65, rearZ + 0.09], V3(0, 0, 1), M.steel);
+    }
+
+    K.box(0.025, 0.82, 0.025, M.black, [0, 1.03, rearZ + 0.075]);
+    K.rbox(1.75, 0.18, 0.14, M.dark, [0, 0.48, rearZ + 0.09], null, 0.025);
   }
-  K.rbox(1.9, 0.2, 0.14, M.armor, [0, 0.68, 4.37 + DL], null, 0.03);
-  for (let i = 0, x = -0.9; x <= 0.91; x += 0.12, i++) K.box(0.12, 0.08, 0.03, i % 2 ? M.white : M.red, [x, 0.68, 4.45 + DL]);
-  K.box(0.14, 0.14, 0.3, M.steel, [0, 0.6, 4.5 + DL]);
-  K.cyl(0.04, 0.04, 0.06, 10, M.steel, [0, 0.7, 4.5 + DL]);
 
   // ---------- underbody ----------
   for (const z of MIV_AXLES) {
