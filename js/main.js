@@ -52,6 +52,8 @@ import { addParkedSedan } from './parkedSedan.js';
 import { createSettingsPage } from './settingsPage.js';
 import { createLocalStorm } from './supercell/stormLocal.js';
 import { createCellCloudRig } from './supercell/cellcloudrig.js';
+import { createCloudLayer } from './supercell/cloudLayer.js';
+import { createShadowCasterLOD } from './shadowLOD.js';
 import { createCellMergeTracker } from './supercell/cellMerge.js';
 import { createAmbientClouds } from './supercell/ambientClouds.js';
 import { createWindowDrops } from './windowDrops.js';
@@ -6317,8 +6319,9 @@ const localStorm = createLocalStorm({
   getTornadoes: () => tornadoes
 });
 const ambientClouds = createAmbientClouds(scene);
+const cloudScene = new THREE.Scene();   // supercell cloud meshes live here; cloudHalfRes renders them at half resolution
 const cellCloudRig = createCellCloudRig({
-  scene,
+  scene: cloudScene,
   getTornadoHeight: (cell) => {
     const tornado = cell.tornadoRef || (cell.tornadoId != null
       ? tornadoes.find((t) => String(t.serverId) === String(cell.tornadoId))
@@ -6333,6 +6336,9 @@ const cellCloudRig = createCellCloudRig({
     return tornado?.evolutionSize ?? tornado?.class?.size ?? 1;
   }
 });
+
+const cloudHalfRes = createCloudLayer({ renderer, mainScene: scene, camera, cloudScene, scale: 0.5 });
+window.__cloudHalfRes = cloudHalfRes;   // console: __cloudHalfRes.setScale(1) for full-resolution clouds
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Digit1') rainStormCloudSky.visible = !rainStormCloudSky.visible;   // full-sky dome
@@ -9951,6 +9957,8 @@ let cameraDistance = 13;
 const MIN_CAMERA_DISTANCE = 6;
 const MAX_CAMERA_DISTANCE = 35;
 const ZOOM_SPEED = 0.05;
+const shadowLOD = createShadowCasterLOD({ scene });
+window.__shadowLOD = shadowLOD;   // console: __shadowLOD.tune.near = 60 | .enabled = false | .stats()
 let shadowRefreshTimer = 0;
 let lodTimer = 0;
 let shadowRefreshInterval = 1 / 45;
@@ -10706,7 +10714,7 @@ function animate() {
     mirrorFrameMs += (Math.min(rawDt * 1000, 100) - mirrorFrameMs) * 0.1;
     const mirrorEvery = mirrorMode === 'off' ? 0 : mirrorMode === 'low' ? 3 : IS_MOBILE ? 3 : mirrorFrameMs < 14 ? 1 : mirrorFrameMs < 24 ? 2 : 3;   // 0 = mirror off
     groundCover.setMirrorPass?.(true);
-    activeCockpit().renderMirror(renderer, scene, vehicleGroup, mirrorEvery);
+    cloudHalfRes.withoutQuad(() => activeCockpit().renderMirror(renderer, scene, vehicleGroup, mirrorEvery));
     groundCover.setMirrorPass?.(false);
   }
   perf.mark('mirror');
@@ -10714,6 +10722,7 @@ function animate() {
     shadowRefreshTimer += dt;
     if (shadowRefreshTimer >= shadowRefreshInterval) {
       shadowRefreshTimer %= shadowRefreshInterval;
+      shadowLOD.update(vehicle.position.x, vehicle.position.z);
       renderer.shadowMap.needsUpdate = true;
     }
   }
@@ -10723,7 +10732,7 @@ function animate() {
   // Apply the editable, weather-independent screen fog level.
   gradePass.uniforms.uFog.value = THREE.MathUtils.clamp(window.baseFogLevel ?? 0.12, 0, 1);
   perf.mark('post setup');
-  if (!garageOpen && !settingsOpen) { perf.gpuBegin(); composer.render(); perf.gpuEnd(); }
+  if (!garageOpen && !settingsOpen) { perf.gpuBegin(); cloudHalfRes.render(); composer.render(); perf.gpuEnd(); }
   perf.mark('render submit');
   perf.end(rawDt * 1000);
   if (!gameReady) {

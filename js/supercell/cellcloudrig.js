@@ -13,7 +13,7 @@
 // NOTE: the tower is tall. Keep camera far at ~5000 (near 0.2) or it gets clipped.
 
 import * as THREE from 'three';
-import { CLOUD_NOISE_GLSL } from './cloudNoise.js';
+import { CLOUD_NOISE_GLSL, cloudNoiseUniform } from './cloudNoise.js';
 
 const TUNE = {
   funnelHeight: 156, minBase: 145, shelfClear: 125,
@@ -185,7 +185,7 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
     const mk = (type, color, base, order, extra = {}, vert = VERT) => {
       const closed = type === 'lens' || type === 'tower';
       const m = new THREE.ShaderMaterial({
-        uniforms: { ...u, uOpacity: { value: 0 }, uSeed: { value: Math.random() * 50 }, uSpin: { value: 0 }, uStri: { value: 1 }, uColor: { value: new THREE.Color(color) }, ...extra },
+        uniforms: { ...u, uCnTex: cloudNoiseUniform, uOpacity: { value: 0 }, uSeed: { value: Math.random() * 50 }, uSpin: { value: 0 }, uStri: { value: 1 }, uColor: { value: new THREE.Color(color) }, ...extra },
         vertexShader: vert, fragmentShader: FRAG[type],
         transparent: true,
         depthWrite: false,                                   // was: closed

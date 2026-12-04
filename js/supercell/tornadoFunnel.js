@@ -13,7 +13,7 @@
 //     lighter wispy dust thinning upward.
 
 import * as THREE from 'three';
-import { CLOUD_NOISE_GLSL } from './cloudNoise.js';
+import { CLOUD_NOISE_GLSL, cloudNoiseUniform } from './cloudNoise.js';
 const _hue = new THREE.Color(), _grey = new THREE.Color(0xe4e9ee);
 
 // shared with main.js
@@ -128,6 +128,7 @@ void main(){
 export function buildFunnelMaterial(opts) {
   return new THREE.ShaderMaterial({
     uniforms: {
+      uCnTex: cloudNoiseUniform,
       uTime: { value: 0 },
       uColorTop: { value: new THREE.Color(opts.colorTop) },
       uColorBottom: { value: new THREE.Color(opts.colorBottom) },
@@ -229,7 +230,7 @@ void main(){
 
 export function buildDebrisMaterial(seed = 0) {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uSeed: { value: seed }, uSpinDir: { value: 1 }, uOpacity: { value: 0.6 }, uLight: { value: 1 } },
+    uniforms: { uCnTex: cloudNoiseUniform, uTime: { value: 0 }, uSeed: { value: seed }, uSpinDir: { value: 1 }, uOpacity: { value: 0.6 }, uLight: { value: 1 } },
     transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
     vertexShader: DEBRIS_VERT, fragmentShader: DEBRIS_FRAG
   });

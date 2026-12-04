@@ -25,6 +25,7 @@ export function createPerfMonitor({ renderer, scene = null, getContextInfo = () 
   let ringPos = 0, ringFilled = 0;
   let frameStart = 0, lastMark = 0, cpuAvg = 0, lastReport = 0;
   let hitches = [];
+  let shadowDraws = 0, shadowTris = 0, shadowMs = 0, shadowSeen = false, origShadowRender = null;
   let overlay = null, text = null;
 
   // ---- GPU timer (not available in every browser) ----
@@ -135,6 +136,7 @@ export function createPerfMonitor({ renderer, scene = null, getContextInfo = () 
     lines.push(`FPS ${avg ? (1000 / avg).toFixed(0) : '-'}   frame avg ${avg.toFixed(1)}  p95 ${p95.toFixed(1)}  p99 ${p99.toFixed(1)}  max ${max.toFixed(0)} ms`);
     lines.push(`JS work ${cpuAvg.toFixed(1)} ms/frame   GPU ${timerExt ? (gpuSamples ? gpuAvg.toFixed(1) + ' ms (peak ' + gpuMax.toFixed(1) + ')' : 'measuring...') : 'n/a in this browser'}`);
     lines.push(`draws ${info.render.calls}  tris ${(info.render.triangles / 1000).toFixed(0)}k  geometries ${info.memory.geometries}  textures ${info.memory.textures}  programs ${info.programs ? info.programs.length : '?'}`);
+    lines.push(shadowSeen ? `shadow pass (last refresh): ${shadowDraws} draws  ${(shadowTris / 1000).toFixed(0)}k tris  ${shadowMs.toFixed(1)} ms CPU` : 'shadow pass: no refresh measured yet');
     if (performance.memory) lines.push(`JS heap ${(performance.memory.usedJSHeapSize / 1048576).toFixed(0)} MB`);
     lines.push('');
     lines.push('JS time per section (ms/frame):');
@@ -212,6 +214,16 @@ export function createPerfMonitor({ renderer, scene = null, getContextInfo = () 
     gl = renderer.getContext();
     timerExt = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     renderer.info.autoReset = false;
+    // Measure the sun shadow pass on its own (it is a second scene render, only on refresh frames).
+    if (!origShadowRender && renderer.shadowMap && typeof renderer.shadowMap.render === 'function') {
+      origShadowRender = renderer.shadowMap.render;
+      renderer.shadowMap.render = function (...args) {
+        const r = renderer.info.render, c0 = r.calls, t0 = r.triangles, ms0 = performance.now();
+        const out = origShadowRender.apply(this, args);
+        if (r.calls !== c0) { shadowDraws = r.calls - c0; shadowTris = r.triangles - t0; shadowMs = performance.now() - ms0; shadowSeen = true; }
+        return out;
+      };
+    }
     if (!overlay) buildOverlay();
     overlay.style.display = '';
     Object.assign(api, { begin, mark, end, gpuBegin, gpuEnd });
@@ -220,6 +232,7 @@ export function createPerfMonitor({ renderer, scene = null, getContextInfo = () 
   function disable() {
     enabled = false;
     renderer.info.autoReset = true;
+    if (origShadowRender) { renderer.shadowMap.render = origShadowRender; origShadowRender = null; }
     if (overlay) overlay.style.display = 'none';
     Object.assign(api, { begin: NOOP, mark: NOOP, end: NOOP, gpuBegin: NOOP, gpuEnd: NOOP });
   }
