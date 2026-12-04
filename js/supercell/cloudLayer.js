@@ -4,8 +4,10 @@
 // Pipeline per frame:   cloudScene --(half-res, own depth)--> RT --(quad, drawn right after the sky)--> main scene
 //
 // - The cloud shaders (5 fbm lookups per pixel per layer) now run on 1/4 of the pixels.
-// - The quad has no depth test/write and is drawn at renderOrder -498: after the sky and sun, before terrain,
-//   buildings, rain, funnel and everything else, so all of those still cover the clouds correctly.
+// - The quad is drawn in the transparent queue at renderOrder -498, i.e. AFTER the stars (-900), sun/moon (-1000)
+//   and sun glare (-1001), so those sit behind the clouds, and before rain, funnel and other effects.
+// - It is placed exactly on the far plane with the depth test ON: it only lands on pixels where nothing opaque has
+//   been drawn (the sky dome writes no depth), so terrain, buildings and props still cover the clouds.
 // - The target stores premultiplied colour, so bilinear upscaling does not leave dark fringes. The dithered
 //   cutout from cellcloudrig.js (opaque mode) is smoothed by the upscale.
 // - Nothing is rendered (and the quad is hidden) while there are no cloud meshes.
@@ -29,12 +31,12 @@ export function createCloudLayer({ renderer, mainScene, camera, cloudScene, scal
 
   const material = new THREE.ShaderMaterial({
     uniforms: { tClouds: { value: target.texture } },
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }',   // z = w: far plane
     fragmentShader: 'uniform sampler2D tClouds; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tClouds, vUv); }',
-    depthTest: false,
+    depthTest: true,                          // passes only where the depth buffer is still at the far plane
     depthWrite: false,
-    transparent: false,                       // stays in the opaque queue so it is drawn before terrain and props
-    blending: THREE.CustomBlending,           // custom blending still applies when transparent is false
+    transparent: true,                        // transparent queue: sorted after the stars, sun and moon
+    blending: THREE.CustomBlending,
     blendEquation: THREE.AddEquation,
     blendSrc: THREE.OneFactor,
     blendDst: THREE.OneMinusSrcAlphaFactor,   // premultiplied "over"

@@ -54,6 +54,7 @@ import { createLocalStorm } from './supercell/stormLocal.js';
 import { createCellCloudRig } from './supercell/cellcloudrig.js';
 import { createCloudLayer } from './supercell/cloudLayer.js';
 import { createShadowCasterLOD } from './shadowLOD.js';
+import { createTornadoInflow } from './supercell/tornadoInflow.js';
 import { createCellMergeTracker } from './supercell/cellMerge.js';
 import { createAmbientClouds } from './supercell/ambientClouds.js';
 import { createWindowDrops } from './windowDrops.js';
@@ -5772,6 +5773,7 @@ function toggleTIVDeployment() {
   }
 }
 let tivArmorPosedProgress=-1;
+let tivLowerPosedProgress=-1;
 function updateTIVDeployment(dt){
   if(currentTierIndex!==VEHICLE_TIER_INDEX.TIV){tivDeploymentState='retracted';tivDeploymentProgress=0;return;}
   if(tivDeploymentState==='deploying')tivDeploymentProgress=THREE.MathUtils.clamp(tivDeploymentProgress+dt/TIV_DEPLOY_TIME,0,1);
@@ -5779,14 +5781,17 @@ function updateTIVDeployment(dt){
   tivDeploymentArmor.visible=true;
   const lowerProgress = THREE.MathUtils.smoothstep(tivDeploymentProgress, 0, TIV_DEPLOY_LOWERING);
   const armorProgress = THREE.MathUtils.clamp((tivDeploymentProgress - TIV_DEPLOY_LOWERING) / (1 - TIV_DEPLOY_LOWERING), 0, 1);
-  // Lower only the chassis. Wheels remain attached to the vehicle group at ride height.
-  tivBody.position.y = ROAD_SURFACE_Y - TIV_DEPLOY_LOWER_DISTANCE * lowerProgress;
-  // This is a vehicle-local offset; the parent vehicle group carries it over ramps and bridges.
-  tivDeploymentArmor.position.y = ROAD_SURFACE_Y;
-  if(armorProgress!==tivArmorPosedProgress){
-    deployTIVArmor(tivDeploymentArmor,armorProgress);
+  // Lower the chassis and armor together; axles and wheels stay at ride height.
+  const loweredBodyY = ROAD_SURFACE_Y - TIV_DEPLOY_LOWER_DISTANCE * lowerProgress;
+  tivBody.position.y = loweredBodyY;
+  tivDeploymentArmor.position.y = loweredBodyY;
+  if(armorProgress!==tivArmorPosedProgress || lowerProgress!==tivLowerPosedProgress){
+    if(armorProgress!==tivArmorPosedProgress){
+      deployTIVArmor(tivDeploymentArmor,armorProgress);
+      tivArmorPosedProgress=armorProgress;
+    }
     vehicleCollisionBounds[VEHICLE_TIER_INDEX.TIV]=measureVehicleFootprint(vehicleGroup,vehicleStyleGroups[VEHICLE_TIER_INDEX.TIV]);
-    tivArmorPosedProgress=armorProgress;
+    tivLowerPosedProgress=lowerProgress;
   }
   if(tivDeploymentState==='deploying'&&tivDeploymentProgress>=1){tivDeploymentState='deployed';tivDeploymentProgress=1;tivDeploymentAnchor.copy(vehicle.position);vehicle.velocity=0;}
   if(tivDeploymentState==='retracting'&&tivDeploymentProgress<=0){tivDeploymentState='retracted';tivDeploymentProgress=0;vehicle.velocity=0;}
@@ -7179,6 +7184,8 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   // ---- ground debris cloud: churning dome sitting on the ground (replaces the thin ring) ----
   const tornadoDust = createDebrisCloud(seed + 71, IS_MOBILE ? 20 : 48);
   group.add(tornadoDust);
+  const inflow = createTornadoInflow({ segments: IS_MOBILE ? 32 : 64 });   // ground wind veil: the tornado pulling air in
+  group.add(inflow.mesh);
  
   const hazeMaterial = new THREE.MeshBasicMaterial({ color: 0xcdd6e0, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false });
   const haze = new THREE.Mesh(new THREE.CircleGeometry(34.7, 32), hazeMaterial);
@@ -7238,7 +7245,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   const tornado = {
     class: tornadoClass, group, baseScale: group.scale.clone(), funnel,
     baseFunnelOpacity: outerFunnelMaterial.uniforms.uOpacity.value,
-    tornadoDust, haze, debrisSystem, subVortices, hpShroud,
+    tornadoDust, inflow, haze, debrisSystem, subVortices, hpShroud,
     appearanceType,
     isDevEvent: !!overrides?.isDevEvent,
     debris: { rotation: { y: 0 }, position: { y: 0 } },
@@ -9053,6 +9060,15 @@ function updateTornadoVisuals(tornado, dt) {
     dustUniforms.uOpacity.value = dustStrength * 0.85;
     const dustRadiusScale = THREE.MathUtils.lerp(0.35, 1, dustStrength) * (tornado.dustFootprint ?? 1);
     tornado.tornadoDust.scale.set(dustRadiusScale, 1, dustRadiusScale);
+  }
+  if (tornado.inflow) {
+    tornado.inflow.update(
+      tornado.age, tornado.spinDirection,
+      dustStrength * (0.35 + 0.65 * tornado.lifecycleStrength),
+      THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8,
+      Math.hypot(camera.position.x - tornado.group.position.x, camera.position.z - tornado.group.position.z),
+      34 * tornado.group.scale.x
+    );
   }
   if (tornado.haze) {
     const isHP = tornado.appearanceType === 'hp';

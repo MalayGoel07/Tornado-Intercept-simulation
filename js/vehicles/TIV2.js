@@ -7,7 +7,7 @@ import { toCreasedNormals, mergeGeometries } from 'three/addons/utils/BufferGeom
  * Axes: front = -Z, right = +X, up = +Y (same as every other vehicle in main.js).
  *
  * Public API (same names/signatures main.js already uses):
- *   buildTIV(group [, opts])                  adds 'tivBody' + 6 wheels to `group`, returns the body group
+ *   buildTIV(group [, opts])                  adds 'tivBody', fixed axles + 6 wheels to `group`, returns the body group
  *   createTIVDeploymentArmor(group [, opts])  skirts, aprons, spikes (call after buildTIV)
  *   deployTIVArmor(armorGroup, t)             pose at progress t (0 = stowed ... 1 = deployed)
  *
@@ -25,11 +25,16 @@ const TIV2_AXLES_Z = [-2.45, 1.5, 2.55];
 const TIV2_REAL_LIGHTS = false;          // true = 4 extra SpotLights per TIV (forces shader recompiles when remote TIVs appear)
 const TIV2_AUTO_UPDATE = true;
 const TIV2_ARMOR_DURATION = 3.4;
-const TIV2_HINGE_X = 1.545;
-const TIV2_HINGE_Y = 0.6;
-const TIV2_SKIRT_H = 0.64;
+const TIV2_HINGE_Y = 0.96;                // top edge of a DEPLOYED side skirt (bottom edge sits at ground)
+const TIV2_SKIRT_H = 0.9;
 const TIV2_SKIRT_T = 0.07;
-const TIV2_SKIRT_CANT = 0.1;             // deployed skirts lean outward a little (photo 2)
+const TIV2_SKIRT_CANT = 0.3;              // deployed skirts splay out at the bottom (photo 2); 0 = pure vertical slide
+const TIV2_SKIRT_OUT = 0.05;              // extra outward shift of the skirt when deployed
+const TIV2_FRONT_H = 1.0;                 // C-shaped front flap height
+const TIV2_FRONT_TRAVEL = 0.32;           // how far the front flap slides down
+const TIV2_FRONT_OFFSET_Y = 0.1;
+const TIV2_FRONT_GAP = 0.13;
+const TIV2_FLAP_STOW_Y = TIV2_FRONT_H - 0.04 + TIV2_FRONT_TRAVEL + TIV2_FRONT_OFFSET_Y;
 const TIV2_SPIKE_DEPTH = 0.35;           // how far the spike tips sink below ground level when deployed (m)
 const TIV2_ARCH_FLOOR = 0.9;             // underside height inside the wheel arches
 const TIV2_ARCHES = [[-3.05, -1.9, 0.25], [0.95, 3.15, 0.25]]; // [z start, z end, ramp length]
@@ -192,6 +197,9 @@ function tivBatcher(target) {
                 const mesh = new THREE.Mesh(merged, material);
                 mesh.castShadow = !material.transparent;
                 mesh.receiveShadow = false;
+                if (material === _tiv2Lamps?.tail || material.userData?.vehicleTailLight) {
+                    mesh.userData.isGameplayMesh = true;
+                }
                 target.add(mesh);
             }
             buckets.clear();
@@ -678,6 +686,15 @@ function buildTIV(group, opts) {
     bodyGroup.position.y = o.ground;
     group.add(bodyGroup);
 
+    const axleGroup = new THREE.Group();
+    axleGroup.name = 'tivAxles';
+    axleGroup.position.y = o.ground;
+    axleGroup.rotation.y = TIV2_FLIP ? Math.PI : 0;
+    axleGroup.userData.isDeployPart = true;
+    group.add(axleGroup);
+    const axleBatcher = tivBatcher(axleGroup);
+    const axles = Object.assign({ group: axleGroup, batcher: axleBatcher }, tiv2Tools(axleBatcher, M));
+
     const parts = {};
     for (const name of ['hull', 'nose', 'cab', 'sides', 'rear', 'roof', 'turret', 'underbody']) {
         const g = new THREE.Group();
@@ -687,7 +704,7 @@ function buildTIV(group, opts) {
         parts[name] = Object.assign({ group: g, batcher }, tiv2Tools(batcher, M));
     }
 
-    const ctx = { PI: Math.PI, V: hull.V, hull, M, L, D, parts, bodyGroup };
+    const ctx = { PI: Math.PI, V: hull.V, hull, M, L, D, parts, bodyGroup, axles };
 
     parts.hull.put(hull.loft([3, 4, 5, 6, 7], false), M.paint);
     parts.hull.put(hull.loft([0, 1, 2, 8, 9, 10, 11], false), M.armor);
@@ -702,6 +719,8 @@ function buildTIV(group, opts) {
     buildTIV2Underbody(ctx);
     buildTIV2Extras(ctx);
     for (const p of Object.values(parts)) p.batcher.flush();
+    axleBatcher.flush();
+    for (const axlePart of axleGroup.children) axlePart.userData.isDeployPart = true;
 
     const wheelY = o.ground + TIV2_TIRE_RADIUS;
     for (const x of [-TIV2_WHEEL_X, TIV2_WHEEL_X]) {
@@ -1106,13 +1125,13 @@ function buildTIV2Turret(ctx) {
 
 // ---- undercarriage (visible now that the wheel arches are open) -----------
 function buildTIV2Underbody(ctx) {
-    const { PI, M, parts } = ctx;
-    const { cyl, rbox, box } = parts.underbody;
+    const { PI, M, parts, axles } = ctx;
+    const { cyl, rbox } = parts.underbody;
     cyl(0.06, 0.06, 5.0, 10, M.darkSteel, [0, 0.3, 0.05], [PI / 2, 0, 0]);
     for (const z of TIV2_AXLES_Z) {
-        cyl(0.07, 0.07, 2.1, 10, M.darkSteel, [0, TIV2_TIRE_RADIUS, z], [0, 0, PI / 2]);        // axle tube
-        cyl(0.19, 0.19, 0.34, 14, M.darkSteel, [0, TIV2_TIRE_RADIUS, z], [0, 0, PI / 2]);       // differential
-        for (const s of [-1, 1]) box(0.16, 0.05, 1.0, M.steel, [s * 0.7, 0.8, z]);              // leaf pack
+        axles.cyl(0.07, 0.07, 2.1, 10, M.darkSteel, [0, TIV2_TIRE_RADIUS, z], [0, 0, PI / 2]);        // axle tube
+        axles.cyl(0.19, 0.19, 0.34, 14, M.darkSteel, [0, TIV2_TIRE_RADIUS, z], [0, 0, PI / 2]);       // differential
+        for (const s of [-1, 1]) axles.box(0.16, 0.05, 1.0, M.steel, [s * 0.7, 0.8, z]);        // leaf pack
     }
     rbox(1.6, 0.05, 1.4, M.armorLight, [0, 0.4, -3.4], [0, 0, 0], 0.01);
 }
@@ -1164,12 +1183,10 @@ function tiv2MakeHydraulic(parent, M, opts = {}) {
     };
 }
 
-// Skirt outlines in (z, y) with y measured down from the hinge. Angular, tapered ends like the photos.
+// Side skirt outline in (z, y), y measured down from the top edge.
 const TIV2_FLAPS = [
-    { key: 'FrontWheel', hornZ: -1.81, start: 0.0,
-        pts: [[-3.2, 0], [-1.92, 0], [-1.92, -0.4], [-2.14, -0.64], [-3.0, -0.64], [-3.2, -0.4]] },
-    { key: 'Mid', hornZ: 0.825, start: 0.05,
-        pts: [[-1.7, 0], [0.7, 0], [0.7, -0.4], [0.46, -0.64], [-1.46, -0.64], [-1.7, -0.4]] },
+    { key: 'Side', start: 0.0,
+        pts: [[-3.2, 0], [0.7, 0], [0.7, -TIV2_SKIRT_H], [-3.2, -TIV2_SKIRT_H]] },
 ];
 
 function tiv2FlapShape(pts) {
@@ -1197,55 +1214,128 @@ function tiv2FlapDetails(tools, c, f, fx, M) {
     }
 }
 
-function tiv2BuildFlap(s, cfg, M, hull, fixedTools, hydGroup, parent) {
+// x of the skirt centre: just outside the widest hull point under the flap
+function tiv2FlapX(hull, z0, z1) {
+    let w = 0;
+    for (let i = 0; i <= 8; i++) w = Math.max(w, hull.at(z0 + (z1 - z0) * i / 8, 'wl'));
+    return w + 0.06;
+}
+
+// Side skirt: plain plate that slides down (0 = raised, 1 = on the ground) and splays out a little.
+function tiv2BuildFlap(s, cfg, M, hull, parent) {
     const T = TIV2_SKIRT_T;
     const bt = 0.012;
     const H = TIV2_SKIRT_H;
     const zs = cfg.pts.map(p => p[0]);
     const bottom = cfg.pts.filter(p => p[1] <= -H + 1e-6).map(p => p[0]);
     const c = { H, z0: Math.min(...zs), z1: Math.max(...zs), bz0: Math.min(...bottom), bz1: Math.max(...bottom) };
+    const X = tiv2FlapX(hull, c.z0, c.z1);
 
     const pivot = new THREE.Group();
     pivot.name = 'tivFlap_' + (s < 0 ? 'L' : 'R') + '_' + cfg.key;
-    pivot.position.set(s * TIV2_HINGE_X, TIV2_HINGE_Y, 0);
+    pivot.position.set(s * X, TIV2_FLAP_STOW_Y, 0);          // raised position matches the front flap
     parent.add(pivot);
 
     const fb = tivBatcher(pivot);
     const tools = tiv2Tools(fb, M);
-
     const geo = new THREE.ExtrudeGeometry(tiv2FlapShape(cfg.pts), {
         depth: T, bevelEnabled: true, bevelThickness: bt, bevelSize: bt, bevelSegments: 1, curveSegments: 4
     });
     geo.rotateY(-Math.PI / 2);
     geo.translate(T / 2, 0, 0);
-    fb.add(geo, M.plate, new THREE.Matrix4());
-
+    fb.add(geo, M.paint, new THREE.Matrix4());
     for (const f of [-1, 1]) tiv2FlapDetails(tools, c, f, f * (T / 2 + bt + 0.004), M);
-
-    // hinge barrel, control horn, knuckle
-    tools.cyl(0.05, 0.05, c.z1 - c.z0, 12, M.darkSteel, [0, 0, (c.z0 + c.z1) / 2], [Math.PI / 2, 0, 0]);
-    const HORN_R = 0.22;
-    tools.rbox(0.05, HORN_R + 0.02, 0.05, M.darkSteel, [0, -HORN_R / 2, cfg.hornZ], [0, 0, 0], 0.012);
-    tools.cyl(0.06, 0.06, 0.07, 10, M.darkSteel, [0, 0, cfg.hornZ], [Math.PI / 2, 0, 0]);
     fb.flush();
-    if (cfg.key === 'Mid') tiv2AddSkirtDecal(pivot, s);
-    // fixed anchor bracket on the hull
-    const anchor = new THREE.Vector3(s * 1.62, 1.3, cfg.hornZ);
-    const hx = hull.at(cfg.hornZ, 'wl');
-    const bw = 1.63 - hx + 0.03;
-    fixedTools.rbox(bw, 0.12, 0.08, M.darkSteel, [s * (hx - 0.02 + bw / 2), 1.3, cfg.hornZ], [0, 0, 0], 0.02);
-
-    const hyd = tiv2MakeHydraulic(hydGroup, M, { barrelLen: 0.36 });
-    const tip = new THREE.Vector3();
+    if (cfg.key === 'Side') tiv2AddSkirtDecal(pivot, s);
 
     return {
         pivot,
         apply(k) {
-            const alpha = Math.PI * (1 - k) + TIV2_SKIRT_CANT * k;
-            const phi = s * alpha;
-            pivot.rotation.z = phi;
-            tip.set(s * TIV2_HINGE_X + HORN_R * Math.sin(phi), TIV2_HINGE_Y - HORN_R * Math.cos(phi), cfg.hornZ);
-            hyd.update(anchor, tip);
+            pivot.position.x = s * (X + TIV2_SKIRT_OUT * k);
+            pivot.position.y = TIV2_FLAP_STOW_Y + (TIV2_HINGE_Y - TIV2_FLAP_STOW_Y) * k;
+            pivot.rotation.z = s * TIV2_SKIRT_CANT * k;
+        }
+    };
+}
+
+// offsets an open plan-view polyline sideways by d (mitred); outward normal = (-dz, dx)
+function tiv2OffsetPath(path, d) {
+    const n = path.length, seg = [];
+    for (let i = 0; i < n - 1; i++) {
+        const dx = path[i + 1].x - path[i].x, dz = path[i + 1].z - path[i].z, l = Math.hypot(dx, dz) || 1;
+        seg.push({ x: -dz / l, z: dx / l });
+    }
+    return path.map((p, i) => {
+        const a = seg[Math.max(0, i - 1)], b = seg[Math.min(n - 2, i)];
+        let nx = a.x + b.x, nz = a.z + b.z;
+        const nl = Math.hypot(nx, nz) || 1;
+        nx /= nl; nz /= nl;
+        const m = Math.max(0.5, nx * a.x + nz * a.z);
+        return { x: p.x + nx * d / m, z: p.z + nz * d / m };
+    });
+}
+
+// C-shaped (in plan view) front flap wrapped around the nose. Always visible; slides down with the side skirts.
+function tiv2BuildFrontFlap(M, L, hull, parent) {
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const T = 0.07, H = TIV2_FRONT_H, G = TIV2_FRONT_GAP;
+    const wl = z => hull.at(z, 'wl');
+    const half = [[wl(-3.2), -3.2], [wl(-4.15), -4.15], [wl(-4.6), -4.6]];    // hull outline, right side, back -> front
+    const base = [
+        ...half.map(([x, z]) => ({ x, z })),
+        ...half.slice().reverse().map(([x, z]) => ({ x: -x, z }))
+    ];
+    const inner = tiv2OffsetPath(base, G);
+    const outer = tiv2OffsetPath(base, G + T);
+    const fz = outer[2].z;                                                     // front face z
+
+    const pivot = new THREE.Group();
+    pivot.name = 'tivFrontFlap';
+    pivot.position.y = TIV2_FLAP_STOW_Y;                                       // raised position
+    parent.add(pivot);
+
+    const fb = tivBatcher(pivot);
+    const t = tiv2Tools(fb, M);
+
+    const sh = new THREE.Shape();
+    outer.forEach((p, i) => (i ? sh.lineTo(p.x, -p.z) : sh.moveTo(p.x, -p.z)));
+    for (let i = inner.length - 1; i >= 0; i--) sh.lineTo(inner[i].x, -inner[i].z);
+    sh.closePath();
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: H, bevelEnabled: false, curveSegments: 1 });
+    geo.rotateX(-Math.PI / 2);          // shape y -> plan z, extrusion -> up
+    geo.translate(0, -H, 0);            // top edge at y = 0, hangs down
+    fb.add(geo, M.paint, new THREE.Matrix4());
+
+    for (let i = 0; i < outer.length - 1; i++) {
+        const a = outer[i], b = outer[i + 1];
+        const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+        const ux = dx / len, uz = dz / len, nx = -uz, nz = ux, ang = Math.atan2(dx, dz);
+        const n = Math.max(1, Math.round((len - 0.1) / 0.12)), w = (len - 0.1) / n;
+        for (let j = 0; j < n; j++) {                      // hazard stripes along the bottom edge
+            const d = 0.05 + w * (j + 0.5);
+            t.box(0.012, 0.06, w, j % 2 ? M.hazWhite : M.hazRed,
+                [a.x + ux * d + nx * 0.006, -H + 0.07, a.z + uz * d + nz * 0.006], [0, ang, 0]);
+        }
+        for (let d = 0.12; d < len - 0.08; d += 0.26)      // top bolts
+            t.bolt([a.x + ux * d + nx * 0.004, -0.1, a.z + uz * d + nz * 0.004], V(nx, 0, nz));
+        if (len > 0.45)                                    // vertical rib
+            t.rbox(0.03, H - 0.3, 0.05, M.plateTrim,
+                [a.x + dx / 2 + nx * 0.015, -H / 2 - 0.03, a.z + dz / 2 + nz * 0.015], [0, ang, 0], 0.01);
+    }
+
+    // louvered vent + lights on the front face (photo 2)
+    t.box(0.62, 0.4, 0.012, M.mesh, [-0.55, -0.3, fz - 0.007]);
+    for (let i = 0; i < 5; i++) t.box(0.58, 0.022, 0.03, M.steel, [-0.55, -0.3 + 0.15 - i * 0.075, fz - 0.02]);
+    for (const sd of [-1, 1]) {
+        t.rbox(0.5, 0.05, 0.03, L.head, [sd * 0.5, -H + 0.2, fz - 0.018], [0, 0, 0], 0.012);
+        t.rbox(0.13, 0.1, 0.035, L.amber, [sd * 0.97, -H + 0.2, fz - 0.018], [0, 0, 0], 0.015);
+    }
+    fb.flush();
+
+    return {
+        pivot,
+        apply(k) {
+            pivot.position.y = H - 0.04 + TIV2_FRONT_TRAVEL * (1 - k) + TIV2_FRONT_OFFSET_Y;
         }
     };
 }
@@ -1317,11 +1407,10 @@ function tiv2BuildApron(name, front, M, fixedTools, hydGroup, parent) {
     };
 }
 
-// Four hydraulic ground spikes, mounted on the outside of the body like the red rams in the photos:
-// two near-vertical ones on the front corners, two angled in a V on either side of the rear plate.
+// Four hydraulic ground spikes: a near-vertical pair beside the mirrors and a V-angled pair at the rear.
 const TIV2_SPIKES = [
-    { x: -1.74, y: 1.62, z: -3.1, dir: [-0.12, -1, -0.1], barrel: 0.82, start: 0.52, end: 0.86, mount: 'side' },
-    { x: 1.74, y: 1.62, z: -3.1, dir: [0.12, -1, -0.1], barrel: 0.82, start: 0.55, end: 0.89, mount: 'side' },
+    { x: -1.9, y: 1.8, z: -1.95, dir: [-0.1, -1, 0], barrel: 0.9, start: 0.52, end: 0.86, mount: 'side' },
+    { x: 1.9, y: 1.8, z: -1.95, dir: [0.1, -1, 0], barrel: 0.9, start: 0.55, end: 0.89, mount: 'side' },
     { x: -0.42, y: 1.3, z: 4.56, dir: [-0.5, -0.86, 0.06], barrel: 0.78, start: 0.62, end: 0.95, mount: 'rear' },
     { x: 0.42, y: 1.3, z: 4.56, dir: [0.5, -0.86, 0.06], barrel: 0.78, start: 0.66, end: 1.0, mount: 'rear' }
 ];
@@ -1364,9 +1453,9 @@ function tiv2BuildSpike(parent, fixedTools, M, cfg) {
 
     // bracket tying the barrel to the hull
     if (cfg.mount === 'side') {
-        const s = Math.sign(cfg.x);
-        fixedTools.rbox(0.34, 0.16, 0.16, M.darkSteel, [s * 1.62, cfg.y, cfg.z], [0, 0, 0], 0.03);
-        fixedTools.rbox(0.14, 0.4, 0.14, M.darkSteel, [s * 1.6, cfg.y - 0.1, cfg.z], [0, 0, 0], 0.03);
+        const s = Math.sign(cfg.x), x0 = 1.3, x1 = Math.abs(cfg.x) + 0.1;
+        fixedTools.rbox(x1 - x0, 0.16, 0.16, M.darkSteel, [s * (x0 + x1) / 2, cfg.y, cfg.z], [0, 0, 0], 0.03);
+        fixedTools.rbox(0.26, 0.2, 0.26, M.darkSteel, [s * Math.abs(cfg.x), cfg.y, cfg.z], [0, 0, 0], 0.04);
     } else {
         fixedTools.rbox(0.16, 0.16, 0.34, M.darkSteel, [cfg.x, cfg.y, 4.43], [0, 0, 0], 0.03);
     }
@@ -1390,10 +1479,12 @@ function tiv2NamedGroup(name, parent) {
 function createTIVDeploymentArmor(group, opts) {
     const o = tiv2Opts(opts);
     const M = tiv2Materials();
+    const L = tiv2LampMaterials(o.lamps);
     const hull = tiv2HullModel();
 
     const armorGroup = new THREE.Group();
     armorGroup.name = 'tivArmorSystem';
+    armorGroup.userData.isDeployPart = true;   // main.js's mesh-detail budget skips deploy parts, so small armor pieces never get hidden
     armorGroup.position.y = o.ground;
     armorGroup.rotation.y = TIV2_FLIP ? Math.PI : 0;
 
@@ -1414,21 +1505,20 @@ function createTIVDeploymentArmor(group, opts) {
     const anchorSpikes = [];
     const add = (name, start, end, apply) => armorParts.push({ name, start, end, apply });
 
-    // side skirts: front wheel cover, door skirt, tandem wheel cover (hinged, ~180 degree swing)
+    // side skirts (front wheel + door) slide down; no rear wheel skirt
     for (const s of [-1, 1]) {
         const side = s < 0 ? leftArmor : rightArmor;
         for (const cfg of TIV2_FLAPS) {
-            const flap = tiv2BuildFlap(s, cfg, M, hull, fixedTools, hydGroup, side);
-            const st = cfg.start + (s > 0 ? 0.03 : 0);
-            add(flap.pivot.name, st, st + 0.36, flap.apply);
+            const flap = tiv2BuildFlap(s, cfg, M, hull, side);
+            add(flap.pivot.name, cfg.start, cfg.start + 0.45, flap.apply);
             sideSkirts.push(flap.pivot);
         }
     }
 
-    // front and rear aprons (fold up under the bumpers)
-    const frontApron = tiv2BuildApron('tivFrontApron', true, M, fixedTools, hydGroup, frontArmor);
+    // C-shaped front flap drops with the side skirts; rear apron folds as before
+    const frontFlap = tiv2BuildFrontFlap(M, L, hull, frontArmor);
     const rearApron = tiv2BuildApron('tivRearApron', false, M, fixedTools, hydGroup, rearArmor);
-    add('frontApron', 0.22, 0.58, frontApron.apply);
+    add('frontFlap', 0.0, 0.45, frontFlap.apply);
     add('rearApron', 0.28, 0.64, rearApron.apply);
 
     // ground spikes
@@ -1442,6 +1532,7 @@ function createTIVDeploymentArmor(group, opts) {
     const ud = armorGroup.userData;
     ud.armorParts = armorParts;
     ud.sideSkirts = sideSkirts;
+    ud.frontFlap = frontFlap.pivot;
     ud.anchorSpikes = anchorSpikes;
     ud.armorAnim = { progress: 0, target: 0 };
     ud.armorState = 'retracted';
