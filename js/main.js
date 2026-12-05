@@ -935,7 +935,7 @@ const SUN_ORBIT_RADIUS = 1500;
 const CELESTIAL_RADIUS = 950;
 const _celestialDir = new THREE.Vector3();
 const starGeometry = new THREE.BufferGeometry();
-const STAR_COUNT = 420;
+const STAR_COUNT = 100;
 const starPositions = new Float32Array(STAR_COUNT * 3);
 const starColors = new Float32Array(STAR_COUNT * 3).fill(1);
 const twinklingStars = [];
@@ -1135,7 +1135,7 @@ function addRailInstances(barMatrices, postMatrices) {
     const bars = new THREE.InstancedMesh(railGeometry, riverRailMaterial, barMatrices.length);
     barMatrices.forEach((matrix, index) => bars.setMatrixAt(index, matrix));
     bars.castShadow = true;
-    bars.receiveShadow = true;
+    bars.receiveShadow = false;
     scene.add(bars);
   }
   if (postMatrices.length) {
@@ -1295,7 +1295,7 @@ function createRiverWater() {
   riverGeometry.setIndex(indices);
   riverGeometry.computeVertexNormals();
   const river = new THREE.Mesh(riverGeometry, waterMaterial);
-  river.receiveShadow = true;
+  river.receiveShadow = false;
   river.renderOrder = 2;
   scene.add(river);
   freezeStaticTransforms(river);
@@ -1327,13 +1327,13 @@ const farmFlyingProps = [];
 const largeDebris = [];
 // Bound flying debris so a tornado moving through a populated area cannot
 // flood the scene with thousands of independently simulated meshes.
-const MAX_LARGE_DEBRIS = IS_MOBILE ? 35 : 105;
-const MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME = IS_MOBILE ? 3 : 9;
+const MAX_LARGE_DEBRIS = IS_MOBILE ? 20 : 60;
+const MAX_LARGE_DEBRIS_SPAWNS_PER_FRAME = IS_MOBILE ? 2 : 6;
 let largeDebrisSpawnsThisFrame = 0;
 const LARGE_DEBRIS_LIE_TIME = 30;
-const HOUSE_CAP = 30;
-const NORTH_CITY_HOUSE_CAP = 25;
-const HOUSE_RESPAWN_INTERVAL = 120;
+const HOUSE_CAP = 25;
+const NORTH_CITY_HOUSE_CAP = 20;
+const HOUSE_RESPAWN_INTERVAL = 180;
 const ROAD_LAYOUT = { count: 3, spacing: 75, length: 700, halfWidth: 6.5 };
 const CITY_ROAD_REGIONS = [REGIONS.mainCity, REGIONS.northCity];
 const RING_ROAD_RADIUS = 450;
@@ -3184,7 +3184,7 @@ function updateLargeDebris(dt) {
 }
 const STREETLIGHT_FLIGHT_SPEED_BY_CLASS = { EF1: 8, EF2: 15, EF3: 25, EF4: 40, EF5: 60, EF6: 90 };
 const STREETLIGHT_LIFT_BY_CLASS = { EF1: 10, EF2: 20, EF3: 40, EF4: 60, EF5: 80, EF6: 115 };
-const STREETLIGHT_LIE_TIME = 20;
+const STREETLIGHT_LIE_TIME = 60;
 function breakStreetLamp(lamp, tornado) {
   if (!lamp.userData.active || lamp.userData.flight) return;
   wakeTransforms(lamp);
@@ -6948,7 +6948,7 @@ function createTornadoSubVortices(tornadoClass, parentGroup, appearanceType = 'c
     const funnelMaterial = buildFunnelMaterial({colorTop: 0x62707a, colorBottom: 0x4f5d63,turbulence: 0.55,twist: 4.2,seed,opacity: 0.65});
     const funnel = new THREE.Mesh(subFunnelGeometry, funnelMaterial);
     funnel.position.y = 62.5;
-    funnel.castShadow = true;
+    funnel.castShadow = false;
     funnel.receiveShadow = false;
     parentGroup.add(funnel);
     const dustMaterial = new THREE.MeshBasicMaterial({ color: 0x9299a0, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
@@ -7010,7 +7010,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   const outerFunnelMaterial = buildFunnelMaterial({ colorTop: 0x62707a, colorBottom: 0x4f5d63, turbulence: 0.42, twist: 3.2, seed, opacity: 1, opaque: true });
   const funnel = new THREE.Mesh(createFunnelGeometry({ bottom: overrides?.isDevEvent ? 26.25 : 10 }), outerFunnelMaterial);
   funnel.position.y = 42.5;
-  funnel.castShadow = true;
+  funnel.castShadow = false;
   funnel.receiveShadow = false;
   funnel.renderOrder = 5;
   group.add(funnel);
@@ -7161,10 +7161,10 @@ const effectiveDetail = () => detailOverride ?? (GRAPHICS_QUALITY[graphicsQualit
 const currentMeshRatio = () => DETAIL_MESH_RATIO[effectiveDetail()];
 const qualityPreset = () => GRAPHICS_QUALITY[graphicsQuality] ?? GRAPHICS_QUALITY.high;
 const qualityDistScale = () => qualityPreset().distScale;
-const TREE_CAP = IS_MOBILE ? 500 : 1500;
+const TREE_CAP = IS_MOBILE ? 200 : 600;
 const vegetation = createVegetation({
   scene, renderer, terrain, terrainHeightAt,
-  playBounds: PLAY_BOUNDS, ringTrees: IS_MOBILE ? 150 : 450, borderTrees: IS_MOBILE ? 120 : 360,
+  playBounds: PLAY_BOUNDS, ringTrees: IS_MOBILE ? 50 : 200, borderTrees: IS_MOBILE ? 50 : 200,
   isPositionClear: isVegetationPositionClear,
   getTornadoes: () => tornadoes,
   getCamera: () => camera,

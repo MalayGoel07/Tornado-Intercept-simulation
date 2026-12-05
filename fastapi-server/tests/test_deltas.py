@@ -63,8 +63,22 @@ def test_quiet_when_nothing_exists_or_changes():
     assert gate.changed({"state": "countdown"}) is True
 
 
+def test_tornado_room_caps_manual_and_automatic_spawns_at_three():
+    room = TornadoRoom()
+    cell = room._spawn_cell()
+    assert cell is not None
+    assert room.spawn_manual_dev_tornado("EF1", -1000, 0)
+    assert room.spawn_manual_dev_tornado("EF2", 1000, 0)
+    assert room.spawn_manual_dev_tornado("EF3", 0, 1000)
+    assert not room.spawn_manual_dev_tornado("EF4", 1500, 1000)
+
+    assert room._spawn_tornado_from_cell(cell, []) is None
+    assert len(room.tornadoes) == 3
+
+
 if __name__ == "__main__":
     test_client_never_drifts_from_server()
     test_public_dict_does_not_alias_live_state()
     test_quiet_when_nothing_exists_or_changes()
+    test_tornado_room_caps_manual_and_automatic_spawns_at_three()
     print("all delta tests passed")

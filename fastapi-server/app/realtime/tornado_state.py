@@ -44,7 +44,7 @@ CELL_DECAY = (80.0, 140.0)
 PRODUCER_CHANCE = 0.40
 FAMILY_EXTRA = (1, 1)
 MAX_PER_CELL = 2
-MAX_TORNADOES_GLOBAL = 5
+MAX_TORNADOES_GLOBAL = 3
 FAMILY_GAP = (10.0, 60.0)
 # Minimum centre-to-centre spacing between tornadoes in a family.
 DANGER_PER_SIZE = 63.5      # matches client TORNADO_DANGER_RADIUS
@@ -718,6 +718,9 @@ class TornadoRoom:
 
     def _spawn_tornado_from_cell(self, cell: StormCell,
                                  live: List[TornadoState]) -> Optional[TornadoState]:
+        if len(self.tornadoes) >= MAX_TORNADOES_GLOBAL:
+            return None
+
         first = not cell.family_rolled
         if first:
             tornado_class = choose_tornado_class(cell.potential)
@@ -1002,7 +1005,7 @@ class TornadoRoom:
         return ef6
 
     def spawn_manual_dev_tornado(self, class_name: str, x: float, z: float) -> bool:
-        if self.dev_event_state != "idle":
+        if self.dev_event_state != "idle" or len(self.tornadoes) >= MAX_TORNADOES_GLOBAL:
             return False
 
         tornado_class = next((c for c in TORNADO_CLASSES if c["name"] == class_name), None)

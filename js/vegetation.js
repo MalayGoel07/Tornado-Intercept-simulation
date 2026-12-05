@@ -82,7 +82,7 @@ function buildPine(o) {
 // Leaf fringe: small leaf-shaped polygons (real silhouette, no alpha test, no texture) scattered over the canopy
 // blobs so the crown reads as foliage instead of smooth lumps. ~4 verts / 2 tris per leaf, same material and
 // vertex colours as the rest of the tree, so it costs almost nothing. Tune with LEAF_DENSITY (0 turns it off).
-const LEAF_DENSITY = 1;
+const LEAF_DENSITY = 0.25;
 function leafFringe(blobs, seed, density = LEAF_DENSITY) {
   const pos = [], nor = [], col = [], idx = [], uv = [];
   const rng = (() => { let a = (seed * 2654435761) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
@@ -471,7 +471,7 @@ export function createVegetation(deps) {
   const {
     scene, renderer, terrain, terrainHeightAt, isPositionClear, getTornadoes, getCamera, getVehicle, getLights,
     lawnZones = [], getRain = () => 0, getDistanceScale = () => 1, worldBounds,
-    maxTrees = 1500, respawnMinDistance = 700, respawnInterval = 120, enableGrass = true,
+    maxTrees = 1000, respawnMinDistance = 700, respawnInterval = 180, enableGrass = true,
     isGrassEnabled = () => enableGrass, staticWorld = null,
     playBounds = null, ringTrees = 0, borderTrees = 0          // wilderness ring around worldBounds + dense tree wall at the edge
   } = deps;
@@ -490,7 +490,7 @@ export function createVegetation(deps) {
   const FLIGHT_SPEED = { EF1: 0, EF2: 2, EF3: 10, EF4: 50, EF5: 100, EF6: 140 };
   const FLIGHT_LIFT = { EF1: 20, EF2: 30, EF3: 40, EF4: 60, EF5: 80, EF6: 115 };
   const FLIGHT_TIME = 6;
-  const MAX_TREE_FLIGHTS = 50;
+  const MAX_TREE_FLIGHTS = 40;
   const MAX_TREE_LAUNCHES_PER_FRAME = 3;
   const UPROOT_MS = { pine: 45, round: 50, bush: 30 };
 
