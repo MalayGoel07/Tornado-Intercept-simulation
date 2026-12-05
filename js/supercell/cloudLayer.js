@@ -1,9 +1,9 @@
-// cloudLayer.js - renders the supercell cloud meshes into a half-resolution target and composites them
-// over the sky with one full-screen quad.
+// cloudLayer.js - renders the supercell cloud meshes into a configurable-resolution target and composites
+// them over the sky with one full-screen quad.
 //
 // Pipeline per frame:   cloudScene --(half-res, own depth)--> RT --(quad, drawn right after the sky)--> main scene
 //
-// - The cloud shaders (5 fbm lookups per pixel per layer) now run on 1/4 of the pixels.
+// - At half scale, the cloud shaders (5 fbm lookups per pixel per layer) run on 1/4 of the pixels.
 // - The quad is drawn in the transparent queue at renderOrder -498, i.e. AFTER the stars (-900), sun/moon (-1000)
 //   and sun glare (-1001), so those sit behind the clouds, and before rain, funnel and other effects.
 // - It is placed exactly on the far plane with the depth test ON: it only lands on pixels where nothing opaque has

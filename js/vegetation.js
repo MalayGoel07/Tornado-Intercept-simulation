@@ -499,25 +499,32 @@ export function createVegetation(deps) {
   const TREE_LOD_MID2  = 500 * 500;   // reduced scale
   const TREE_LOD_FAR2  = 900 * 900;   // culled
   const _lodM = new THREE.Matrix4(), _lodQ = new THREE.Quaternion(), _lodS = new THREE.Vector3(), _lodUp = new THREE.Vector3(0, 1, 0);
-  let _lastLodCamX = 1e9, _lastLodCamZ = 1e9;
+  let _lastLodCamX = 1e9, _lastLodCamZ = 1e9, _lastLodScale = -1, _lodDirty = true;
   function updateTreeLOD() {
     const cam = getCamera().position;
-    if (Math.abs(cam.x - _lastLodCamX) < 15 && Math.abs(cam.z - _lastLodCamZ) < 15) return;
+    const scale = Math.max(0.1, Number(getDistanceScale()) || 1);
+    if (!_lodDirty && scale === _lastLodScale && Math.abs(cam.x - _lastLodCamX) < 15 && Math.abs(cam.z - _lastLodCamZ) < 15) return;
     _lastLodCamX = cam.x; _lastLodCamZ = cam.z;
+    _lastLodScale = scale;
+    _lodDirty = false;
+    const near2 = TREE_LOD_NEAR2 * scale * scale;
+    const mid2 = TREE_LOD_MID2 * scale * scale;
+    const far2 = TREE_LOD_FAR2 * scale * scale;
     for (const rec of registry) {
       if (rec.userData.flight) continue;
       const v = variants[rec.vi];
       const dx = rec.position.x - cam.x, dz = rec.position.z - cam.z;
       const d2 = dx * dx + dz * dz;
-      if (d2 > TREE_LOD_FAR2) {
+      if (d2 > far2) {
         _lodM.makeScale(0, 0, 0); v.mesh.setMatrixAt(rec.slot, _lodM); v.dirty = true;
-      } else if (d2 > TREE_LOD_MID2) {
+      } else if (d2 > mid2) {
         _lodQ.setFromAxisAngle(_lodUp, rec.yaw);
         _lodS.set(rec.scale * 0.55, rec.scale * (v.def.bush ? 0.55 : 0.75), rec.scale * 0.55);
         _lodM.compose(rec.position, _lodQ, _lodS);
         v.mesh.setMatrixAt(rec.slot, _lodM); v.dirty = true;
       } else {
-        writeInstance(v, rec.slot, rec.position, rec.yaw, rec.scale);
+        const detailScale = d2 > near2 ? rec.scale * 0.82 : rec.scale;
+        writeInstance(v, rec.slot, rec.position, rec.yaw, detailScale);
       }
     }
   }
@@ -628,6 +635,7 @@ export function createVegetation(deps) {
     registry.push(rec);
     if (!def.bush) trees.push(rec);
     gridAdd(rec);
+    _lodDirty = true;
     return true;
   }
   function removeRecord(rec) {
@@ -637,6 +645,7 @@ export function createVegetation(deps) {
     let i = registry.indexOf(rec); if (i >= 0) registry.splice(i, 1);
     i = trees.indexOf(rec); if (i >= 0) trees.splice(i, 1);
     gridRemove(rec);
+    _lodDirty = true;
   }
 
   // ---------------------------------------------------------------- groves, bushes, scatter

@@ -1323,6 +1323,13 @@ const grid = new THREE.GridHelper(groundSize, 80, 0x445566, 0x333d4d);
 grid.visible = false;
 scene.add(grid);
 const structures = [];
+const roadLodGroups = [];
+function registerRoadLodGroup(group, centerX, centerZ, radius, details = []) {
+  Object.assign(group.userData, {
+    lodCenterX: centerX, lodCenterZ: centerZ, lodRadius: radius, lodDetails: details
+  });
+  roadLodGroups.push(group);
+}
 const farmFlyingProps = [];
 const largeDebris = [];
 // Bound flying debris so a tornado moving through a populated area cannot
@@ -1567,8 +1574,9 @@ function addRoad(position, size) {
     const side = Math.round(offset / drainSpacing) % 2 === 0 ? -1 : 1;
     put(paintB, drainGeo, roadDrainMaterial, offset, side * (hw - ROAD_GUTTER_WIDTH / 2), 0.082);
   }
-  paintB.flush();
-  solidB.flush().forEach(m => { m.castShadow = false; m.receiveShadow = true; });
+  const paintMeshes = paintB.flush();
+  const solidMeshes = solidB.flush();
+  solidMeshes.forEach(m => { m.castShadow = false; m.receiveShadow = true; });
 
   const lampSpacing = 45;
   let lampIndex = 0;
@@ -1580,6 +1588,8 @@ function addRoad(position, size) {
   }
   scene.add(road);
   freezeStaticTransforms(road);
+  const detailRadius = Math.hypot(roadLength / 2, roadWidth / 2 + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH + 2);
+  registerRoadLodGroup(road, position.x, position.z, detailRadius, [...paintMeshes, ...solidMeshes]);
   structures.push({ object: road, type: 'road', destroyed: false });
 }
 function cityRoadHalfLength(offset) {
@@ -1690,6 +1700,10 @@ function buildBypassLoop() {
 }
 buildBypassLoop();
 freezeStaticTransforms(bypassGroup);
+registerRoadLodGroup(
+  bypassGroup, 0, 0,
+  Math.hypot(Math.max(Math.abs(BYPASS.uMin), Math.abs(BYPASS.uMax)), BYPASS.ringDist + BYPASS.rampDepth)
+);
 const BYPASS_CURVE_SEGMENTS=[];
 
 function addRingRoadSegment(ax, az, bx, bz, width) {
@@ -2277,12 +2291,15 @@ function createRiverBridge() {
   deck.receiveShadow = true;
   deck.castShadow = true;
   scene.add(deck);
+  const lodRadius = length / 2 + RIVER_BRIDGE.width / 2;
+  registerRoadLodGroup(deck, centerX, RIVER_BRIDGE.z, lodRadius);
 
   // underside slab so the deck is visible from below
   const slab = new THREE.Mesh(geometry.clone(), new THREE.MeshStandardMaterial({ color: 0x5b5e60, roughness: 0.9, side: THREE.BackSide }));
   slab.rotation.x = -Math.PI / 2;
   slab.position.set(centerX, -0.5, RIVER_BRIDGE.z);
   scene.add(slab);
+  registerRoadLodGroup(slab, centerX, RIVER_BRIDGE.z, lodRadius);
 
   // piers stand in the water, under the deck, from the riverbed up
   const pierMat = new THREE.MeshStandardMaterial({ color: 0x6c6c67, roughness: 0.86 });
@@ -2361,6 +2378,7 @@ function createNorthRiverBridge() {
   slab.receiveShadow = true;
   group.add(slab);
   scene.add(group);
+  registerRoadLodGroup(group, centerX, centerZ, length / 2 + NORTH_RIVER_BRIDGE.width / 2);
 
   const pierMat = new THREE.MeshStandardMaterial({ color: 0x6c6c67, roughness: 0.86 });
   const nx = -dz / length, nz = dx / length;
@@ -6229,7 +6247,7 @@ const localStorm = createLocalStorm({
   getServerCells: () => networkSystem.getStormCells(),   // added in Part 2
   getTornadoes: () => tornadoes
 });
-const cloudScene = new THREE.Scene();   // supercell cloud meshes live here; cloudHalfRes renders them at half resolution
+const cloudScene = new THREE.Scene();   // supercell cloud meshes render at a graphics-quality-dependent resolution
 const cellCloudRig = createCellCloudRig({
   scene: cloudScene,
   getTornadoHeight: (cell) => {
@@ -7016,7 +7034,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   group.add(funnel);
  
   // ---- ground debris cloud: churning dome sitting on the ground (replaces the thin ring) ----
-  const tornadoDust = createDebrisCloud(seed + 71, IS_MOBILE ? 20 : 48);
+  const tornadoDust = createDebrisCloud(seed + 71, IS_MOBILE ? 10 : 30);
   group.add(tornadoDust);
  
   const hazeMaterial = new THREE.MeshBasicMaterial({ color: 0xcdd6e0, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false });
@@ -7035,7 +7053,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   }
   let hpShroud = null;
   if (appearanceType === 'hp') {
-    funnel.scale.set(1.5, 1, 1.5);
+    funnel.scale.set(1.25, 1, 1.25);
     tornadoDust.scale.set(1.8, 1, 1.8);
     haze.scale.set(2, 2, 2);
     // Keep the HP rain/fog wrap aligned with the funnel's 125 m source
@@ -7164,7 +7182,7 @@ const qualityDistScale = () => qualityPreset().distScale;
 const TREE_CAP = IS_MOBILE ? 200 : 600;
 const vegetation = createVegetation({
   scene, renderer, terrain, terrainHeightAt,
-  playBounds: PLAY_BOUNDS, ringTrees: IS_MOBILE ? 50 : 200, borderTrees: IS_MOBILE ? 50 : 200,
+  playBounds: PLAY_BOUNDS, ringTrees: IS_MOBILE ? 50 : 150, borderTrees: IS_MOBILE ? 50 : 150,
   isPositionClear: isVegetationPositionClear,
   getTornadoes: () => tornadoes,
   getCamera: () => camera,
@@ -7309,19 +7327,21 @@ function updateWindmills(dt) {
 const _detailBox = new THREE.Box3(), _detailSize = new THREE.Vector3();
 const TREE_RENDER_DISTANCE=200;
 const BUILDING_LOD_DISTANCE=200;
-const BUILDING_LOD_FAR_DISTANCE=300;
+const BUILDING_LOD_FAR_DISTANCE=400;
+const BUILDING_LOD_GROUND_DISTANCE=400;
 const STREETLIGHT_RENDER_DISTANCE=500;
-const STREETLIGHT_LOD_NEAR=200;
-const STREETLIGHT_LOD_MID=400;
+const STREETLIGHT_LOD_NEAR=300;
+const STREETLIGHT_LOD_MID=500;
 const WINDMILL_LOD_NEAR=300;
-const WINDMILL_LOD_MID=600;
-const WINDMILL_LOD_FAR=900;
+const WINDMILL_LOD_FAR=500;
+const ROAD_LOD_DETAIL_DISTANCE=600;
+const ROAD_LOD_CULL_DISTANCE=3200;
 Math.random = createSeededRandom(WORLD_SEED + 2);
 generateWindmillClusterSites();
 while (windmills.length < WINDMILL_CAP && addWindmill()) {}
 Math.random = _originalMathRandom;
 Math.random = createSeededRandom(WORLD_SEED + 1);
-addStreetTrees(IS_MOBILE ? 70 : 150);
+addStreetTrees(IS_MOBILE ? 30 : 90);
 vegetation.populate();
 const groundCover = createGroundCover({
   scene, terrainHeightAt, worldBounds: WORLD_BOUNDS, seed: WORLD_SEED, isMobile: IS_MOBILE,
@@ -7720,6 +7740,7 @@ function applyGraphicsQuality(quality) {
   setComposerSamples(msaaOverride ?? preset.msaa);
   composer.setPixelRatio(pixelRatio);
   composer.setSize(window.innerWidth, window.innerHeight);
+  cloudHalfRes.setScale(quality === 'high' || quality === 'ultra' ? 1 : 0.5);
   if (typeof groundCover !== 'undefined') groundCover.setQuality(quality);
   filmPass.enabled = !IS_MOBILE && (filmOverride ?? preset.film);
   applySceneMeshDetail(currentMeshRatio());
@@ -9983,7 +10004,6 @@ function updateWindmillLOD(){
   const cameraPosition=vehicleGroup.position;
   const scale=renderDistanceMultiplier;
   const near2=(WINDMILL_LOD_NEAR*scale)**2;
-  const mid2=(WINDMILL_LOD_MID*scale)**2;
   const far2=(WINDMILL_LOD_FAR*scale)**2;
   for(const rec of structures){
     if(rec.type!=='windmill'||rec.destroyed)continue;
@@ -9993,7 +10013,7 @@ function updateWindmillLOD(){
     if(d2>far2){group.visible=false;continue;}
     group.visible=true;
     // windmill LOD: hide blades at mid distance, full detail near
-    const showBlades=d2<=near2*near2;
+    const showBlades=d2<=near2;
     const hub=group.children[2]; // hubGroup
     if(hub){
       for(let i=1;i<hub.children.length;i++) hub.children[i].visible=showBlades; // blades only, skip hub sphere
@@ -10008,10 +10028,15 @@ function updateBuildingLOD(){
     const building=structure.object;
     const details=building.userData.lodDetails;
     const farDetails=building.userData.lodFarDetails;
-    if(!details&&!farDetails)continue;
     const distanceSq=building.position.distanceToSquared(cameraPosition);
+    const cullDistance=building.userData.lodCullDistance;
+    const showBuilding=!Number.isFinite(cullDistance)||distanceSq<=(cullDistance*renderDistanceMultiplier)**2;
+    if(Number.isFinite(cullDistance))building.visible=showBuilding;
+    if(!showBuilding)continue;
+    if(!details&&!farDetails&&!building.userData.lodGroundDetails)continue;
     const showDetails=distanceSq<=(BUILDING_LOD_DISTANCE*renderDistanceMultiplier)**2;
     const showFarDetails=distanceSq<=(BUILDING_LOD_FAR_DISTANCE*renderDistanceMultiplier)**2;
+    const showGround=distanceSq<=(BUILDING_LOD_GROUND_DISTANCE*renderDistanceMultiplier)**2;
     if(details){
       const lim=Math.ceil(details.length*ratio);
       for(let i=0;i<details.length;i++)details[i].visible=showDetails&&i<lim;
@@ -10020,7 +10045,23 @@ function updateBuildingLOD(){
       const lim=Math.ceil(farDetails.length*ratio);
       for(let i=0;i<farDetails.length;i++)farDetails[i].visible=showFarDetails&&i<lim;
     }
+    for(const mesh of building.userData.lodGroundDetails || [])mesh.visible=showGround;
   }
+}
+function updateRoadLODGroup(group,cameraPosition,scale){
+  const {lodCenterX,lodCenterZ,lodRadius=0,lodDetails=[]}=group.userData;
+  if(!Number.isFinite(lodCenterX)||!Number.isFinite(lodCenterZ))return;
+  const nearestDistance=Math.max(0,Math.hypot(lodCenterX-cameraPosition.x,lodCenterZ-cameraPosition.z)-lodRadius);
+  const visible=nearestDistance<=ROAD_LOD_CULL_DISTANCE*scale;
+  group.visible=visible;
+  const showDetails=visible&&nearestDistance<=ROAD_LOD_DETAIL_DISTANCE*scale;
+  for(const mesh of lodDetails)mesh.visible=showDetails;
+}
+function updateRoadLOD(){
+  const cameraPosition=vehicleGroup.position;
+  const scale=Math.max(0.1,renderDistanceMultiplier*qualityDistScale());
+  for(const group of roadLodGroups)updateRoadLODGroup(group,cameraPosition,scale);
+  for(const group of roadKit.pathGroups)updateRoadLODGroup(group,cameraPosition,scale);
 }
 function updateFarmLOD(){
   const cameraPosition=vehicleGroup.position;
@@ -10484,7 +10525,7 @@ function animate() {
   farmDestruction.update(dt);
   houseDestruction.update(dt);
   lodTimer += dt;
-  if (lodTimer >= (IS_MOBILE ? 0.35 : 0.1)) { lodTimer = 0; updateBuildingLOD(); updateFarmLOD(); updateWindmillLOD(); }
+  if (lodTimer >= (IS_MOBILE ? 0.35 : 0.1)) { lodTimer = 0; updateBuildingLOD(); updateRoadLOD(); updateFarmLOD(); updateWindmillLOD(); }
   furniture.update(dt);
   updateStreetLamps(dt);
   updateStreetLampGroundLighting(dt);

@@ -166,7 +166,7 @@ export function createRoadKit(deps) {
     }
   }
 
-  const postQ = [], lampQ = [], railQ = [];
+  const postQ = [], lampQ = [], railQ = [], pathGroups = [];
   function addPath(points, o = {}) {
     const { width = 8, kind = width >= 13 ? 'highway' : 'rural', radius = 40, closed = false, lift = 0, shoulder = 1.6, lamps = false, posts = true, rails = true } = o;
     const path = smoothPath(points, radius, closed);
@@ -175,6 +175,19 @@ export function createRoadKit(deps) {
     sh.receiveShadow = true; g.add(sh);
     const rd = new THREE.Mesh(ribbonGeometry(path.map(p => ({ x: p.x, y: 0.07 + lift, z: p.z })), width), roadMaterial(width, kind));
     rd.receiveShadow = true; g.add(rd);
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const point of path) {
+      minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x);
+      minZ = Math.min(minZ, point.z); maxZ = Math.max(maxZ, point.z);
+    }
+    const lodCenterX = (minX + maxX) / 2, lodCenterZ = (minZ + maxZ) / 2;
+    g.userData.lodCenterX = lodCenterX;
+    g.userData.lodCenterZ = lodCenterZ;
+    let lodRadius = 0;
+    for (const point of path) lodRadius = Math.max(lodRadius, Math.hypot(point.x - lodCenterX, point.z - lodCenterZ));
+    g.userData.lodRadius = lodRadius + (width + shoulder * 2) / 2;
+    g.userData.lodDetails = [sh];
+    pathGroups.push(g);
     if (posts) walk(path, 40, (x, z, tx, tz) => postQ.push({ x, z, tx, tz, hw: width / 2, shoulder }));
     if (lamps) { let s = 1; walk(path, 56, (x, z, tx, tz) => { lampQ.push({ x, z, tx, tz, hw: width / 2, shoulder, side: s }); s = -s; }); }
     if (rails) walk(path, 4, (x, z, tx, tz) => { if (nearWater(x, z) && nearWater(x + tx * 4, z + tz * 4)) railQ.push({ x, z, tx, tz, hw: width / 2, shoulder }); });
@@ -230,5 +243,5 @@ export function createRoadKit(deps) {
     postQ.length = lampQ.length = railQ.length = 0;
   }
 
-  return { addPath, addSign, finalize, roadMaterial, ribbonGeometry, remapPlaneUV, signMaterial, hazardMaterial, plainAsphalt, materials, track };
+  return { addPath, addSign, finalize, roadMaterial, ribbonGeometry, remapPlaneUV, signMaterial, hazardMaterial, plainAsphalt, materials, pathGroups, track };
 }

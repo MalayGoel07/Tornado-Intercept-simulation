@@ -16,9 +16,11 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 //  vertex-coloured materials (paint / metal) instead of one material per colour.
 //    core    walls, foundation, gable ends        -> damageParts.walls
 //    roof    shingles, porch / dormer / bay roofs -> damageParts.roof
-//    windows glass + casings + sashes             -> damageParts.windows
+//    windows glass + casings + sashes             -> damageParts.windows, hidden beyond 400 m
 //    mid     trim, gutters, porch, chimney, drive -> lodFarDetails  (hidden > 300 m)
 //    near    shutters, hardware, shrubs, bins ... -> lodDetails     (hidden > 200 m)
+//    lawn    lot ground                           -> lodGroundDetails (hidden > 400 m)
+//    whole house                                  -> hidden beyond lodCullDistance
 // =====================================================================================
 
 const PI = Math.PI;
@@ -302,7 +304,7 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     const bG = makeBatcher(building, true);   // doors (own mesh so they can fail on their own)
 
     // ------------------------------------------------------------- massing & style
-    const floors = H < 8 ? 1 : H < 12.5 ? 2 : 3;
+    const floors = H < 8 ? 1 : 2;
     const P0 = 0.5, FH = (H - P0) / floors;                        // plinth height, floor-to-floor
     const big = W >= 16;                                           // city lots vs. village / roadside houses
     const trim = pick(TRIM), doorCol = pick(DOOR_COLS), shutCol = pick(SHUTTER_COLS), garCol = pick(GARAGE_COLS);
@@ -642,8 +644,7 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     }
 
 
-    const mC = bC.flush(), mR = bR.flush(), mW = bW.flush(), mM = bM.flush(), mN = bN.flush(), mG = bG.flush();
-    bL.flush();
+    const mC = bC.flush(), mR = bR.flush(), mW = bW.flush(), mM = bM.flush(), mN = bN.flush(), mG = bG.flush(), mL = bL.flush();
     const wallCol = [0xa05842, 0x6c808e, 0xbeaa88][wi];
     const tag = (mesh, cat, color, mpa, plate = false) => { mesh.userData.hpart = { cat, color, mpa, plate }; };
     for (const m of mC) m.material === wallMat ? tag(m, 'wall', wallCol, brick ? 190 : 40, !brick) : tag(m, 'skip');
@@ -658,8 +659,10 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     for (const m of mN) tag(m, 'trim', trim, 14);
     for (const m of mG) tag(m, 'door', garCol, 25, true);
     building.userData.damageParts = { walls: mC, roof: mR, windows: mW };
-    building.userData.lodFarDetails = mM.concat(mG);
+    building.userData.lodFarDetails = mW.concat(mM, mG);
     building.userData.lodDetails = mN;
+    building.userData.lodGroundDetails = mL;
+    building.userData.lodCullDistance = 2000;
     building.userData.isHouse = true;
     scene.add(building);
     building.updateMatrixWorld(true);
