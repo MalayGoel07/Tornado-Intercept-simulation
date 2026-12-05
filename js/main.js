@@ -54,9 +54,7 @@ import { createLocalStorm } from './supercell/stormLocal.js';
 import { createCellCloudRig } from './supercell/cellcloudrig.js';
 import { createCloudLayer } from './supercell/cloudLayer.js';
 import { createShadowCasterLOD } from './shadowLOD.js';
-import { createTornadoInflow } from './supercell/tornadoInflow.js';
 import { createCellMergeTracker } from './supercell/cellMerge.js';
-import { createAmbientClouds } from './supercell/ambientClouds.js';
 import { createWindowDrops } from './windowDrops.js';
 import { createWindDust } from './windDust.js';
 import { rollEvolutionParams, stepEvolution, sizeAtLevel, heightAtLevel, widthAtLevel, windAtSize } from './supercell/tornadoEvolution.js';
@@ -1022,7 +1020,7 @@ scene.add(sunMesh);
 moonMesh.visible = true;
 scene.add(moonMesh);
 const WORLD_BOUNDS = Object.freeze({ minX: -2200, maxX: 2200, minZ: -1100, maxZ: 3300 });
-// Drivable area = baked world + a wilderness ring (coarse ground, rolling hills, forest, soft border).
+// Drivable area = baked world + a flat wilderness ring, forest, and soft border.
 // The ring costs no textures / bake time; the radar, minimap and tornado bounds stay on WORLD_BOUNDS.
 const WORLD_RING = 500;
 const PLAY_BOUNDS = Object.freeze({
@@ -1080,7 +1078,7 @@ function terrainDistanceToRiver(x, z) {
 const terrain = createTerrain({
   renderer,
   WORLD_BOUNDS,
-  playBounds: PLAY_BOUNDS, ringCell: IS_MOBILE ? 64 : 40, ringAmplitude: 9,
+  playBounds: PLAY_BOUNDS, ringCell: IS_MOBILE ? 64 : 40,
   LAKE,
   RIVER_HALF_WIDTH,
   RIVER_BANK_OFFSET,
@@ -1782,9 +1780,6 @@ function getBypassSurfaceY(x, z, currentY = ROAD_SURFACE_Y) {
     for (const ru of BYPASS_RAMP_US[side]) {
       if (Math.abs(u - ru) > hw || v < -BYPASS.rampDepth || v > 0) continue;
       const rampY = THREE.MathUtils.lerp(BYPASS.rampBottomY, BYPASS_DECK_SURFACE_Y, (v + BYPASS.rampDepth) / BYPASS.rampDepth);
-      // A hillside can overlap the ramp footprint. If its surface is above
-      // the ramp, keep the vehicle on terrain instead of lifting it onto the
-      // bypass as it climbs.
       if (rampY > terrainY + 0.35 && Math.abs(currentY - rampY) <= BYPASS_RAMP_SNAP_TOLERANCE) return rampY;
     }
   }
@@ -2925,12 +2920,12 @@ const farmDestruction = createFarmDestruction({
     impactShake = Math.max(impactShake, Math.min(1, speed / 45));
   },
   spawnDust: (p, k) => {
-    if (vehicleSmokeParticles.length > (IS_MOBILE ? 60 : 240)) return;
+    if (vehiclePuffParticles.length > (IS_MOBILE ? 60 : 240)) return;
     for (let i = 0; i < 2; i++) {
-      createVehicleSmokeParticle(p,
+      createVehiclePuffParticle(p,
         new THREE.Vector3(THREE.MathUtils.randFloatSpread(3), THREE.MathUtils.randFloat(0.8, 2.5) * (0.5 + k), THREE.MathUtils.randFloatSpread(3)),
         THREE.MathUtils.randFloat(1.5, 3.5) * (0.5 + k), THREE.MathUtils.randFloat(0.8, 1.6));
-      const last = vehicleSmokeParticles[vehicleSmokeParticles.length - 1];
+      const last = vehiclePuffParticles[vehiclePuffParticles.length - 1];
       last.mesh.material.color.setHex(0x9b8465); last.mesh.material.blending = THREE.NormalBlending;
     }
   },
@@ -2972,51 +2967,51 @@ houseKit.hooks.onBuilt = rec => houseDestruction.adopt([rec]);   // respawned ho
 function registerTerrainFeatures() {
   const T = terrain;
   for (const region of CITY_ROAD_REGIONS) {
-    T.addRect(region.centerX, region.centerZ, ROAD_LAYOUT.length / 2 + 20, ROAD_LAYOUT.length / 2 + 20, 0, { flat: 30, grass: null });
+    T.addRect(region.centerX, region.centerZ, ROAD_LAYOUT.length / 2 + 20, ROAD_LAYOUT.length / 2 + 20, 0, { grass: null });
     const hw = ROAD_LAYOUT.halfWidth + ROAD_CURB_WIDTH + ROAD_SIDEWALK_WIDTH;
     for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
       const o = i * ROAD_LAYOUT.spacing, half = cityRoadHalfLength(o);
-      T.addSegment(region.centerX - half, region.centerZ + o, region.centerX + half, region.centerZ + o, hw, { flat: 30, grass: 0.8 });
-      T.addSegment(region.centerX + o, region.centerZ - half, region.centerX + o, region.centerZ + half, hw, { flat: 30, grass: 0.8 });
+      T.addSegment(region.centerX - half, region.centerZ + o, region.centerX + half, region.centerZ + o, hw, { grass: 0.8 });
+      T.addSegment(region.centerX + o, region.centerZ - half, region.centerX + o, region.centerZ + half, hw, { grass: 0.8 });
     }
   }
-  for (const s of RING_ROAD_SEGMENTS) T.addSegment(s.ax, s.az, s.bx, s.bz, s.halfWidth + 1.6, { flat: 30, grass: 1.5 });
-  for (const s of EXPRESSWAY_SEGMENTS) T.addSegment(s.a.x, s.a.y, s.b.x, s.b.y, s.halfWidth + 1.6, { flat: 30, grass: 1.5 });
+  for (const s of RING_ROAD_SEGMENTS) T.addSegment(s.ax, s.az, s.bx, s.bz, s.halfWidth + 1.6, { grass: 1.5 });
+  for (const s of EXPRESSWAY_SEGMENTS) T.addSegment(s.a.x, s.a.y, s.b.x, s.b.y, s.halfWidth + 1.6, { grass: 1.5 });
   for (const route of VILLAGE_CONNECTOR_ROUTES) for (let i = 0; i < route.length - 1; i++)
-    T.addSegment(route[i].x, route[i].y, route[i + 1].x, route[i + 1].y, 5.6, { flat: 30, grass: 1.5 });
-  for (const z of OFFROAD_ZONES) T.addSegment(z.a.x, z.a.y, z.b.x, z.b.y, z.halfWidth + 1.1, { flat: 12, grass: 0.5 });
+    T.addSegment(route[i].x, route[i].y, route[i + 1].x, route[i + 1].y, 5.6, { grass: 1.5 });
+  for (const z of OFFROAD_ZONES) T.addSegment(z.a.x, z.a.y, z.b.x, z.b.y, z.halfWidth + 1.1, { grass: 0.5 });
   for (const side of BYPASS_SIDES) {
     const a = bWorld(side, BYPASS.uMin, 0), b = bWorld(side, BYPASS.uMax, 0);
-    T.addSegment(a.x, a.z, b.x, b.z, BYPASS.width / 2 + 3, { flat: 25, grass: 1 });
+    T.addSegment(a.x, a.z, b.x, b.z, BYPASS.width / 2 + 3, { grass: 1 });
     for (const ru of BYPASS.rampUs) {
       const r0 = bWorld(side, ru, 0), r1 = bWorld(side, ru, -BYPASS.rampDepth);
-      T.addSegment(r0.x, r0.z, r1.x, r1.z, BYPASS.width / 2 + 3, { flat: 25, grass: 1 });
+      T.addSegment(r0.x, r0.z, r1.x, r1.z, BYPASS.width / 2 + 3, { grass: 1 });
     }
   }
-  for (const f of FARM_PLOTS) T.addRect(f.center.x, f.center.y, f.width / 2, f.depth / 2, f.rotation, { flat: 14, grass: 1 });
-  for (const f of FARMSTEADS) T.addCircle(f.x, f.z, f.radius * 0.85, { flat: 20, grass: 0 });
-  for (const t of WATER_TANKS) if (t.group) T.addCircle(t.group.position.x, t.group.position.z, 4, { flat: 10, grass: 1 });
-  for (const t of SIGNAL_TOWERS) T.addCircle(t.group.position.x, t.group.position.z, 5, { flat: 10, grass: 1 });
+  for (const f of FARM_PLOTS) T.addRect(f.center.x, f.center.y, f.width / 2, f.depth / 2, f.rotation, { grass: 1 });
+  for (const f of FARMSTEADS) T.addCircle(f.x, f.z, f.radius * 0.85, { grass: 0 });
+  for (const t of WATER_TANKS) if (t.group) T.addCircle(t.group.position.x, t.group.position.z, 4, { grass: 1 });
+  for (const t of SIGNAL_TOWERS) if (t.group) T.addCircle(t.group.position.x, t.group.position.z, 5, { grass: 1 });
   for (const s of structures) {
     if (s.type !== 'building' && s.type !== 'laboratory') continue;
     const o = s.object, u = o.userData;
     T.addRect(o.position.x + (u.collisionCenterOffsetX || 0), o.position.z + (u.collisionCenterOffsetZ || 0),
-      u.collisionHalfWidth || 6, u.collisionHalfDepth || 6, o.rotation.y, { flat: 16, grass: 2 });
+      u.collisionHalfWidth || 6, u.collisionHalfDepth || 6, o.rotation.y, { grass: 2 });
   }
-  T.addCircle(LAB_POSITION.x, LAB_POSITION.z, 110, { flat: 30, grass: 0 });
+  T.addCircle(LAB_POSITION.x, LAB_POSITION.z, 110, { grass: 0 });
   T.addRect(LAB_LOT_CENTER.x, LAB_LOT_CENTER.y,
-    PLAYER_PARKING_LOT.halfDepth * LAB_SCALE, PLAYER_PARKING_LOT.halfWidth * LAB_SCALE, 0, { flat: 16, grass: 0 });
+    PLAYER_PARKING_LOT.halfDepth * LAB_SCALE, PLAYER_PARKING_LOT.halfWidth * LAB_SCALE, 0, { grass: 0 });
   {
     const driveMinX = LAB_POSITION.x + PLAYER_PARKING_LOT.labAsphaltEndZ * LAB_SCALE;
     const driveMaxX = LAB_LOT_MOUTH_X;
     T.addRect((driveMinX + driveMaxX) * 0.5, LAB_LOT_CENTER.y,
-      (driveMaxX - driveMinX) * 0.5, (PLAYER_PARKING_LOT.driveWidth * 0.5 + 4) * LAB_SCALE, 0, { flat: 12, grass: 0 });
+      (driveMaxX - driveMinX) * 0.5, (PLAYER_PARKING_LOT.driveWidth * 0.5 + 4) * LAB_SCALE, 0, { grass: 0 });
   }
-  T.addRect(INDUSTRIAL_CENTER.x, INDUSTRIAL_CENTER.z, 125, 105, 0, { flat: 40, grass: 0 });
-  for (const c of VILLAGE_CENTERS) T.addCircle(c.x, c.z, 150, { flat: 20, grass: null });
+  T.addRect(INDUSTRIAL_CENTER.x, INDUSTRIAL_CENTER.z, 125, 105, 0, { grass: 0 });
+  for (const c of VILLAGE_CENTERS) T.addCircle(c.x, c.z, 150, { grass: null });
 }
 registerTerrainFeatures();
-terrain.bake(WORLD_SEED);
+terrain.bake();
 freezeStaticTransforms(terrain.buildGround(scene));
 terrain.buildRing(scene);
 function poleSpotClear(x, z, allowCity = false) {
@@ -3623,116 +3618,7 @@ function updateSplashes(dt){
   }
   splashMesh.instanceMatrix.needsUpdate=true; splashMesh.instanceColor.needsUpdate=true;
 }
-const TIRE_WATER_SPRAY_CAPACITY = 220;
-const tireWaterSpray = Array.from({ length: TIRE_WATER_SPRAY_CAPACITY }, () => ({
-  position: new THREE.Vector3(), velocity: new THREE.Vector3(), life: 0, maxLife: 1, size: 0.1
-}));
-const tireWaterDropMesh = new THREE.InstancedMesh(
-  new THREE.IcosahedronGeometry(0.14, 0),
-  new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.78, depthWrite: false }),
-  TIRE_WATER_SPRAY_CAPACITY
-);
-tireWaterDropMesh.frustumCulled = false;
-tireWaterDropMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-tireWaterDropMesh.visible = false;
-scene.add(tireWaterDropMesh);
-let tireWaterSprayCursor = 0;
-const tireWaterForward = new THREE.Vector3();
-const tireWaterSide = new THREE.Vector3();
-const tireWaterWheelPosition = new THREE.Vector3();
-const tireWaterDropMatrix = new THREE.Matrix4();
-const tireWaterDropPosition = new THREE.Vector3();
-const tireWaterDropScale = new THREE.Vector3();
-const tireWaterDropEuler = new THREE.Euler();
-const tireWaterDropQuaternion = new THREE.Quaternion();
-const tireWaterDropColor = new THREE.Color();
-const tireWaterRandomKick = new THREE.Vector3();
-function spawnTireWaterDroplet(wheel, speed, massFactor, surfaceY, sprayFactor) {
-  const particle = tireWaterSpray[tireWaterSprayCursor++ % TIRE_WATER_SPRAY_CAPACITY];
-  wheel.getWorldPosition(tireWaterWheelPosition);
-  particle.position.set(tireWaterWheelPosition.x, Math.max(surfaceY + 0.06, tireWaterWheelPosition.y - 0.12), tireWaterWheelPosition.z);
-  tireWaterSide.set(tireWaterWheelPosition.x - vehicle.position.x, 0, tireWaterWheelPosition.z - vehicle.position.z);
-  if (tireWaterSide.lengthSq() < 0.001) tireWaterSide.set(1, 0, 0);
-  tireWaterSide.normalize();
-  particle.velocity.copy(tireWaterForward).multiplyScalar(-speed * THREE.MathUtils.randFloat(0.18, 0.38))
-    .addScaledVector(tireWaterSide, (THREE.MathUtils.randFloat(1.2, 5.5) + speed * 0.035) * sprayFactor)
-    .add(tireWaterRandomKick.set(THREE.MathUtils.randFloatSpread(2) * sprayFactor, (speed * 0.075 * massFactor + THREE.MathUtils.randFloat(0.5, 2.2)) * sprayFactor, THREE.MathUtils.randFloatSpread(2) * sprayFactor));
-  particle.life = particle.maxLife = THREE.MathUtils.randFloat(0.4, 0.9 + 0.35 * sprayFactor);
-  particle.size = THREE.MathUtils.randFloat(0.55, 1.1) * (0.7 + speed * 0.012) * (0.78 + massFactor * 0.18) * sprayFactor;
-  tireWaterDropMesh.visible = true;
-}
-function updateTireWaterSpray(dt) {
-  const speed = Math.abs(vehicle.velocity);
-  const vx = vehicle.position.x, vz = vehicle.position.z;
-  const mayHaveWater = groundWetness > 0.08
-    || terrainDistanceToRiver(vx, vz) < RIVER_HALF_WIDTH + 8
-    || Math.hypot((vx - LAKE.centerX) / LAKE.radiusX, (vz - LAKE.centerZ) / LAKE.radiusZ) < 1.1;
-  if (!tireWaterDropMesh.visible && !mayHaveWater) return;
-  const grounded = vehicle.position.y <= getDrivingSurfaceY(vx, vz, vehicle.position.y) + 1.0;
-  tireWaterForward.set(Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
-  const massFactor = THREE.MathUtils.clamp(Math.sqrt((VEHICLE_TIERS[currentTierIndex]?.weight || 5) / 5), 0.65, 1.8);
-  let active = false;
-  if (grounded && speed > 3) {
-    for (const wheel of vehicleWheels) {
-      let node = wheel, visible = true;
-      while (node && node !== vehicleGroup) {
-        if (!node.visible) { visible = false; break; }
-        node = node.parent;
-      }
-      if (!visible || node !== vehicleGroup) continue;
-      wheel.getWorldPosition(tireWaterWheelPosition);
-      const wx = tireWaterWheelPosition.x, wz = tireWaterWheelPosition.z;
-      const inWater = isRiverOrLakeAt(wx, wz);
-      const onMainBridge = Math.abs(wz - RIVER_BRIDGE.z) < RIVER_BRIDGE.width / 2 + 2
-        && wx >= RIVER_BRIDGE.startX && wx <= RIVER_BRIDGE.endX;
-      const onBridge = northRiverBridgeSurfaceAt(wx, wz) !== null || onMainBridge;
-      if (inWater && !onBridge) {
-        // A larger plume from actual wheel-in-water contact.
-        wheel.userData.waterSprayFactor = 1;
-        wheel.userData.waterSpraySurface = RIVER_WATER_Y;
-        wheel.userData.waterSprayRate = 0.5 + speed * 0.14 * massFactor;
-      } else if (groundWetness > 0.08) {
-        const wetness = THREE.MathUtils.smoothstep(groundWetness, 0.08, 0.8);
-        wheel.userData.waterSprayFactor = 0.18 + wetness * 0.48;
-        wheel.userData.waterSpraySurface = getDrivingSurfaceY(wx, wz, vehicle.position.y);
-        wheel.userData.waterSprayRate = (0.25 + speed * 0.075 * massFactor) * wetness;
-      } else {
-        wheel.userData.waterSprayAccumulator = 0;
-        continue;
-      }
-      wheel.userData.waterSprayAccumulator = (wheel.userData.waterSprayAccumulator || 0) + wheel.userData.waterSprayRate * dt;
-      while (wheel.userData.waterSprayAccumulator >= 1) {
-        wheel.userData.waterSprayAccumulator -= 1;
-        spawnTireWaterDroplet(wheel, speed, massFactor, wheel.userData.waterSpraySurface, wheel.userData.waterSprayFactor);
-      }
-    }
-  }
-  for (let i = 0; i < TIRE_WATER_SPRAY_CAPACITY; i++) {
-    const particle = tireWaterSpray[i];
-    if (particle.life > 0) {
-      particle.life -= dt;
-      particle.velocity.y -= 9.8 * dt;
-      particle.position.addScaledVector(particle.velocity, dt);
-      const fade = THREE.MathUtils.clamp(particle.life / particle.maxLife, 0, 1);
-      const scale = Math.max(0.0001, particle.size * fade);
-      tireWaterDropPosition.copy(particle.position);
-      tireWaterDropScale.set(scale * 0.8, scale * 1.35, scale * 0.8);
-      tireWaterDropEuler.set(particle.velocity.z * 0.025, 0, -particle.velocity.x * 0.025);
-      tireWaterDropMatrix.compose(tireWaterDropPosition, tireWaterDropQuaternion.setFromEuler(tireWaterDropEuler), tireWaterDropScale);
-      tireWaterDropMesh.setMatrixAt(i, tireWaterDropMatrix);
-      tireWaterDropMesh.setColorAt(i, tireWaterDropColor.setRGB(0.55 + 0.35 * fade, 0.72 + 0.25 * fade, 0.82 + 0.18 * fade));
-      active = true;
-    } else {
-      tireWaterDropScale.setScalar(0.0001);
-      tireWaterDropMatrix.compose(tireWaterDropPosition.set(0, -1000, 0), tireWaterDropQuaternion.identity(), tireWaterDropScale);
-      tireWaterDropMesh.setMatrixAt(i, tireWaterDropMatrix);
-      tireWaterDropMesh.setColorAt(i, tireWaterDropColor.setRGB(0, 0, 0));
-    }
-  }
-  tireWaterDropMesh.visible = active;
-  tireWaterDropMesh.instanceMatrix.needsUpdate = true;
-  if (tireWaterDropMesh.instanceColor) tireWaterDropMesh.instanceColor.needsUpdate = true;
-}
+const wheelWorldPosition = new THREE.Vector3();
 function getWindowRainIntensity() {
   const localRain = THREE.MathUtils.clamp(localStorm.sample().rain, 0, 1);
   const remoteWeather = networkSystem.getRemoteWeather();
@@ -6343,7 +6229,6 @@ const localStorm = createLocalStorm({
   getServerCells: () => networkSystem.getStormCells(),   // added in Part 2
   getTornadoes: () => tornadoes
 });
-const ambientClouds = createAmbientClouds(scene);
 const cloudScene = new THREE.Scene();   // supercell cloud meshes live here; cloudHalfRes renders them at half resolution
 const cellCloudRig = createCellCloudRig({
   scene: cloudScene,
@@ -6407,32 +6292,13 @@ function bumpVehicle(nx, nz) {
    vehicle.velocity *= 1 - hitFraction * 0.72;
  }
 
- const now = performance.now();
  if (impactSpeed > 6) {
-   if (currentTierIndex !== DEV_TIER_INDEX && now - (vehicle.lastCollisionDamageAt || 0) > 280) {
-     vehicle.lastCollisionDamageAt = now;
-     repairSystem.applyDamage((impactSpeed - 6) * 0.1, { source: 'crash' });
-   }
    impactShake = Math.max(impactShake, Math.min(1, impactSpeed / 40));
  }
 }
-const vehicleSmokeParticles = [];
-let vehicleSmokeEmitTimer = 0;
-const SMOKE_SETTINGS = [
-  { rate: 0.08, size: 0.55, life: 0.15, spread: 0.28, rise: 1.2, rearOffset: 2.55, yOffset: 0.55 },
-  { rate: 0.065, size: 0.52, life: 0.18, spread: 0.32, rise: 1.3, rearOffset: 2.8, yOffset: 0.58 },
-  { rate: 0.052, size: 0.56, life: 0.2, spread: 0.35, rise: 1.35, rearOffset: 3.2, yOffset: 0.62 },
-  { rate: 0.05, size: 0.5, life: 0.2, spread: 0.35, rise: 1.35, rearOffset: 3.35, yOffset: 0.65 },
-  { rate: 0.055, size: 0.9, life: 0.2, spread: 0.45, rise: 1.4, rearOffset: 3.5, yOffset: 0.7 },
-  { rate: 0.04, size: 0.6, life: 0.3, spread: 0.4, rise: 1.5, rearOffset: 3.35, yOffset: 0.65 },
-  { rate: 0.045, size: 0.7, life: 0.25, spread: 0.4, rise: 1.4, rearOffset: 5.0, yOffset: 0.7 },
-  { rate: 0.05, size: 0.5, life: 0.2, spread: 0.4, rise: 1.4, rearOffset: 3.3, yOffset: 0.65 },
-  { rate: 0.052, size: 0.56, life: 0.2, spread: 0.35, rise: 1.35, rearOffset: 3.0, yOffset: 0.65 }, // DOM1
-  { rate: 0.05, size: 0.72, life: 0.24, spread: 0.4, rise: 1.4, rearOffset: 3.7, yOffset: 0.7 }, // RaXPol
-  { rate: 0.06, size: 0.55, life: 0.2, spread: 0.35, rise: 1.35, rearOffset: 3.3, yOffset: 0.6 }, // TA
-  { rate: 0.055, size: 0.62, life: 0.22, spread: 0.38, rise: 1.4, rearOffset: 4.2, yOffset: 0.72 }, // TITUS
-];
-function createSmokeTexture() {
+const vehiclePuffParticles = [];
+const VEHICLE_REAR_OFFSETS = [2.55, 2.8, 3.2, 3.35, 3.5, 3.35, 5.0, 3.3, 3.0, 3.7, 3.3, 4.2];
+function createPuffTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
@@ -6452,10 +6318,10 @@ function createSmokeTexture() {
   texture.needsUpdate = true;
   return texture;
 }
-const vehicleSmokeTexture = createSmokeTexture();
-function createVehicleSmokeParticle(position, velocity, size, life) {
+const vehiclePuffTexture = createPuffTexture();
+function createVehiclePuffParticle(position, velocity, size, life) {
   const material = new THREE.SpriteMaterial({
-    map: vehicleSmokeTexture,
+    map: vehiclePuffTexture,
     color: 0xd8dce0,
     transparent: true,
     opacity: 0.16,
@@ -6464,47 +6330,20 @@ function createVehicleSmokeParticle(position, velocity, size, life) {
     depthWrite: false,
     toneMapped: false
   });
-  const smoke = new THREE.Sprite(material);
-  smoke.position.copy(position);
-  smoke.scale.set(size, size, size);
-  scene.add(smoke);
-  vehicleSmokeParticles.push({ mesh: smoke, velocity: velocity.clone(), life, maxLife: life, baseSize: size, rotationSpeed: THREE.MathUtils.randFloat(-0.8, 0.8) });
-}
-function emitVehicleSmoke() {
-  const settings = SMOKE_SETTINGS[currentTierIndex];
-  if (!settings) return;
-  const exhaustSide = currentTierIndex % 2 === 0 ? -1 : 1;
-  const rearPosition = new THREE.Vector3(exhaustSide * 0.65, settings.yOffset, settings.rearOffset);
-  vehicleGroup.localToWorld(rearPosition);
-const forwardDirection=_tFwd.set(Math.sin(vehicle.heading),0,Math.cos(vehicle.heading));  const backwardDirection = forwardDirection.clone().multiplyScalar(-1);
-  const speedFactor = THREE.MathUtils.clamp(Math.abs(vehicle.velocity) / 20, 0.35, 1.8);
-  const velocity = backwardDirection.multiplyScalar(THREE.MathUtils.randFloat(0.4, 1.2) * speedFactor);
-  velocity.x += THREE.MathUtils.randFloatSpread(settings.spread);
-  velocity.z += THREE.MathUtils.randFloatSpread(settings.spread);
-  velocity.y = THREE.MathUtils.randFloat(settings.rise * 0.6, settings.rise);
-  const size = THREE.MathUtils.randFloat(settings.size * 0.7, settings.size * 1.2);
-  const life = THREE.MathUtils.randFloat(settings.life * 0.75, settings.life * 1.25);
-  createVehicleSmokeParticle(rearPosition,velocity,size,life);
+  const puff = new THREE.Sprite(material);
+  puff.position.copy(position);
+  puff.scale.set(size, size, size);
+  scene.add(puff);
+  vehiclePuffParticles.push({ mesh: puff, velocity: velocity.clone(), life, maxLife: life, baseSize: size });
 }
 let bodyPitch=0,bodyPitchV=0,bodyRoll=0,bodyRollV=0;
 let vehicleSlide = 0;
 let tireSlipIntensity = 0, tireSlipOnRoad = true;
 const SLIDE_GRIP_G = 4.2;
 function spring(x,v,target,k,c,dt){v+=((target-x)*k-v*c)*dt;return [x+v*dt,v];}
-function updateVehicleSmoke(dt) {
-  const speed = Math.abs(vehicle.velocity);
-  if (speed > 0.5) {
-    const settings = SMOKE_SETTINGS[currentTierIndex];
-    vehicleSmokeEmitTimer += dt;
-    const emissionInterval = settings.rate / THREE.MathUtils.clamp(speed / 12, 0.4, 2);
-    if (vehicleSmokeEmitTimer >= emissionInterval) {
-      vehicleSmokeEmitTimer = 0;
-      const amount = currentTierIndex === VEHICLE_TIER_INDEX.DOW6 ? 2 : 1;
-      for (let i = 0; i < amount; i++) emitVehicleSmoke();
-    }
-  } else vehicleSmokeEmitTimer = 0;
-  for (let i = vehicleSmokeParticles.length - 1; i >= 0; i--) {
-    const particle = vehicleSmokeParticles[i];
+function updateDustPuffs(dt) {
+  for (let i = vehiclePuffParticles.length - 1; i >= 0; i--) {
+    const particle = vehiclePuffParticles[i];
     particle.life -= dt;
     particle.mesh.position.addScaledVector(particle.velocity,dt);
     particle.velocity.y += 0.35 * dt;
@@ -6517,7 +6356,7 @@ function updateVehicleSmoke(dt) {
     if (particle.life <= 0) {
       scene.remove(particle.mesh);
       particle.mesh.material.dispose();
-      vehicleSmokeParticles.splice(i, 1);
+      vehiclePuffParticles.splice(i, 1);
     }
   }
 }
@@ -6540,35 +6379,10 @@ function updateWheelDust(dt) {
     v.x += THREE.MathUtils.randFloatSpread(0.8);
     v.z += THREE.MathUtils.randFloatSpread(0.8);
     v.y = THREE.MathUtils.randFloat(0.6, 1.4);
-    createVehicleSmokeParticle(p, v, THREE.MathUtils.randFloat(0.9, 1.6), THREE.MathUtils.randFloat(0.7, 1.2));
-    const last = vehicleSmokeParticles[vehicleSmokeParticles.length - 1];
+    createVehiclePuffParticle(p, v, THREE.MathUtils.randFloat(0.9, 1.6), THREE.MathUtils.randFloat(0.7, 1.2));
+    const last = vehiclePuffParticles[vehiclePuffParticles.length - 1];
     last.mesh.material.color.setHex(0x9b8465);
     last.mesh.material.blending = THREE.NormalBlending;
-  }
-}
-const _slipP = new THREE.Vector3(), _slipV = new THREE.Vector3();
-let tireSmokeTimer = 0;
-function updateTireSmoke(dt) {
-  const k = tireSlipIntensity;
-  if (k < 0.05 || vehicleSmokeParticles.length > 260) { tireSmokeTimer = 0; return; }
-  tireSmokeTimer += dt;
-  if (tireSmokeTimer < 0.06 / (0.4 + k)) return;
-  tireSmokeTimer = 0;
-  const rear = (SMOKE_SETTINGS[currentTierIndex]?.rearOffset ?? 2.55) * 0.84;
-  const track = Math.min(1.5, rear * 0.36);
-  const h = vehicle.heading, dirt = !tireSlipOnRoad && groundWetness < 0.3;
-  for (const side of [-1, 1]) {
-    _slipP.set(side * track, 0.18, rear);
-    vehicleGroup.localToWorld(_slipP);
-    _slipV.set(Math.cos(h) * vehicleSlide * 0.15 + THREE.MathUtils.randFloatSpread(0.8),
-               THREE.MathUtils.randFloat(0.5, 1.3),
-               -Math.sin(h) * vehicleSlide * 0.15 + THREE.MathUtils.randFloatSpread(0.8));
-    createVehicleSmokeParticle(_slipP, _slipV, THREE.MathUtils.randFloat(1.0, 1.8) * (0.6 + k), THREE.MathUtils.randFloat(0.5, 0.9));
-    if (dirt) {
-      const p = vehicleSmokeParticles[vehicleSmokeParticles.length - 1];
-      p.mesh.material.color.setHex(0xa38b6a);
-      p.mesh.material.blending = THREE.NormalBlending;
-    }
   }
 }
 function applyVehicleTier(index) {
@@ -7204,8 +7018,6 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   // ---- ground debris cloud: churning dome sitting on the ground (replaces the thin ring) ----
   const tornadoDust = createDebrisCloud(seed + 71, IS_MOBILE ? 20 : 48);
   group.add(tornadoDust);
-  const inflow = createTornadoInflow({ segments: IS_MOBILE ? 32 : 64 });   // ground wind veil: the tornado pulling air in
-  group.add(inflow.mesh);
  
   const hazeMaterial = new THREE.MeshBasicMaterial({ color: 0xcdd6e0, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false });
   const haze = new THREE.Mesh(new THREE.CircleGeometry(34.7, 32), hazeMaterial);
@@ -7265,7 +7077,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   const tornado = {
     class: tornadoClass, group, baseScale: group.scale.clone(), funnel,
     baseFunnelOpacity: outerFunnelMaterial.uniforms.uOpacity.value,
-    tornadoDust, inflow, haze, debrisSystem, subVortices, hpShroud,
+    tornadoDust, haze, debrisSystem, subVortices, hpShroud,
     appearanceType,
     isDevEvent: !!overrides?.isDevEvent,
     debris: { rotation: { y: 0 }, position: { y: 0 } },
@@ -7329,7 +7141,7 @@ let debrisEnabled = savedSettings.debris === true;                 // all destru
 // Player-only performance options (this device, never networked)
 let mirrorMode = ['off', 'low', 'auto'].includes(savedSettings.mirror) ? savedSettings.mirror : 'off';    // first-person rear-view mirror
 let frameCap = [0, 30, 60, 72, 90].includes(savedSettings.frameCap) ? savedSettings.frameCap : 60;      // desktop fps cap, 0 = unlimited
-let vehicleFx = ['off', 'low', 'high'].includes(savedSettings.vehicleFx) ? savedSettings.vehicleFx : 'off'; // tyre trails / spray / smoke / dust / grass tracks
+let vehicleFx = ['off', 'low', 'high'].includes(savedSettings.vehicleFx) ? savedSettings.vehicleFx : 'off'; // tyre trails / dust / grass tracks
 let radarRate = [10, 15, 30].includes(savedSettings.radarRate) ? savedSettings.radarRate : 30;          // storm radar refresh (Hz) while the map is closed
 let hudRate = [15, 30].includes(savedSettings.hudRate) ? savedSettings.hudRate : 30;                    // HUD + minimap refresh (Hz)
 let msaaOverride = [0, 2, 4, 8].includes(savedSettings.msaa) ? savedSettings.msaa : 2;
@@ -7349,10 +7161,10 @@ const effectiveDetail = () => detailOverride ?? (GRAPHICS_QUALITY[graphicsQualit
 const currentMeshRatio = () => DETAIL_MESH_RATIO[effectiveDetail()];
 const qualityPreset = () => GRAPHICS_QUALITY[graphicsQuality] ?? GRAPHICS_QUALITY.high;
 const qualityDistScale = () => qualityPreset().distScale;
-const TREE_CAP = IS_MOBILE ? 500 : 2000;
+const TREE_CAP = IS_MOBILE ? 500 : 1500;
 const vegetation = createVegetation({
   scene, renderer, terrain, terrainHeightAt,
-  playBounds: PLAY_BOUNDS, ringTrees: IS_MOBILE ? 160 : 700, borderTrees: IS_MOBILE ? 120 : 420,
+  playBounds: PLAY_BOUNDS, ringTrees: IS_MOBILE ? 150 : 450, borderTrees: IS_MOBILE ? 120 : 360,
   isPositionClear: isVegetationPositionClear,
   getTornadoes: () => tornadoes,
   getCamera: () => camera,
@@ -7537,10 +7349,10 @@ const groundCover = createGroundCover({
     if (k > 0.7 && currentTierIndex !== DEV_TIER_INDEX) repairSystem.applyDamage(k * 2, { source: 'rock' });
   },
   onCrush: (kind, x, y, z) => {
-    if (vehicleSmokeParticles.length > 240) return;
-    createVehicleSmokeParticle(new THREE.Vector3(x, y + 0.3, z),
+    if (vehiclePuffParticles.length > 240) return;
+    createVehiclePuffParticle(new THREE.Vector3(x, y + 0.3, z),
       new THREE.Vector3(THREE.MathUtils.randFloatSpread(2), 1.2, THREE.MathUtils.randFloatSpread(2)), 0.6, 0.7);
-    const p = vehicleSmokeParticles[vehicleSmokeParticles.length - 1];
+    const p = vehiclePuffParticles[vehiclePuffParticles.length - 1];
     p.mesh.material.color.setHex(kind === 'flower' ? 0xe8a0c0 : 0x6a8f40);
     p.mesh.material.blending = THREE.NormalBlending;
   }
@@ -8568,8 +8380,8 @@ function updateTireTrails(dt) {
       node = node.parent;
     }
     if (!visible || node !== vehicleGroup) continue;
-    wheel.getWorldPosition(tireWaterWheelPosition);
-    const wx = tireWaterWheelPosition.x, wz = tireWaterWheelPosition.z;
+    wheel.getWorldPosition(wheelWorldPosition);
+    const wx = wheelWorldPosition.x, wz = wheelWorldPosition.z;
     const onBridge = northRiverBridgeSurfaceAt(wx, wz) !== null ||
       (Math.abs(wz - RIVER_BRIDGE.z) < RIVER_BRIDGE.width / 2 + 2 && wx >= RIVER_BRIDGE.startX && wx <= RIVER_BRIDGE.endX);
     const onRoad = isPointOnRoad(wx, wz, 0.2) || isPointOnRuralRoad(wx, wz, 0.2) || isOnBypassDeck() || onBridge;
@@ -8582,7 +8394,7 @@ function updateTireTrails(dt) {
       continue;
     }
     const current = wheel.userData.tireTrailCurrent || (wheel.userData.tireTrailCurrent = new THREE.Vector3());
-    current.copy(tireWaterWheelPosition);
+    current.copy(wheelWorldPosition);
     const previous = wheel.userData.tireTrailLast;
     if (!previous) {
       wheel.userData.tireTrailLast = current.clone();
@@ -8653,7 +8465,7 @@ function updateSkidMarks(dt, steering, onRoad, groundY) {
   const h = vehicle.heading, fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
   const vx = fx * vehicle.velocity + rx * vehicleSlide, vz = fz * vehicle.velocity + rz * vehicleSlide;
   const travel = Math.hypot(vx, vz), travelAngle = Math.atan2(vx, vz);
-  const rear = (SMOKE_SETTINGS[currentTierIndex]?.rearOffset ?? 2.55) * 0.84;
+  const rear = (VEHICLE_REAR_OFFSETS[currentTierIndex] ?? 2.55) * 0.84;
   const track = Math.min(1.5, rear * 0.36);
   const axles = slip > 5 ? [-rear, rear * 0.85] : [-rear];
   const segmentLength = THREE.MathUtils.clamp(travel * sampleTime + 0.28, 0.45, 2.2);
@@ -9080,15 +8892,6 @@ function updateTornadoVisuals(tornado, dt) {
     dustUniforms.uOpacity.value = dustStrength * 0.85;
     const dustRadiusScale = THREE.MathUtils.lerp(0.35, 1, dustStrength) * (tornado.dustFootprint ?? 1);
     tornado.tornadoDust.scale.set(dustRadiusScale, 1, dustRadiusScale);
-  }
-  if (tornado.inflow) {
-    tornado.inflow.update(
-      tornado.age, tornado.spinDirection,
-      dustStrength * (0.35 + 0.65 * tornado.lifecycleStrength),
-      THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8,
-      Math.hypot(camera.position.x - tornado.group.position.x, camera.position.z - tornado.group.position.z),
-      34 * tornado.group.scale.x
-    );
   }
   if (tornado.haze) {
     const isHP = tornado.appearanceType === 'hp';
@@ -9746,7 +9549,6 @@ const stormRadar = createRadarMap({
   getWaypoint: () => activeWaypoint,
   getRadarRange: () => VEHICLE_TIERS[currentTierIndex].radarRange,
   getServerCells: () => localStorm.getCells(),
-  getVisualClouds: () => ambientClouds.getRadarClouds(),
   getStationName: () => VEHICLE_TIERS[currentTierIndex].name.toUpperCase()
 });
 stormRadar.setPOIs('repair', repairSystem.getShopPositions());
@@ -10504,7 +10306,7 @@ try {   // shows in the console which GPU the browser really picked (hybrid lapt
 } catch {}
 const _cloudCells = [];
 let mirrorFrameMs = 16;
-// ---------- vehicle effects level: tyre trails, spray, smoke, dust, grass tracks (visual only) ----------
+// ---------- vehicle effects level: tyre trails, dust, grass tracks (visual only) ----------
 let vehicleFxDt = 0, vehicleFxSkip = false;
 function vehicleFxTick(dt) {
   if (vehicleFx === 'off') return;
@@ -10514,19 +10316,16 @@ function vehicleFxTick(dt) {
     if (vehicleFxSkip) return;
     dt = vehicleFxDt; vehicleFxDt = 0;
   }
-  updateTireWaterSpray(dt);
   updateTireTrails(dt);
-  updateVehicleSmoke(dt);
-  updateTireSmoke(dt);
+  updateDustPuffs(dt);
   updateWheelDust(dt);
   stampGrassTracks();
 }
 function setVehicleFxLevel(level) {
   vehicleFx = level;
   if (level !== 'off') return;
-  for (const p of vehicleSmokeParticles) { scene.remove(p.mesh); p.mesh.material.dispose(); }
-  vehicleSmokeParticles.length = 0;
-  tireWaterDropMesh.visible = false;
+  for (const p of vehiclePuffParticles) { scene.remove(p.mesh); p.mesh.material.dispose(); }
+  vehiclePuffParticles.length = 0;
 }
 const perf = createPerfMonitor({
   renderer,
@@ -10721,7 +10520,6 @@ function animate() {
     _cloudCells,
     THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8
   );
-  ambientClouds.update(dt, activeStormCells);
   remotePlayerRenderer.update(networkSystem.remotePlayers);
   remoteProbeRenderer.update(networkSystem.remoteProbes);
 
@@ -10806,10 +10604,10 @@ async function warmGraphics() {
     }
 
     const addExtra = object => { scene.add(object); extras.push(object); return object; };
-    const smoke = addExtra(new THREE.Sprite(new THREE.SpriteMaterial({
-      map: vehicleSmokeTexture, transparent: true, depthWrite: false
+    const puff = addExtra(new THREE.Sprite(new THREE.SpriteMaterial({
+      map: vehiclePuffTexture, transparent: true, depthWrite: false
     })));
-    smoke.position.copy(vehicle.position);
+    puff.position.copy(vehicle.position);
     const basic = new THREE.Mesh(
       new THREE.BoxGeometry(0.1, 0.1, 0.1),
       new THREE.MeshBasicMaterial({ transparent: true, depthTest: false })

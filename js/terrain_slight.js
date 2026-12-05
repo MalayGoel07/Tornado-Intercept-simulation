@@ -17,22 +17,6 @@ float gNoise(vec2 p) {
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-function makeNoise(seed) {
-  const s = seed | 0;
-  const h = (ix, iz) => {
-    let n = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ Math.imul(s, 1442695041);
-    n = Math.imul(n ^ (n >>> 13), 1274126177);
-    n ^= n >>> 16;
-    return (n >>> 0) / 4294967296;
-  };
-  return (x, z) => {
-    const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
-    const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
-    const a = h(ix, iz), b = h(ix + 1, iz), c = h(ix, iz + 1), d = h(ix + 1, iz + 1);
-    return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
-  };
-}
-
 function distanceField(bin, w, h, cell) {
   const INF = 1e9, d = new Float32Array(w * h), D = Math.SQRT2;
   for (let i = 0; i < d.length; i++) d[i] = bin[i] ? 0 : INF;
@@ -64,11 +48,8 @@ function distanceField(bin, w, h, cell) {
 
 export function createTerrain(deps) {
   const { renderer, WORLD_BOUNDS, LAKE, RIVER_HALF_WIDTH, RIVER_BANK_OFFSET, terrainDistanceToRiver, cityCenters = [] } = deps;
-  // Optional wilderness ring around the baked world: no textures, no bake cost. A coarse ground mesh plus
-  // analytic rolling hills that fade in from the baked edge (where the baked terrain is flat).
-  const PLAY = deps.playBounds ?? null, RING_CELL = deps.ringCell ?? 48, RING_AMP = deps.ringAmplitude ?? 9;
-  const HILL_AMP = deps.hillAmplitude ?? 3.0;
-  const HILL_FALLOFF = deps.hillFalloff ?? 110;
+  // Optional flat wilderness ring around the baked world.
+  const PLAY = deps.playBounds ?? null, RING_CELL = deps.ringCell ?? 48;
   const GROUND_CELL = deps.groundCell ?? 16;
   const HCELL = 4, MCELL = 2, TILE_M = 28, GRASS_EDGE = 3.2;
 
@@ -77,7 +58,7 @@ export function createTerrain(deps) {
   const HW = Math.ceil(sizeX / HCELL) + 1, HH = Math.ceil(sizeZ / HCELL) + 1;
   const MW = Math.ceil(sizeX / MCELL) + 1, MH = Math.ceil(sizeZ / MCELL) + 1;
 
-  let hill = null, baked = false, heightTex = null, maskTex = null, wildNoise = null;
+  let baked = false, heightTex = null, maskTex = null;
   const shapes = [];
 
   // ---------------------------------------------------------------- height
@@ -93,24 +74,9 @@ export function createTerrain(deps) {
     }
     return null;
   }
-  function ringHeight(x, z) {
-    const d = Math.max(minX - x, x - (minX + sizeX), minZ - z, z - (minZ + sizeZ));
-    if (d <= 0 || !wildNoise) return 0;
-    const f = wildNoise(x / 1400 + 5.3, z / 1400 + 2.9) * 0.6 + wildNoise(x / 520 + 3.1, z / 520 + 8.7) * 0.3 + wildNoise(x / 190 + 9.7, z / 190 + 31.9) * 0.1;
-    return RING_AMP * Math.pow(Math.max(0, (f - 0.38) / 0.62), 1.15) * sstep(d, 0, 260);
-  }
-  function sampleHill(x, z) {
-    if (!hill) return 0;
-    if (x < minX || x > minX + sizeX || z < minZ || z > minZ + sizeZ) return ringHeight(x, z);
-    let fx = (x - minX) / HCELL, fz = (z - minZ) / HCELL;
-    fx = clamp(fx, 0, HW - 1.001); fz = clamp(fz, 0, HH - 1.001);
-    const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, i = iz * HW + ix;
-    const a = hill[i], b = hill[i + 1], c = hill[i + HW], d = hill[i + HW + 1];
-    return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz;
-  }
   function heightAt(x, z) {
     const c = carve(x, z);
-    return c !== null ? c : sampleHill(x, z);
+    return c ?? 0;
   }
 
   function groundTint(x, z, height, jitter = true) {
@@ -125,8 +91,6 @@ export function createTerrain(deps) {
     const lawn = (1 - sstep(city, 380, 620)) * 0.7;
     r += (0.88 - r) * lawn; g += (1.08 - g) * lawn; b += (0.84 - b) * lawn;
     if (height < -0.3) { r *= 0.82; g *= 0.82; b *= 0.82; }
-    const crest = clamp(height / 2.5, 0, 1);
-    r *= 1 + 0.06 * crest; g *= 1 + 0.02 * crest;
     if (jitter) {
       const hs = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
       const j = 0.97 + 0.06 * Math.abs(hs - Math.floor(hs));
@@ -245,11 +209,10 @@ ${GRASS_NOISE_GLSL}`)
   }
 
   // ---------------------------------------------------------------- feature registration
-  // opts.flat  : extra metres kept perfectly flat around the feature (hills)
   // opts.grass : extra metres kept free of grass around the feature (null = grass allowed)
-  const addSegment = (ax, az, bx, bz, halfWidth, o = {}) => shapes.push({ t: 's', ax, az, bx, bz, r: halfWidth, flat: o.flat ?? 24, grass: o.grass ?? null });
-  const addCircle = (x, z, r, o = {}) => shapes.push({ t: 's', ax: x, az: z, bx: x, bz: z, r, flat: o.flat ?? 24, grass: o.grass ?? null });
-  const addRect = (cx, cz, hx, hz, rot, o = {}) => shapes.push({ t: 'r', cx, cz, hx, hz, rot, flat: o.flat ?? 24, grass: o.grass ?? null });
+  const addSegment = (ax, az, bx, bz, halfWidth, o = {}) => shapes.push({ t: 's', ax, az, bx, bz, r: halfWidth, grass: o.grass ?? null });
+  const addCircle = (x, z, r, o = {}) => shapes.push({ t: 's', ax: x, az: z, bx: x, bz: z, r, grass: o.grass ?? null });
+  const addRect = (cx, cz, hx, hz, rot, o = {}) => shapes.push({ t: 'r', cx, cz, hx, hz, rot, grass: o.grass ?? null });
 
   function stampCapsule(bin, W, H, cell, ax, az, bx, bz, r) {
     const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - r - minX) / cell)), i1 = Math.min(W - 1, Math.ceil((Math.max(ax, bx) + r - minX) / cell));
@@ -284,34 +247,7 @@ ${GRASS_NOISE_GLSL}`)
   }
 
   // ---------------------------------------------------------------- bake
-  function bake(seed) {
-    const noise = makeNoise(seed);
-    wildNoise = noise;
-    const fbm = (x, z) => noise(x / 900, z / 900) * 0.55 + noise(x / 380 + 17.3, z / 380 + 4.1) * 0.30 + noise(x / 170 + 9.7, z / 170 + 31.9) * 0.15;
-
-    const flatBin = new Uint8Array(HW * HH);
-    for (const s of shapes) stampShape(flatBin, HW, HH, HCELL, s, s.flat);
-    const flatDist = distanceField(flatBin, HW, HH, HCELL);
-
-    hill = new Float32Array(HW * HH);
-    for (let j = 0; j < HH; j++) {
-      const z = minZ + j * HCELL;
-      for (let i = 0; i < HW; i++) {
-        const idx = j * HW + i, x = minX + i * HCELL;
-        const fm = sstep(flatDist[idx], 0, HILL_FALLOFF);
-        if (fm <= 0.001) continue;
-        const lr = Math.hypot((x - LAKE.centerX) / LAKE.radiusX, (z - LAKE.centerZ) / LAKE.radiusZ);
-        const lm = sstep(lr, 1.15, 1.7);
-        if (lm <= 0.001) continue;
-        const rm = sstep(terrainDistanceToRiver(x, z), RIVER_BANK_OFFSET + 10, RIVER_BANK_OFFSET + 100);
-        const em = sstep(Math.min(x - minX, WORLD_BOUNDS.maxX - x, z - minZ, WORLD_BOUNDS.maxZ - z), 0, 150);
-        const m = fm * lm * rm * em;
-        if (m <= 0.001) continue;
-        let s = Math.max(0, (fbm(x, z) - 0.40) / 0.60);
-        hill[idx] = HILL_AMP * Math.pow(s, 1.2) * m;
-      }
-    }
-
+  function bake() {
     // height + tint texture (RGBA half float): R = height, GBA = ground tint
     const toH = THREE.DataUtils.toHalfFloat;
     const data = new Uint16Array(HW * HH * 4);

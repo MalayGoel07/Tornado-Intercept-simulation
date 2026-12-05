@@ -135,7 +135,7 @@ const CATEGORIES = [
       [[0, 'UNLIMITED'], [90, '90'], [72, '72'], [60, '60'], [30, '30']], (s) => s.frameCap, (a, v) => a.setFrameCap(v), { hide: (s) => s.mobile }),
     choice('mirror', 'Rear-view mirror', 'First-person only. The mirror draws the whole world a second time. LOW refreshes it every third frame, OFF shows dark glass. Big GPU and CPU saving.',
       [['off', 'OFF'], ['low', 'LOW'], ['auto', 'AUTO']], (s) => s.mirror, (a, v) => a.setMirror(v)),
-    choice('vehicleFx', 'Vehicle effects', 'Tyre trails, water spray, smoke, wheel dust and flattened grass tracks. Visual only, it never changes how the vehicle drives.',
+    choice('vehicleFx', 'Vehicle effects', 'Tyre trails, wheel dust and flattened grass tracks. Visual only, it never changes how the vehicle drives.',
       [['off', 'OFF'], ['low', 'LOW'], ['high', 'HIGH']], (s) => s.vehicleFx, (a, v) => a.setVehicleFx(v)),
     choice('radarRate', 'Storm radar refresh', 'How often the radar and minimap weather are recomputed while the full radar is closed. The open radar always runs at full speed.',
       [[10, '10 HZ'], [15, '15 HZ'], [30, '30 HZ']], (s) => s.radarRate, (a, v) => a.setRadarRate(v)),

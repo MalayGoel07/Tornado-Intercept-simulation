@@ -25,8 +25,6 @@ export const CORE_DAMAGE_PER_SECOND_BY_CLASS = {
 
 export const LIGHTNING_DAMAGE = { directRadius: 4, nearRadius: 11, directDamage: 14, nearDamage: 4 };
 export const SEVERE_WEATHER_DAMAGE_PER_SECOND = 1.5;
-export const COLLISION_DAMAGE = { speedThreshold: 6, scale: 0.85, max: 20 };
-
 function resistanceMitigation(tier) {
   const resistance = tier?.resistance || 0;
   return 60 / (60 + resistance);
@@ -207,11 +205,6 @@ export function createRepairSystem(options) {
       case 'severeWeather':
         raw = SEVERE_WEATHER_DAMAGE_PER_SECOND * dt;
         break;
-      case 'collision': {
-        const speed = Math.max(0, distance - COLLISION_DAMAGE.speedThreshold);
-        raw = Math.min(COLLISION_DAMAGE.max, speed * COLLISION_DAMAGE.scale);
-        break;
-      }
       default:
         raw = 0;
     }
