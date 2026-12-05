@@ -25,15 +25,16 @@ const TIV2_AXLES_Z = [-2.45, 1.5, 2.55];
 const TIV2_REAL_LIGHTS = false;          // true = 4 extra SpotLights per TIV (forces shader recompiles when remote TIVs appear)
 const TIV2_AUTO_UPDATE = true;
 const TIV2_ARMOR_DURATION = 3.4;
-const TIV2_HINGE_Y = 0.96;                // top edge of a DEPLOYED side skirt (bottom edge sits at ground)
 const TIV2_SKIRT_H = 0.9;
 const TIV2_SKIRT_T = 0.07;
-const TIV2_SKIRT_CANT = 0.3;              // deployed skirts splay out at the bottom (photo 2); 0 = pure vertical slide
-const TIV2_SKIRT_OUT = 0.05;              // extra outward shift of the skirt when deployed
-const TIV2_FRONT_H = 1.0;                 // C-shaped front flap height
-const TIV2_FRONT_TRAVEL = 0.32;           // how far the front flap slides down
+const TIV2_SKIRT_CANT = 0.3;              // deployed skirts splay out at the bottom
+const TIV2_SKIRT_OUT = 0.05;
+const TIV2_HINGE_Y = TIV2_SKIRT_H * Math.cos(TIV2_SKIRT_CANT) + 0.02;   // deployed top edge: bottom edge lands on the ground even with the cant
+const TIV2_FRONT_H = 1.0;
+const TIV2_FRONT_TRAVEL = 0.32;
 const TIV2_FRONT_OFFSET_Y = 0.1;
 const TIV2_FRONT_GAP = 0.13;
+const TIV2_FRONT_LEAN = 0.32;             // how far the BOTTOM of the front shield slides forward of its top (m)
 const TIV2_FLAP_STOW_Y = TIV2_FRONT_H - 0.04 + TIV2_FRONT_TRAVEL + TIV2_FRONT_OFFSET_Y;
 const TIV2_SPIKE_DEPTH = 0.35;           // how far the spike tips sink below ground level when deployed (m)
 const TIV2_ARCH_FLOOR = 0.9;             // underside height inside the wheel arches
@@ -256,6 +257,27 @@ function tivQuadGeometry(a, b, c, d) {
         a.x, a.y, a.z, c.x, c.y, c.z, d.x, d.y, d.z
     ], 3));
     g.computeVertexNormals();
+    return g;
+}
+// closed hexahedron from two matching quads, each [topStart, topEnd, bottomEnd, bottomStart]
+function tiv2Hexa(a, b) {
+    const all = [...a, ...b];
+    const c = all.reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(1 / all.length);
+    const verts = [];
+    const quad = (p, q, r, s) => {
+        const n = new THREE.Vector3().crossVectors(q.clone().sub(p), s.clone().sub(p));
+        const m = p.clone().add(q).add(r).add(s).multiplyScalar(0.25).sub(c);
+        if (n.dot(m) < 0) [q, s] = [s, q];                       // keep every face wound outward
+        verts.push(p.x, p.y, p.z, q.x, q.y, q.z, r.x, r.y, r.z, p.x, p.y, p.z, r.x, r.y, r.z, s.x, s.y, s.z);
+    };
+    quad(a[0], a[1], a[2], a[3]);
+    quad(b[0], b[1], b[2], b[3]);
+    quad(a[0], a[1], b[1], b[0]);
+    quad(a[3], a[2], b[2], b[3]);
+    quad(a[0], a[3], b[3], b[0]);
+    quad(a[1], a[2], b[2], b[1]);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
     return g;
 }
 
@@ -731,183 +753,66 @@ function buildTIV(group, opts) {
     return bodyGroup;
 }
 
-// ---- nose: bumper, grille, lamps, hood plates ---------------------------
+// ---- nose: hood, power bulge, vents, intake strip, chin + tow loops ----
 function buildTIV2Nose(ctx) {
-    const { V, hull, M, L, parts } = ctx;
+    const { V, hull, M, parts } = ctx;
     const P = parts.nose;
-    const { box, rbox, put } = P;
+    const { box, rbox, cyl, put, bolt } = P;
+    const R = hull.R;
+    const yTop = z => hull.at(z, 'yt');
+    const pitch = Math.atan2(yTop(-3.2) - yTop(-4.3), 1.1);               // hood rises toward the windshield
+    const onHood = (x, z, lift) => [x, yTop(z) + lift, z];
+    const patch = (edge, z0, z1, u0, u1, thick, mat, hint, s = 1) =>
+        tiv2Patch(P, hull, edge, z0, z1, u0, u1, thick, mat, hint, s);
 
-    // DIV-style nose guards, lamps and tow hooks
-    // replace the old TIV grille and bumper.
-    for (const s of [-1, 1]) {
-        rbox(
-            0.42, 0.12, 0.1,
-            M.darkSteel,
-            [s * 0.62, 0.55, -4.50],
-            [0, 0, 0],
-            0.03
-        );
-
-        // Headlights
-        rbox(
-            0.34, 0.07, 0.04,
-            L.head,
-            [s * 0.62, 0.55, -4.56],
-            [0, 0, 0],
-            0.015
-        );
-
-        // Corner guards
-        rbox(
-            0.1, 0.5, 0.1,
-            M.darkSteel,
-            [s * 0.98, 0.52, -4.58],
-            [0, 0, 0],
-            0.02
-        );
-
-        // Tow-hook details
-        box(
-            0.08, 0.12, 0.2,
-            M.red,
-            [s * 0.5, 0.2, -4.62]
-        );
-    }
-
-    // Lower chin rail
-    rbox(
-        1.9, 0.07, 0.1,
-        M.darkSteel,
-        [0, 0.25, -4.58],
-        [0, 0, 0],
-        0.02
-    );
-
-    const glow = new THREE.MeshStandardMaterial({
-        color: 0x111111,
-        emissive: 0xffffff,
-        emissiveIntensity: 1.2,
-        roughness: 0.3
-    });
-
-    const rail = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.025, 0.025, 1.8, 8),
-        glow
-    );
-
-    rail.position.set(0, 0.32, -4.63);
-    rail.rotation.z = Math.PI / 2;
-
-    P.group.add(rail);
-
-    // ---- tall, louvered nose grille, tilted to follow the front armor ----
-    const grilleX = 0;
-    const grilleY = 0.75;
-    const grilleZ = -4.61;
-    const grilleTilt = 0.34;
-    const grilleZAt = y => grilleZ + Math.sin(grilleTilt) * (y - grilleY);
-    const grilleRotation = [grilleTilt, 0, 0];
-
-    rbox(
-        0.46, 0.56, 0.045,
-        M.mesh,
-        [grilleX, grilleY, grilleZ],
-        grilleRotation,
-        0.012
-    );
-
-    // Reinforced perimeter around the recessed opening.
-    for (const s of [-1, 1]) {
-        rbox(0.035, 0.62, 0.045, M.plateTrim,
-            [grilleX + s * 0.25, grilleY, grilleZ], grilleRotation, 0.008);
-    }
-    for (const y of [0.44, 1.06]) {
-        rbox(0.54, 0.035, 0.045, M.plateTrim,
-            [grilleX, y, grilleZAt(y)], grilleRotation, 0.008);
-    }
-
-    // Horizontal steel louvers give the center intake the deep, slatted look
-    // of the reference vehicle.
-    for (let i = 0; i < 7; i++) {
-        const y = 0.53 + i * 0.073;
-        rbox(0.39, 0.022, 0.025, M.darkSteel,
-            [grilleX, y, grilleZAt(y) - 0.025], grilleRotation, 0.006);
-    }
-
-    // ---- fog / driving lamps flanking the chin, with dark steel bezels ----
-    for (const s of [-1, 1]) {
-        P.cyl(0.07, 0.07, 0.05, 12, L.head,
-            [s * 0.80, 0.30, -4.60], [Math.PI / 2, 0, 0]);
-        P.rbox(0.13, 0.13, 0.04, M.darkSteel,
-            [s * 0.80, 0.30, -4.63], [0, 0, 0], 0.015);
-    }
-
-    // ---- front splitter lip below the chin rail ----
-    rbox(
-        1.95, 0.14, 0.20,
-        M.darkSteel,
-        [0, 0.09, -4.72],
-        [0, 0, 0],
-        0.02
-    );
-
-    // ---- nose face rivets around the grille / plate perimeter ----
-    for (const s of [-1, 1]) {
-        for (const y of [0.30, 0.55]) {
-            P.bolt([s * 0.62, y, -4.62], V(0, 0, -1));
-        }
-    }
-    for (const y of [0.30, 0.42, 0.55]) {
-        P.bolt([0, y, -4.62], V(0, 0, -1));
-    }
-
-    // DIV-style hood plate following the copied nose slope
-    const patch = (
-        edge, z0, z1, u0, u1,
-        thick, mat, hint, s = 1
-    ) => tiv2Patch(
-        P, hull, edge,
-        z0, z1, u0, u1,
-        thick, mat, hint, s
-    );
-
-    patch(
-        5,
-        -4.42,
-        -2.45,
-        0.1,
-        0.9,
-        0.03,
-        M.plate,
-        V(0, 1, 0)
-    );
-
-    // Hood fasteners
-    for (const z of [-4.3, -3.6, -2.9, -2.55]) {
-        for (const u of [0.1, 0.3, 0.7, 0.9]) {
-            const p = hull.R(5, z, u);
-
-            P.bolt(
-                [p.x, p.y + 0.035, p.z],
-                V(0, 1, 0)
-            );
+    // hood plate (now stops before the windshield) + fasteners
+    patch(5, -4.42, -3.2, 0.1, 0.9, 0.03, M.plate, V(0, 1, 0));
+    for (const z of [-4.3, -3.9, -3.5, -3.3]) {
+        for (const u of [0.12, 0.88]) {
+            const p = R(5, z, u);
+            bolt([p.x, p.y + 0.035, p.z], V(0, 1, 0));
         }
     }
 
-    // ---- small hood grilles, like Div ----
-    for (let i = 0; i < 6; i++) {
-        const z = -3.9 + i * 0.2;
-        const yt = hull.at(z, 'yt');
-        const wt = hull.at(z, 'wt');
-        for (const s of [-1, 1]) {
-            P.box(
-                0.62,   // width (X)
-                0.02,   // height (Y) — thin like Div
-                0.09,   // depth (Z)
-                M.darkSteel,
-                [s * wt * 0.45, yt + 0.04, z]
-            );
+    // raised power bulge down the hood centre
+    {
+        const za = -4.2, zb = -3.3, du = 0.15;
+        const base = [R(5, za, 0.5 - du), R(5, za, 0.5 + du), R(5, zb, 0.5 + du), R(5, zb, 0.5 - du)]
+            .map(p => p.add(V(0, 0.03, 0)));
+        const c = base.reduce((a, p) => a.add(p), V(0, 0, 0)).multiplyScalar(0.25);
+        const top = base.map(p => V(c.x + (p.x - c.x) * 0.7, p.y + 0.09, c.z + (p.z - c.z) * 0.8));
+        put(tiv2Hexa(base, top), M.paint);
+    }
+
+    // louvered vent banks either side of the bulge
+    for (const s of [-1, 1]) {
+        const zc = -3.74, x = s * 0.82;
+        rbox(0.5, 0.025, 0.74, M.darkSteel, onHood(x, zc, 0.04), [-pitch, 0, 0], 0.01);
+        for (let i = 0; i < 6; i++) {
+            box(0.42, 0.018, 0.05, M.steel, onHood(x, zc - 0.28 + i * 0.112, 0.075), [-pitch + 0.45, 0, 0]);
         }
+    }
+
+    // hood latches + windshield cowl strip
+    for (const s of [-1, 1]) {
+        const [lx, ly, lz] = onHood(s * 0.42, -4.34, 0.05);
+        rbox(0.12, 0.04, 0.14, M.steel, [lx, ly, lz], [-pitch, 0, 0], 0.012);
+        cyl(0.018, 0.018, 0.16, 8, M.darkSteel, [lx, ly + 0.03, lz], [0, 0, Math.PI / 2]);
+    }
+    rbox(2.0, 0.07, 0.1, M.darkSteel, onHood(0, -3.14, 0.055), [-pitch, 0, 0], 0.025);
+
+    // engine intake strip on the hull face, visible above the shield once it is lowered
+    const fz = -4.6;
+    rbox(1.42, 0.3, 0.05, M.darkSteel, [0, 1.21, fz - 0.02], [0, 0, 0], 0.02);
+    box(1.3, 0.22, 0.02, M.mesh, [0, 1.21, fz - 0.05]);
+    for (let i = 0; i < 6; i++) box(1.28, 0.02, 0.035, M.steel, [0, 1.11 + i * 0.04, fz - 0.065], [0.4, 0, 0]);
+
+    // chin rail, splitter and red tow loops (visible under the stowed shield)
+    rbox(1.9, 0.07, 0.1, M.darkSteel, [0, 0.25, -4.58], [0, 0, 0], 0.02);
+    rbox(1.95, 0.14, 0.2, M.darkSteel, [0, 0.09, -4.72], [0, 0, 0], 0.02);
+    for (const s of [-1, 1]) {
+        box(0.1, 0.12, 0.2, M.darkSteel, [s * 0.55, 0.2, -4.64]);
+        put(new THREE.TorusGeometry(0.07, 0.018, 6, 14), M.red, [s * 0.55, 0.2, -4.76]);
     }
 }
 
@@ -1208,10 +1113,14 @@ function tiv2MakeHydraulic(parent, M, opts = {}) {
     };
 }
 
-// Side skirt outline in (z, y), y measured down from the top edge.
+// Side skirt outlines in (z, y), y measured down from the top edge.
 const TIV2_FLAPS = [
-    { key: 'Side', start: 0.0,
-        pts: [[-3.2, 0], [0.7, 0], [0.7, -TIV2_SKIRT_H], [-3.2, -TIV2_SKIRT_H]] },
+    // wing: wraps the front wheel and runs forward to meet the prow; lower front corner cut back
+    { key: 'Wing', start: 0.0, brace: true,
+        pts: [[-4.1, 0], [-1.85, 0], [-1.85, -TIV2_SKIRT_H], [-3.3, -TIV2_SKIRT_H], [-4.1, -0.35]] },
+    // door: hugs the cab, rear bottom corner chamfered, lands a beat later
+    { key: 'Door', start: 0.07,
+        pts: [[-1.75, 0], [0.7, 0], [0.7, -TIV2_SKIRT_H + 0.3], [0.4, -TIV2_SKIRT_H], [-1.75, -TIV2_SKIRT_H]] }
 ];
 
 function tiv2FlapShape(pts) {
@@ -1222,20 +1131,36 @@ function tiv2FlapShape(pts) {
 }
 
 function tiv2FlapDetails(tools, c, f, fx, M) {
-    const { rbox, box, bolt } = tools;
+    const { rbox, box, bolt, bar } = tools;
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
-    for (let z = c.z0 + 0.16; z <= c.z1 - 0.15; z += 0.26) bolt([fx, -0.1, z], V(f, 0, 0));
-    for (let z = c.bz0 + 0.12; z <= c.bz1 - 0.1; z += 0.26) bolt([fx, -(c.H - 0.2), z], V(f, 0, 0));
-    const n = Math.max(1, Math.round((c.bz1 - c.bz0) / 0.6));
-    for (let i = 1; i < n; i++) {
-        const z = c.bz0 + (c.bz1 - c.bz0) * i / n;
-        rbox(0.03, c.H - 0.3, 0.05, M.plateTrim, [fx, -c.H / 2 - 0.03, z], [0, 0, 0], 0.01);
+    const H = c.H;
+    const len = c.bz1 - c.bz0;
+    const zm = (c.bz0 + c.bz1) / 2;
+
+    // inset dark armor plate with its own bolt lines
+    rbox(0.012, H - 0.3, len - 0.2, M.plate, [fx + f * 0.006, -H / 2 - 0.02, zm], [0, 0, 0], 0.01);
+    for (let z = c.bz0 + 0.18; z <= c.bz1 - 0.15; z += 0.3) {
+        bolt([fx + f * 0.016, -(H - 0.24), z], V(f, 0, 0));
+        bolt([fx + f * 0.016, -0.2, z], V(f, 0, 0));
     }
-    const span = c.bz1 - c.bz0 - 0.12;
+    // rim bolts along the top edge
+    for (let z = c.z0 + 0.16; z <= c.z1 - 0.15; z += 0.26) bolt([fx + f * 0.006, -0.08, z], V(f, 0, 0));
+
+    // vertical rib seams
+    const n = Math.max(1, Math.round(len / 0.6));
+    for (let i = 1; i < n; i++) {
+        rbox(0.03, H - 0.3, 0.05, M.plateTrim, [fx + f * 0.004, -H / 2 - 0.02, c.bz0 + len * i / n], [0, 0, 0], 0.01);
+    }
+
+    // diagonal brace (wing only, the door carries the decal)
+    if (c.brace) bar(V(fx + f * 0.02, -0.2, c.bz0 + 0.14), V(fx + f * 0.02, -(H - 0.2), c.bz1 - 0.14), 0.035, M.darkSteel);
+
+    // hazard stripes along the bottom edge
+    const span = len - 0.12;
     const nn = Math.max(1, Math.round(span / 0.12));
     const w = span / nn;
     for (let i = 0; i < nn; i++) {
-        box(0.012, 0.06, w, i % 2 ? M.hazWhite : M.hazRed, [fx, -c.H + 0.07, c.bz0 + 0.06 + w * (i + 0.5)]);
+        box(0.012, 0.06, w, i % 2 ? M.hazWhite : M.hazRed, [fx + f * 0.004, -H + 0.07, c.bz0 + 0.06 + w * (i + 0.5)]);
     }
 }
 
@@ -1246,19 +1171,20 @@ function tiv2FlapX(hull, z0, z1) {
     return w + 0.06;
 }
 
-// Side skirt: plain plate that slides down (0 = raised, 1 = on the ground) and splays out a little.
+// Side skirt: slides down (0 = raised, 1 = on the ground) and splays out a little.
 function tiv2BuildFlap(s, cfg, M, hull, parent) {
     const T = TIV2_SKIRT_T;
     const bt = 0.012;
     const H = TIV2_SKIRT_H;
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
     const zs = cfg.pts.map(p => p[0]);
     const bottom = cfg.pts.filter(p => p[1] <= -H + 1e-6).map(p => p[0]);
-    const c = { H, z0: Math.min(...zs), z1: Math.max(...zs), bz0: Math.min(...bottom), bz1: Math.max(...bottom) };
-    const X = tiv2FlapX(hull, c.z0, c.z1);
+    const c = { H, z0: Math.min(...zs), z1: Math.max(...zs), bz0: Math.min(...bottom), bz1: Math.max(...bottom), brace: !!cfg.brace };
+    const X = tiv2FlapX(hull, c.z0, c.z1);          // each panel follows the hull width under it
 
     const pivot = new THREE.Group();
     pivot.name = 'tivFlap_' + (s < 0 ? 'L' : 'R') + '_' + cfg.key;
-    pivot.position.set(s * X, TIV2_FLAP_STOW_Y, 0);          // raised position matches the front flap
+    pivot.position.set(s * X, TIV2_FLAP_STOW_Y, 0);
     parent.add(pivot);
 
     const fb = tivBatcher(pivot);
@@ -1269,9 +1195,18 @@ function tiv2BuildFlap(s, cfg, M, hull, parent) {
     geo.rotateY(-Math.PI / 2);
     geo.translate(T / 2, 0, 0);
     fb.add(geo, M.paint, new THREE.Matrix4());
-    for (const f of [-1, 1]) tiv2FlapDetails(tools, c, f, f * (T / 2 + bt + 0.004), M);
+    for (const f of [-1, 1]) tiv2FlapDetails(tools, c, f, f * (T / 2 + bt), M);
+
+    // hinge knuckles along the top edge, skid rail along the bottom edge
+    const span = c.z1 - c.z0;
+    const nk = Math.max(2, Math.round(span / 0.6));
+    for (let i = 0; i < nk; i++) {
+        tools.cyl(0.042, 0.042, span / nk - 0.08, 10, M.darkSteel,
+            [0, 0.004, c.z0 + span * (i + 0.5) / nk], [Math.PI / 2, 0, 0]);
+    }
+    tools.bar(V(0, -H + 0.025, c.bz0), V(0, -H + 0.025, c.bz1), 0.06, M.darkSteel);
     fb.flush();
-    if (cfg.key === 'Side') tiv2AddSkirtDecal(pivot, s);
+    if (cfg.key === 'Door') tiv2AddSkirtDecal(pivot, s);
 
     return {
         pivot,
@@ -1300,61 +1235,62 @@ function tiv2OffsetPath(path, d) {
     });
 }
 
-// C-shaped (in plan view) front flap wrapped around the nose. Always visible; slides down with the side skirts.
+// Front shield: faceted prow (rear stubs, two chamfered corners, flat face), leaning back at the top.
 function tiv2BuildFrontFlap(M, L, hull, parent) {
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const I = new THREE.Matrix4();
     const T = 0.07, H = TIV2_FRONT_H, G = TIV2_FRONT_GAP;
+    const lean = TIV2_FRONT_LEAN / H;                 // forward slide per metre of drop
+    const tilt = Math.atan(lean);
     const wl = z => hull.at(z, 'wl');
-    const half = [[wl(-3.2), -3.2], [wl(-4.15), -4.15], [wl(-4.6), -4.6]];    // hull outline, right side, back -> front
+    // plan outline of the nose, right side rear -> front; short rear stubs tuck in behind the wing skirts
+    const half = [[wl(-4.15), -3.98], [wl(-4.15), -4.15], [wl(-4.6), -4.6]];
     const base = [
         ...half.map(([x, z]) => ({ x, z })),
         ...half.slice().reverse().map(([x, z]) => ({ x: -x, z }))
     ];
     const inner = tiv2OffsetPath(base, G);
     const outer = tiv2OffsetPath(base, G + T);
-    const fz = outer[2].z;                                                     // front face z
+    const drop = (p, y) => V(p.x, y, p.z + lean * y);
 
     const pivot = new THREE.Group();
     pivot.name = 'tivFrontFlap';
-    pivot.position.y = TIV2_FLAP_STOW_Y;                                       // raised position
+    pivot.position.y = TIV2_FLAP_STOW_Y;
     parent.add(pivot);
 
     const fb = tivBatcher(pivot);
     const t = tiv2Tools(fb, M);
 
-    const sh = new THREE.Shape();
-    outer.forEach((p, i) => (i ? sh.lineTo(p.x, -p.z) : sh.moveTo(p.x, -p.z)));
-    for (let i = inner.length - 1; i >= 0; i--) sh.lineTo(inner[i].x, -inner[i].z);
-    sh.closePath();
-    const geo = new THREE.ExtrudeGeometry(sh, { depth: H, bevelEnabled: false, curveSegments: 1 });
-    geo.rotateX(-Math.PI / 2);          // shape y -> plan z, extrusion -> up
-    geo.translate(0, -H, 0);            // top edge at y = 0, hangs down
-    fb.add(geo, M.paint, new THREE.Matrix4());
+    // shell: one solid slab per plan segment, every lower corner slid forward by the lean
+    for (let i = 0; i < base.length - 1; i++) {
+        const quad = path => [drop(path[i], 0), drop(path[i + 1], 0), drop(path[i + 1], -H), drop(path[i], -H)];
+        fb.add(tiv2Hexa(quad(inner), quad(outer)), M.paint, I);
+    }
 
     for (let i = 0; i < outer.length - 1; i++) {
         const a = outer[i], b = outer[i + 1];
         const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
-        const ux = dx / len, uz = dz / len, nx = -uz, nz = ux, ang = Math.atan2(dx, dz);
+        const ux = dx / len, uz = dz / len;
+        const ang = Math.atan2(dx, dz);
+        const rot = [0, ang, -tilt];
+        const on = (d, y, off) => [a.x + ux * d - uz * off, y, a.z + uz * d + ux * off + lean * y];
+        const nrm = V(-uz * Math.cos(tilt), Math.sin(tilt), ux * Math.cos(tilt));
+
+        t.bar(V(a.x, 0.01, a.z), V(b.x, 0.01, b.z), 0.07, M.darkSteel);              // top rail
         const n = Math.max(1, Math.round((len - 0.1) / 0.12)), w = (len - 0.1) / n;
-        for (let j = 0; j < n; j++) {                      // hazard stripes along the bottom edge
-            const d = 0.05 + w * (j + 0.5);
-            t.box(0.012, 0.06, w, j % 2 ? M.hazWhite : M.hazRed,
-                [a.x + ux * d + nx * 0.006, -H + 0.07, a.z + uz * d + nz * 0.006], [0, ang, 0]);
+        for (let j = 0; j < n; j++) {                                                // hazard stripes
+            t.box(0.012, 0.06, w, j % 2 ? M.hazWhite : M.hazRed, on(0.05 + w * (j + 0.5), -H + 0.07, 0.006), rot);
         }
-        for (let d = 0.12; d < len - 0.08; d += 0.26)      // top bolts
-            t.bolt([a.x + ux * d + nx * 0.004, -0.1, a.z + uz * d + nz * 0.004], V(nx, 0, nz));
-        if (len > 0.45)                                    // vertical rib
-            t.rbox(0.03, H - 0.3, 0.05, M.plateTrim,
-                [a.x + dx / 2 + nx * 0.015, -H / 2 - 0.03, a.z + dz / 2 + nz * 0.015], [0, ang, 0], 0.01);
+        for (let d = 0.12; d < len - 0.08; d += 0.26) t.bolt(on(d, -0.1, 0.004), nrm); // top bolts
+        if (i !== 2 && len > 0.45) {                                                 // ribs (front face gets its own)
+            t.rbox(0.03, H - 0.3, 0.05, M.plateTrim, on(len / 2, -H / 2 - 0.03, 0.015), rot, 0.01);
+        }
+        if (i === 1 || i === 3) {                                                    // corner indicator lamps
+            t.rbox(0.05, 0.16, Math.min(0.3, len * 0.6), L.amber, on(len / 2, -0.5, 0.02), rot, 0.012);
+        }
     }
 
-    // louvered vent + lights on the front face (photo 2)
-    t.box(0.62, 0.4, 0.012, M.mesh, [-0.55, -0.3, fz - 0.007]);
-    for (let i = 0; i < 5; i++) t.box(0.58, 0.022, 0.03, M.steel, [-0.55, -0.3 + 0.15 - i * 0.075, fz - 0.02]);
-    for (const sd of [-1, 1]) {
-        t.rbox(0.5, 0.05, 0.03, L.head, [sd * 0.5, -H + 0.2, fz - 0.018], [0, 0, 0], 0.012);
-        t.rbox(0.13, 0.1, 0.035, L.amber, [sd * 0.97, -H + 0.2, fz - 0.018], [0, 0, 0], 0.015);
-    }
+    tiv2FlapFaceDetails(t, { z: outer[2].z, hw: outer[2].x, H, lean, tilt }, M, L);
     fb.flush();
 
     return {
@@ -1363,6 +1299,37 @@ function tiv2BuildFrontFlap(M, L, hull, parent) {
             pivot.position.y = H - 0.04 + TIV2_FRONT_TRAVEL * (1 - k) + TIV2_FRONT_OFFSET_Y;
         }
     };
+}
+
+// ---- front face of the shield: tall louvered grille, round lamps, armor band ----
+function tiv2FlapFaceDetails(t, face, M, L) {
+    const { rbox, box, cyl } = t;
+    const { hw, H, lean, tilt } = face;
+    const sa = Math.sin(tilt), ca = Math.cos(tilt);
+    const rot = [tilt, 0, 0];
+    // point on the leaning face: y is local (0 = top edge, negative = down), d = distance out along the face normal
+    const at = (x, y, d = 0) => [x, y + sa * d, face.z + lean * y - ca * d];
+
+    // dark armor band below the grille
+    rbox(2 * hw - 0.04, 0.3, 0.02, M.plate, at(0, -0.76, 0.008), rot, 0.008);
+
+    // tall grille: frame, dark intake, vertical louvers, two cross rails
+    const gy = -0.33;
+    rbox(0.74, 0.54, 0.03, M.darkSteel, at(0, gy, 0.015), rot, 0.015);
+    box(0.62, 0.42, 0.02, M.mesh, at(0, gy, 0.035), rot);
+    for (let i = -4; i <= 4; i++) box(0.022, 0.4, 0.035, M.steel, at(i * 0.07, gy, 0.055), rot);
+    for (const dy of [-0.1, 0.1]) rbox(0.64, 0.03, 0.045, M.plateTrim, at(0, gy + dy, 0.06), rot, 0.008);
+
+    for (const sd of [-1, 1]) {
+        rbox(0.028, 0.5, 0.03, M.plateTrim, at(sd * 0.47, -0.33, 0.012), rot, 0.008);    // panel seams
+        const x = sd * 0.68, y = -0.74;
+        const axis = [tilt - Math.PI / 2, 0, 0];                                         // cylinder axis -> face normal
+        cyl(0.125, 0.125, 0.05, 16, M.darkSteel, at(x, y, 0.02), axis);                  // bezel
+        cyl(0.095, 0.095, 0.06, 16, L.head, at(x, y, 0.035), axis);                      // lens
+        rbox(0.27, 0.022, 0.03, M.plateTrim, at(x, y, 0.075), rot, 0.006);               // guard cross
+        rbox(0.022, 0.27, 0.03, M.plateTrim, at(x, y, 0.075), rot, 0.006);
+        rbox(0.13, 0.1, 0.04, L.amber, at(sd * 0.95, y, 0.022), rot, 0.015);             // indicator
+    }
 }
 
 function tiv2BuildApron(name, front, M, fixedTools, hydGroup, parent) {
@@ -1432,28 +1399,35 @@ function tiv2BuildApron(name, front, M, fixedTools, hydGroup, parent) {
     };
 }
 
-// Four hydraulic ground spikes: a near-vertical pair beside the mirrors and a V-angled pair at the rear.
+// Front pair: outrigger spikes that stow rearward along the hood, swing down, then drive the ram.
+// Rear pair: V-angled, mounted on the rear panel (unchanged behaviour).
 const TIV2_SPIKES = [
-    { x: -1.9, y: 1.8, z: -1.95, dir: [-0.1, -1, 0], barrel: 0.9, start: 0.52, end: 0.86, mount: 'side' },
-    { x: 1.9, y: 1.8, z: -1.95, dir: [0.1, -1, 0], barrel: 0.9, start: 0.55, end: 0.89, mount: 'side' },
+    { x: -1.9, y: 1.55, z: -3.45, dir: [-0.26, -1, -0.12], stow: [0.05, 0.12, 1], barrel: 0.9, start: 0.30, end: 0.84, mount: 'arm' },
+    { x:  1.9, y: 1.55, z: -3.45, dir: [ 0.26, -1, -0.12], stow: [-0.05, 0.12, 1], barrel: 0.9, start: 0.33, end: 0.87, mount: 'arm' },
     { x: -0.42, y: 1.3, z: 4.56, dir: [-0.5, -0.86, 0.06], barrel: 0.78, start: 0.62, end: 0.95, mount: 'rear' },
     { x: 0.42, y: 1.3, z: 4.56, dir: [0.5, -0.86, 0.06], barrel: 0.78, start: 0.66, end: 1.0, mount: 'rear' }
 ];
 
 function tiv2BuildSpike(parent, fixedTools, M, cfg) {
-    const dir = new THREE.Vector3(cfg.dir[0], cfg.dir[1], cfg.dir[2]).normalize();
-    const D = cfg.y / -dir.y;              // mount point -> ground along the ram axis
-    const depth = TIV2_SPIKE_DEPTH / -dir.y;   // extra travel along the axis to sink the tip underground
-    const tipLen = 0.2;
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const dir = V(cfg.dir[0], cfg.dir[1], cfg.dir[2]).normalize();
+    const D = cfg.y / -dir.y;                       // mount point -> ground along the ram axis
+    const depth = TIV2_SPIKE_DEPTH / -dir.y;        // extra travel so the tip sinks below ground
+    const tipLen = 0.34;
     const ext0 = 0.1;
-    // barrel must be long enough to swallow the rod when stowed
-    const barrelLen = Math.max(cfg.barrel, (D + depth) / 2 + 0.02);
-    const ext1 = D + depth - barrelLen - tipLen;   // rod travel: tip ends TIV2_SPIKE_DEPTH below ground
+    const barrelLen = Math.max(cfg.barrel, (D + depth) / 2 + 0.02);   // barrel must swallow the rod when stowed
+    const ext1 = D + depth - barrelLen - tipLen;
+
+    const down = V(0, -1, 0);
+    const qDeploy = new THREE.Quaternion().setFromUnitVectors(down, dir);
+    const qStow = cfg.stow
+        ? new THREE.Quaternion().setFromUnitVectors(down, V(cfg.stow[0], cfg.stow[1], cfg.stow[2]).normalize())
+        : qDeploy;
 
     const spike = new THREE.Group();
     spike.name = 'anchorSpike';
     spike.position.set(cfg.x, cfg.y, cfg.z);
-    spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
+    spike.quaternion.copy(qStow);
     parent.add(spike);
 
     const sb = tivBatcher(spike);
@@ -1462,6 +1436,8 @@ function tiv2BuildSpike(parent, fixedTools, M, cfg) {
     st.cyl(0.125, 0.125, 0.05, 14, M.darkSteel, [0, -0.02, 0]);
     st.cyl(0.125, 0.125, 0.05, 14, M.darkSteel, [0, -barrelLen + 0.02, 0]);
     st.cyl(0.11, 0.11, 0.03, 14, M.darkSteel, [0, -barrelLen * 0.5, 0]);
+    st.cyl(0.103, 0.103, 0.07, 14, M.hazWhite, [0, -barrelLen * 0.75, 0]);              // white band
+    st.cyl(0.07, 0.07, 0.3, 10, M.steel, [0, -0.05, 0], [0, 0, Math.PI / 2]);           // trunnion boss
     sb.flush();
 
     const ram = new THREE.Group();
@@ -1472,15 +1448,20 @@ function tiv2BuildSpike(parent, fixedTools, M, cfg) {
     const yTop = -barrelLen + 0.25;
     const yBot = -barrelLen - ext1;
     rt.cyl(0.058, 0.058, yTop - yBot, 12, M.hydStripe || M.hydRod, [0, (yTop + yBot) / 2, 0]);
-    rt.cyl(0.085, 0.085, 0.05, 12, M.darkSteel, [0, yBot + 0.02, 0]);
-    rt.put(new THREE.ConeGeometry(0.08, tipLen, 10), M.chrome, [0, yBot - tipLen / 2, 0], [Math.PI, 0, 0]);
+    rt.cyl(0.16, 0.16, 0.04, 14, M.darkSteel, [0, yBot + 0.02, 0]);                     // ground flange
+    rt.cyl(0.1, 0.1, 0.05, 12, M.darkSteel, [0, yBot + 0.07, 0]);
+    rt.put(new THREE.ConeGeometry(0.085, tipLen, 10), M.chrome, [0, yBot - tipLen / 2, 0], [Math.PI, 0, 0]);
     rb.flush();
 
-    // bracket tying the barrel to the hull
-    if (cfg.mount === 'side') {
-        const s = Math.sign(cfg.x), x0 = 1.3, x1 = Math.abs(cfg.x) + 0.1;
-        fixedTools.rbox(x1 - x0, 0.16, 0.16, M.darkSteel, [s * (x0 + x1) / 2, cfg.y, cfg.z], [0, 0, 0], 0.03);
-        fixedTools.rbox(0.26, 0.2, 0.26, M.darkSteel, [s * Math.abs(cfg.x), cfg.y, cfg.z], [0, 0, 0], 0.04);
+    if (cfg.mount === 'arm') {
+        const s = Math.sign(cfg.x), ax = Math.abs(cfg.x);
+        fixedTools.rbox(0.24, 0.24, 0.3, M.darkSteel, [s * 1.26, cfg.y, cfg.z], [0, 0, 0], 0.04);                       // hull block
+        fixedTools.bar(V(s * 1.3, cfg.y + 0.02, cfg.z), V(s * (ax - 0.2), cfg.y + 0.02, cfg.z), 0.14, M.darkSteel);     // outrigger beam
+        fixedTools.rod(V(s * 1.5, 1.38, cfg.z), V(s * (ax - 0.12), cfg.y - 0.06, cfg.z), 0.035, M.darkSteel, 8);        // underside brace
+        for (const side of [-1, 1]) {                                                                                     // clevis cheeks
+            fixedTools.rbox(0.05, 0.34, 0.36, M.darkSteel, [s * ax + side * 0.17, cfg.y, cfg.z], [0, 0, 0], 0.012);
+        }
+        fixedTools.cyl(0.045, 0.045, 0.46, 10, M.steel, [s * ax, cfg.y, cfg.z], [0, 0, Math.PI / 2]);                    // swing pin
     } else {
         fixedTools.rbox(0.16, 0.16, 0.34, M.darkSteel, [cfg.x, cfg.y, 4.43], [0, 0, 0], 0.03);
     }
@@ -1489,7 +1470,10 @@ function tiv2BuildSpike(parent, fixedTools, M, cfg) {
     return {
         spike,
         apply(k) {
-            ram.position.y = (ext1 - ext0) * (1 - k);
+            const swing = cfg.stow ? tiv2Ease(k / 0.45) : 1;
+            const drive = cfg.stow ? tiv2Ease((k - 0.4) / 0.6) : k;
+            spike.quaternion.copy(qStow).slerp(qDeploy, swing);
+            ram.position.y = (ext1 - ext0) * (1 - drive);
         }
     };
 }
