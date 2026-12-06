@@ -5,7 +5,6 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { FilmPass } from 'three/addons/postprocessing/FilmPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { toCreasedNormals, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -349,11 +348,8 @@ const composer = new EffectComposer(renderer, composerTarget);
 const renderPass = new RenderPass(scene, camera);
 // Keep bloom focused on emissive lights and the brightest highlights, with minimal scene-wide lift.
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.32, 0.42, 1.2);
-const filmPass = new FilmPass(0.1, false); // (intensity, grayscale)
-filmPass.enabled = !IS_MOBILE;
 composer.addPass(renderPass);
 composer.addPass(bloomPass);
-composer.addPass(filmPass);
 composer.addPass(new OutputPass()); // applies your ACES tone mapping + sRGB
 
 const gradePass = new ShaderPass({
@@ -6964,14 +6960,13 @@ let vehicleFx = ['off', 'low', 'high'].includes(savedSettings.vehicleFx) ? saved
 let radarRate = [10, 15, 30].includes(savedSettings.radarRate) ? savedSettings.radarRate : 30;          // storm radar refresh (Hz) while the map is closed
 let hudRate = [15, 30].includes(savedSettings.hudRate) ? savedSettings.hudRate : 30;                    // HUD + minimap refresh (Hz)
 let msaaOverride = [0, 2, 4, 8].includes(savedSettings.msaa) ? savedSettings.msaa : 2;
-let filmOverride = typeof savedSettings.film === 'boolean' ? savedSettings.film : false;
 let windDustEnabled = savedSettings.windDust !== false;
 let settingsOpen = false;
 const GRAPHICS_QUALITY = {
-  low:   { maxPixelRatio: 1.5, shadows: false, shadowMapSize: 768,  shadowType: THREE.PCFSoftShadowMap, detailLevel: 0, meshRatio: 0.25, distScale: 0.5, msaa: 0, bloom: false, film: false },
-  mid:   { maxPixelRatio: 2,   shadows: false, shadowMapSize: 1024, shadowType: THREE.PCFShadowMap,     detailLevel: 1, meshRatio: 0.50, distScale: 0.8, msaa: 2, bloom: true,  film: false },
-  high:  { maxPixelRatio: 3,   shadows: true,  shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap, detailLevel: 2, meshRatio: 0.75, distScale: 1.0, msaa: 4, bloom: true,  film: true  },
-  ultra: { maxPixelRatio: 4,   shadows: true,  shadowMapSize: 4096, shadowType: THREE.PCFSoftShadowMap, detailLevel: 3, meshRatio: 1.00, distScale: 1.3, msaa: 8, bloom: true,  film: true  }
+  low:   { maxPixelRatio: 1.5, shadows: false, shadowMapSize: 768,  shadowType: THREE.PCFSoftShadowMap, detailLevel: 0, meshRatio: 0.25, distScale: 0.5, msaa: 0 },
+  mid:   { maxPixelRatio: 2,   shadows: false, shadowMapSize: 1024, shadowType: THREE.PCFShadowMap,     detailLevel: 1, meshRatio: 0.50, distScale: 0.8, msaa: 2 },
+  high:  { maxPixelRatio: 3,   shadows: true,  shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap, detailLevel: 2, meshRatio: 0.75, distScale: 1.0, msaa: 4 },
+  ultra: { maxPixelRatio: 4,   shadows: true,  shadowMapSize: 4096, shadowType: THREE.PCFSoftShadowMap, detailLevel: 3, meshRatio: 1.00, distScale: 1.3, msaa: 8 }
 };
 let renderDistanceMultiplier = THREE.MathUtils.clamp(Number(savedSettings.renderDistance) || 0.5, 0.5, 2);
 let graphicsQuality = GRAPHICS_QUALITY[savedSettings.graphicsQuality] ? savedSettings.graphicsQuality : 'mid';
@@ -7543,12 +7538,10 @@ function applyGraphicsQuality(quality) {
   composer.setSize(window.innerWidth, window.innerHeight);
   cloudHalfRes.setScale(quality === 'high' || quality === 'ultra' ? 1 : 0.5);
   if (typeof groundCover !== 'undefined') groundCover.setQuality(quality);
-  filmPass.enabled = !IS_MOBILE && (filmOverride ?? preset.film);
   applySceneMeshDetail(currentMeshRatio());
   if (shadowsToggle) shadowsToggle.checked = renderer.shadowMap.enabled;
 }
-const startPreset = qualityPreset();
-bloomPass.enabled = typeof savedSettings.bloom === 'boolean' ? savedSettings.bloom : startPreset.bloom;
+bloomPass.enabled = typeof savedSettings.bloom === 'boolean' ? savedSettings.bloom : false;
 graphicsQualitySelect.value = graphicsQuality;
 applyGraphicsQuality(graphicsQuality);
 shadowsToggle.checked = renderer.shadowMap.enabled;
@@ -7569,7 +7562,7 @@ cameraSensitivity.value = String(THREE.MathUtils.clamp(Number(savedSettings.came
 cameraSensitivityValue.textContent = `${Number(cameraSensitivity.value).toFixed(2).replace(/0$/, '')}×`;
 renderDistance.value = String(renderDistanceMultiplier);
 renderDistanceValue.textContent = `${renderDistanceMultiplier.toFixed(1)}×`;
-const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, ambientVolume:audioLevels.ambient, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier, detail:detailOverride, rainDrops:rainDropsEnabled, vegetation:vegetationEnabled, debris:debrisEnabled, mirror:mirrorMode, frameCap, vehicleFx, radarRate, hudRate, msaa:msaaOverride, film:filmOverride, windDust:windDustEnabled }));
+const saveSettings = () => localStorage.setItem('gameSettings', JSON.stringify({ graphicsQuality, shadows:renderer.shadowMap.enabled, bloom:bloomPass.enabled, masterVolume:audioLevels.master, vehicleVolume:audioLevels.vehicle, tornadoVolume:audioLevels.tornado, ambientVolume:audioLevels.ambient, cameraSensitivity:Number(cameraSensitivity.value), renderDistance:renderDistanceMultiplier, detail:detailOverride, rainDrops:rainDropsEnabled, vegetation:vegetationEnabled, debris:debrisEnabled, mirror:mirrorMode, frameCap, vehicleFx, radarRate, hudRate, msaa:msaaOverride, windDust:windDustEnabled }));
 settingsPanel.classList.add('hidden');                  // the old dropdown is replaced by the settings page
 settingsButton.addEventListener('click', () => settingsPage.toggle());
 shadowsToggle.addEventListener('change', () => {
@@ -7597,9 +7590,6 @@ for (const [key, input, output] of [
 graphicsQualitySelect.addEventListener('change', () => {
   graphicsQuality = GRAPHICS_QUALITY[graphicsQualitySelect.value] ? graphicsQualitySelect.value : 'high';
   shadowOverride = null;
-  const p = qualityPreset();
-  if (!IS_MOBILE) { bloomPass.enabled = p.bloom; }
-  bloomToggle.checked = bloomPass.enabled;
   applyGraphicsQuality(graphicsQuality);
   saveSettings();
 });
@@ -7648,7 +7638,7 @@ const settingsPage = createSettingsPage({
     renderDistance: renderDistanceMultiplier, sensitivity: Number(cameraSensitivity.value),
     volumes: { ...audioLevels },
     mirror: mirrorMode, frameCap, vehicleFx, radarRate, hudRate, windDust: windDustEnabled, mobile: IS_MOBILE,
-    msaa: msaaOverride ?? 'auto', film: filmOverride === null ? 'auto' : filmOverride ? 'on' : 'off'
+    msaa: msaaOverride ?? 'auto'
   }),
   actions: {
     setQuality: (q) => { graphicsQualitySelect.value = q; fire(graphicsQualitySelect, 'change'); applyWorldToggles(); },
@@ -7672,7 +7662,6 @@ const settingsPage = createSettingsPage({
     setHudRate: (v) => { hudRate = Number(v); saveSettings(); },
     setWindDust: (on) => { windDustEnabled = on; saveSettings(); },
     setMsaa: (v) => { msaaOverride = v === 'auto' ? null : Number(v); setComposerSamples(msaaOverride ?? qualityPreset().msaa); saveSettings(); },
-    setFilm: (v) => { filmOverride = v === 'auto' ? null : v === 'on'; filmPass.enabled = !IS_MOBILE && (filmOverride ?? qualityPreset().film); saveSettings(); },
     logout: logoutFlow,
     deleteAccount: deleteAccountFlow
   },
@@ -9735,6 +9724,7 @@ function updateCamera(dt) {
     engine: engineStarted, lights: vehicleLightsOn,
     fuel: fuelSystem.getTierFuel(currentTierIndex) / (VEHICLE_TIERS[currentTierIndex].fuelCapacity || 1),
     health: vehicle.health / vehicle.maxHealth, night: nightFactor,
+    dropsRevision: windowDrops.revision,
     engine: engineStarted, lights: vehicleLightsOn,
     wiper: wiperMode,
     wiperAngle,

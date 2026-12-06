@@ -1,6 +1,6 @@
 // cloudNoise.js - seamless 2D value-noise + fbm shared by cellcloudrig.js and tornadoFunnel.js
 // The lattice is baked once into a small tiling texture, so one noise octave is a single (cached, hardware
-// bilinear) texture fetch instead of 4 hashes + 3 mixes per octave. The smooth fade is kept in the shader.
+// bilinear) texture fetch instead of 4 hashes + 3 mixes per octave. Three octaves keep cloud detail affordable.
 import * as THREE from 'three';
 
 const NOISE_SIZE = 256;
@@ -36,7 +36,7 @@ float cnNoise(vec2 p){
 }
 float cnFbm(vec2 p){
   float a = 0.5, s = 0.0;
-  for (int i = 0; i < 5; i++) { s += a * cnNoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.1; a *= 0.5; }
+  for (int i = 0; i < 3; i++) { s += a * cnNoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.1; a *= 0.5; }
   return s;
 }
 `;

@@ -117,7 +117,7 @@ const times = (v) => `${Number(v).toFixed(2).replace(/0$/, '').replace(/\.$/, ''
 
 const CATEGORIES = [
   { id: 'graphics', label: 'GRAPHICS', rows: [
-    choice('quality', 'Graphics quality', 'Overall preset: resolution cap, shadow quality, model detail, anti-aliasing and glow. Your own choices below override parts of it.',
+    choice('quality', 'Graphics quality', 'Overall preset: resolution cap, shadow quality, model detail and anti-aliasing. Your own choices below override parts of it.',
       [['low', 'LOW'], ['mid', 'MID'], ['high', 'HIGH'], ['ultra', 'ULTRA']], (s) => s.quality, (a, v) => a.setQuality(v)),
     choice('detail', 'Detail level', 'Model and prop detail. Auto follows the graphics quality.',
       [['auto', 'AUTO'], [0, 'LOW'], [1, 'MEDIUM'], [2, 'HIGH'], [3, 'ULTRA']], (s) => s.detail, (a, v) => a.setDetail(v)),
@@ -127,8 +127,6 @@ const CATEGORIES = [
     toggle('bloom', 'Bloom', 'Glow around bright lights, lightning and the sun.', (s) => s.bloom, (a, v) => a.setBloom(v)),
     choice('msaa', 'Anti-aliasing', 'Smooths jagged edges. Auto follows the graphics quality. OFF uses the cheap FXAA filter instead of multisampling.',
       [['auto', 'AUTO'], [0, 'OFF'], [2, '2\u00d7'], [4, '4\u00d7'], [8, '8\u00d7']], (s) => s.msaa, (a, v) => a.setMsaa(v)),
-    choice('film', 'Film grain', 'A subtle noise layer over the picture. Auto follows the graphics quality.',
-      [['auto', 'AUTO'], ['on', 'ON'], ['off', 'OFF']], (s) => s.film, (a, v) => a.setFilm(v)),
   ] },
   { id: 'performance', label: 'PERFORMANCE', rows: [
     choice('frameCap', 'Frame rate limit', 'Stops the game rendering faster than your screen needs, which keeps a laptop cooler and steadier. For the smoothest result pick a value that divides your screen refresh rate evenly (60 on a 120 Hz screen, 72 on a 144 Hz screen).',

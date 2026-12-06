@@ -834,10 +834,12 @@ export function createRadarCockpit({ minimapCanvas = null, isMobile = false, dro
   const wsLayer = (canvas, z, order, visible = true) => {
     if (!canvas) return [null, null];
     const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     mesh.renderOrder = order; mesh.position.z = z; mesh.visible = visible; windshield.add(mesh); return [tex, mesh];
   };
   const [wsDropsTex] = wsLayer(dropsCanvas, -0.002, 7);
+  let wsDropsRevision = -1, wsDropsUploadTimer = 0;
   const [wsDustTex, wsDustMesh] = wsLayer(dustCanvas, -0.003, 7);
   const [wsCrackTex, wsCrackMesh] = wsLayer(crackCanvas, -0.005, 8, false);
   const wsWiperPivot = new THREE.Group(); wsWiperPivot.position.set(0.46, -0.48, -0.012);
@@ -1399,7 +1401,14 @@ export function createRadarCockpit({ minimapCanvas = null, isMobile = false, dro
     });
     wiperStalk.rotation.z = s.wiper === 'auto' ? 0.22 : s.wiper === 'single' ? 0.11 : 0;
     wsWiperPivot.rotation.z = -(s.wiperAngle || 0) * PI / 180;
-    if (wsDropsTex) wsDropsTex.needsUpdate = true;
+    if (wsDropsTex) {
+      wsDropsUploadTimer += dt;
+      if (s.dropsRevision !== wsDropsRevision && wsDropsUploadTimer >= 1 / 20) {
+        wsDropsTex.needsUpdate = true;
+        wsDropsRevision = s.dropsRevision;
+        wsDropsUploadTimer = 0;
+      }
+    }
     if (wsDustMesh && wsDustTex) {
       const dustOn = isDustActive ? isDustActive() : false;
       wsDustMesh.visible = dustOn; if (dustOn) wsDustTex.needsUpdate = true;

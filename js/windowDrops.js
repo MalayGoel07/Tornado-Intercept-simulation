@@ -4,15 +4,17 @@ export function createWindowDrops(parent){
   parent.appendChild(cv);
   const g=cv.getContext('2d');
   let W=0,H=0;
+  let revision=0,dirty=true;
   // wet film left behind by the wiper (arc streaks), drawn under the drops
   const film=document.createElement('canvas'),fg=film.getContext('2d');
   function resize(){
-    const d=Math.min(devicePixelRatio||1,2);
+    const d=1;
     const bounds=parent.getBoundingClientRect();
     W=Math.max(1,Math.round(bounds.width||innerWidth));
     H=Math.max(1,Math.round(bounds.height||innerHeight));
     cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);
     film.width=W*d;film.height=H*d;fg.setTransform(d,0,0,d,0,0);
+    dirty=true;revision++;
   }
   resize();addEventListener('resize',resize);
 
@@ -47,8 +49,9 @@ export function createWindowDrops(parent){
   function update(dt,intensity=0.6){
     if(!enabled)return;
     dt=Math.min(dt,0.05);
+    let changed=intensity>0.01||drops.length>0||trails.length>0||dirty;
     fadeAcc+=dt;
-    if(fadeAcc>0.3){fg.globalCompositeOperation='destination-out';fg.fillStyle=`rgba(0,0,0,${fadeAcc/10})`;fg.fillRect(0,0,W,H);fg.globalCompositeOperation='source-over';fadeAcc=0;}
+    if(fadeAcc>0.3){fg.globalCompositeOperation='destination-out';fg.fillStyle=`rgba(0,0,0,${fadeAcc/10})`;fg.fillRect(0,0,W,H);fg.globalCompositeOperation='source-over';fadeAcc=0;changed=true;}
     acc+=dt*intensity*140;
     while(acc>=1){acc--;spawn(1.2+Math.pow(Math.random(),3)*7);}
 
@@ -79,7 +82,7 @@ export function createWindowDrops(parent){
     }
     for(let i=trails.length-1;i>=0;i--){trails[i].life-=dt/5;if(trails[i].life<=0)trails.splice(i,1);}
     if(trails.length>2500)trails.splice(0,trails.length-2500);
-    draw();
+    if(changed){draw();dirty=false;revision++;}
   }
 
   // ---- windshield wiper ----
@@ -92,6 +95,7 @@ export function createWindowDrops(parent){
   }
   function wipe(a0,a1,len){
     if(a0===a1)return;
+    dirty=true;
     const px=W,py=H,r0=len*0.32,r1=len,lo=Math.min(a0,a1),hi=Math.max(a0,a1);
     const s=Math.sign(a1-a0);
     if(s!==wipeDir){wipeDir=s;newStreaks();}
@@ -144,8 +148,9 @@ export function createWindowDrops(parent){
   }
   function setEnabled(on){
     enabled=!!on;
-    if(!enabled){drops.length=0;trails.length=0;g.clearRect(0,0,W,H);fg.clearRect(0,0,W,H);}
+    if(!enabled){drops.length=0;trails.length=0;g.clearRect(0,0,W,H);fg.clearRect(0,0,W,H);dirty=false;revision++;}
+    else dirty=true;
     cv.style.display=enabled&&domWanted?'block':'none';
   }
-  return {update,resize,wipe,canvas:cv,setEnabled,setDomVisible:(on)=>{domWanted=!!on;cv.style.display=enabled&&domWanted?'block':'none';}};
+  return {update,resize,wipe,canvas:cv,get revision(){return revision;},setEnabled,setDomVisible:(on)=>{domWanted=!!on;cv.style.display=enabled&&domWanted?'block':'none';}};
 }
