@@ -36,7 +36,6 @@ VEHICLE_MAX_SPEEDS = {
     8: 40,   # DOM1
     9: 50,   # RaXPol (same top speed as Dow-6)
     10: 80,  # TA
-    11: 50,  # TITUS
 }
 
 @dataclass

@@ -21,7 +21,6 @@ import { buildDominator2, deployDom2Armor, updateDom2Rigs } from './vehicles/DOM
 import { buildDominator1, deployDom1Armor, updateDom1Rigs } from './vehicles/DOM1.js';
 import { buildRax, RAX_DIMS } from './vehicles/Rax.js';
 import { buildTA, updateTA, TA_DEPLOY_LOWER_DISTANCE } from './vehicles/TA.js';
-import { buildTitus, deployTitusArmor, updateTitus } from './vehicles/titus.js';
 import { createRadarMap } from './radarMap.js';
 import { createProbeResearch } from './probeResearch.js';
 import { createRepairSystem } from './repairShop.js';
@@ -59,7 +58,7 @@ import { createWindowDrops } from './windowDrops.js';
 import { createWindDust } from './windDust.js';
 import { rollEvolutionParams, stepEvolution, sizeAtLevel, heightAtLevel, widthAtLevel, windAtSize } from './supercell/tornadoEvolution.js';
 import { createTornadoVehiclePhysics } from './supercell/tornadoPhysics.js';
-import { tornadoFog, buildFunnelMaterial, createFunnelGeometry, createDebrisCloud, driveFunnel } from './supercell/tornadoFunnel.js';
+import { buildFunnelMaterial, createFunnelGeometry, createDebrisCloud, driveFunnel } from './supercell/tornadoFunnel.js';
 import {buildDow6} from './vehicles/Dow6.js';
 import { createTerrain } from './terrain_slight.js';
 import { createVegetation } from './vegetation.js';
@@ -887,6 +886,7 @@ const hemiLight = new THREE.HemisphereLight(originalHemiSky, originalHemiGround,
 
 scene.add(hemiLight);
 const ambientLight = new THREE.AmbientLight(0xa8bdd6, 0.5);
+let ambientBaseIntensity = 0.1;
 scene.add(ambientLight);
 const SUN_SHADOW_CAMERA_SIZE = 120;
 const sun = new THREE.DirectionalLight(0xffe6bd, 4);
@@ -3532,10 +3532,6 @@ rain.frustumCulled = false;
 rainGroup.add(rain);
 rainGroup.visible = false;
 scene.add(rainGroup);
-const _rainTilt = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
-const _tmpQ = new THREE.Quaternion();
-
-
 function moveToward(cur,target,maxStep){
   return Math.abs(target-cur)<=maxStep?target:cur+Math.sign(target-cur)*maxStep;
 }
@@ -3576,7 +3572,7 @@ function updateRain(dt){
   } else {
     rainStormTarget = ls.cloud;
     rainStormAmount = moveToward(rainStormAmount, ls.cloud, dt / 6);
-    rainTarget = rainStormAmount >= 0.3 ? Math.max(ls.rain, hpRain) : 0;
+    rainTarget = rainStormAmount >= 0.3 ? ls.rain : 0;
   }
   rainStormUniforms.uTime.value+=dt;
   rainStormUniforms.uAmount.value=0.28+0.72*THREE.MathUtils.smoothstep(rainStormAmount,0,1);
@@ -3598,11 +3594,6 @@ function updateRain(dt){
     rainAudio.currentTime=0;
   }
   rainGroup.position.set(vehicle.position.x,0,vehicle.position.z);
-  const fall = 33;
-  const vx = Math.sin(vehicle.heading) * vehicle.velocity + vehicle.externalVelocity.x;
-  const vz = Math.cos(vehicle.heading) * vehicle.velocity + vehicle.externalVelocity.z;
-  _rainTilt.set(vx / fall + 0.08, 1, vz / fall).normalize();
-  rainGroup.quaternion.slerp(_tmpQ.setFromUnitVectors(_UP, _rainTilt), 1 - Math.exp(-6 * dt));
 }
 const SPLASH_MAX=80, splashes=Array.from({length:SPLASH_MAX},()=>({x:0,y:0,z:0,age:9,life:0.4}));
 const splashGeo=new THREE.RingGeometry(0.6,1,16); splashGeo.rotateX(-Math.PI/2);
@@ -3789,7 +3780,8 @@ function updateDayNightCycle(dt){
   hemiSkyColor.copy(nightHemiSky).lerp(daySkyColorTarget,dayFactor).lerp(duskHemiSky,enhancedTwilight*0.5);
   hemiGroundColor.copy(nightHemiGround).lerp(dayGroundColorTarget,dayFactor);
   hemiTargetIntensity=THREE.MathUtils.lerp(0.14,0.56,dayFactor);
-  ambientLight.intensity=THREE.MathUtils.lerp(0.05,0.16,dayFactor);
+  ambientBaseIntensity=THREE.MathUtils.lerp(0.05,0.16,dayFactor);
+  ambientLight.intensity=ambientBaseIntensity;
   nightFactor = 1 - THREE.MathUtils.smoothstep(dayFactor, 0, 0.74);
   scene.environmentIntensity = THREE.MathUtils.lerp(0.15, 0.8, 1 - nightFactor) * (1 - supFog * 0.5);
   lampGlowMaterial.emissiveIntensity=THREE.MathUtils.lerp(0.35,3.5,nightFactor);
@@ -3969,14 +3961,9 @@ function updateWetGround(dt) {
 }
 let supFog = 0;
 let supCover = 0;
-let hpRain = 0;
-let hpTornadoFog = 0;
-const HP_TORNADO_FOG_RADIUS = 1800;
-const _supFogGrey = new THREE.Color(0x6d767d);
-const NO_FOG_FAR = 1e6;
 
 // Minimum screen fog level (independent of weather / storms).
-// Makes the screen slightly whitish, similar to HP Tornado's fog effect.
+// Adds a subtle atmospheric haze independent of local weather.
 // Editable at runtime:  window.baseFogLevel = 0.25   (0 = none, 1 = solid white)
 window.baseFogLevel = 0.1;
 
@@ -3996,7 +3983,7 @@ function updateWeather(dt) {
   // distant landscape. Storm fog still takes over progressively at close range.
   scene.fog.near = THREE.MathUtils.lerp(190, 80, stormBlend);
   scene.fog.far  = THREE.MathUtils.lerp(1050, 360, stormBlend);
-  let supTarget = 0, hpTarget = 0, hpFogTarget = 0, supCoverTarget = 0;
+  let supTarget = 0, supCoverTarget = 0;
   const px = vehicle.position.x, pz = vehicle.position.z;
   for (const c of localStorm.getCells()) {
     const d = Math.hypot(px - c.x, pz - c.z);
@@ -4006,40 +3993,17 @@ function updateWeather(dt) {
     supCoverTarget = Math.max(supCoverTarget, (1 - THREE.MathUtils.smoothstep(d, R * 1.6, R * 3.2)) * Math.min(1, c.intensity * 2));
     supTarget = Math.max(supTarget, k * c.intensity * (c.hasTornado ? 1 : 0.5));
 
-    const t = c.tornadoId && tornadoes.find(t => t.serverId === c.tornadoId);
-    if (t?.appearanceType === 'hp') {
-      const tornadoDistance = Math.hypot(px - t.group.position.x, pz - t.group.position.z);
-      const fogRadius = Math.min(HP_TORNADO_FOG_RADIUS, R * 0.9);
-      const hpFogFalloff = 1 - THREE.MathUtils.smoothstep(tornadoDistance, fogRadius * 0.55, fogRadius);
-      hpFogTarget = Math.max(hpFogTarget, hpFogFalloff * c.intensity);
-      hpTarget = Math.max(hpTarget, (1 - THREE.MathUtils.smoothstep(d, R * 0.4, R * 1.4)) * c.intensity);
-    }
   }
-  supTarget = Math.min(0.65, supTarget * 0.65 * (1 + 0.25 * hpTarget));   // soften supercell fog, with HP cells slightly foggier
-  hpRain += (hpTarget - hpRain) * (1 - Math.exp(-0.3 * dt));
-  hpTornadoFog += (hpFogTarget - hpTornadoFog) * (1 - Math.exp(-(hpFogTarget > hpTornadoFog ? 0.7 : 0.35) * dt));
+  supTarget = Math.min(0.65, supTarget * 0.65);
   supFog += (supTarget - supFog) * (1 - Math.exp(-(supTarget > supFog ? 0.25 : 0.15) * dt));
   supCover += (supCoverTarget - supCover) * (1 - Math.exp(-0.5 * dt));
+  const stormDarkness = Math.max(supFog, supCover * 0.85, rainStormAmount * 0.55);
   sunsetSkyUniforms.uSup.value = supFog;
 
-  // darker grey so fog matches the dim storm lighting, and a longer, softer ramp
-  _supFogGrey.setHex(0x454d53).multiplyScalar(THREE.MathUtils.lerp(1, 0.15, nightFactor));
-  const sceneFogAmount = hpTornadoFog * 0.9;   // HP tornado fog only
-  scene.fog.color.lerp(_supFogGrey, sceneFogAmount * 0.55);
-  const hpFogNear = THREE.MathUtils.lerp(scene.fog.near, 30, sceneFogAmount);
-  const hpFogFar  = THREE.MathUtils.lerp(scene.fog.far, 140, sceneFogAmount);
-  const hpFogMix  = THREE.MathUtils.smoothstep(sceneFogAmount, 0, 0.4);
-  scene.fog.near = hpFogNear;
-  // blend in 1/far space so fog fades in smoothly from "none" to the HP look
-  scene.fog.far = 1 / THREE.MathUtils.lerp(1 / NO_FOG_FAR, 1 / hpFogFar, hpFogMix);
-
-  sun.intensity *= 1 - supFog * 0.4;        // gentler light dimming through supercell fog
-  hemiTargetIntensity *= 1 - supFog * 0.15;
-
-  tornadoFog.uFogColor.value.copy(scene.fog.color);
-  tornadoFog.uFogAmt.value = sceneFogAmount;
-  tornadoFog.uFogNear.value = THREE.MathUtils.lerp(350, 80, sceneFogAmount);
-  tornadoFog.uFogFar.value  = THREE.MathUtils.lerp(1800, 500, sceneFogAmount);
+  sun.intensity *= 1 - stormDarkness * 0.45;
+  hemiTargetIntensity *= 1 - stormDarkness * 0.35;
+  ambientLight.intensity = ambientBaseIntensity * (1 - stormDarkness * 0.55);
+  scene.environmentIntensity *= 1 - stormDarkness * 0.25;
 
   updateWetGround(dt);
   roofMaterial.roughness = THREE.MathUtils.lerp(1, 0.55, rainAmount);
@@ -4048,7 +4012,7 @@ function updateWeather(dt) {
   hemiLight.groundColor.copy(hemiGroundColor);
   hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, hemiTargetIntensity, Math.min(1, dt * 8));
   const targetExposure = THREE.MathUtils.lerp(1.3, 1.15, THREE.MathUtils.clamp(Math.sin(((dayTimeHours - 6) / 24) * Math.PI * 2), 0, 1))
-    * (1 - supFog * 0.12);
+    * (1 - stormDarkness * 0.18);
   adaptedExposure += (targetExposure - adaptedExposure) * (1 - Math.exp(-1.2 * dt));
   renderer.toneMappingExposure = adaptedExposure;
   sun.shadow.radius = THREE.MathUtils.lerp(3, 7, Math.max(supCover, rainStormAmount));
@@ -4121,14 +4085,7 @@ const TA_VEHICLE_TIER = {
 };
 const TA_TIER_INDEX = VEHICLE_TIERS.length;   // 10
 VEHICLE_TIERS.push(TA_VEHICLE_TIER);
-const TITUS_VEHICLE_TIER = {
-  name: 'TITUS', cost: 27500, speed: 50, acceleration: 30, coast: 0.6, brake: 40, weight: 12, resistance: 126, turn: 1.7,
-  radarRange: 300, probeCapacity: 0, color: 0x4d593b, maxHealth: 100,
-  fuelCapacity: 8000, fuelConsumption: 1.25, fuelPricePerUnit: 1.5, refuelSpeedMultiplier: 1.0
-};
-const TITUS_TIER_INDEX = VEHICLE_TIERS.length;
-VEHICLE_TIERS.push(TITUS_VEHICLE_TIER);
-const VEHICLE_TIER_ORDER_VERSION = 4;
+const VEHICLE_TIER_ORDER_VERSION = 5;
 
 const PROBE_HP_BY_TYPE = {dot1: 100,dot5: 125,twistX: 250,radar: 120};
 const PROBE_TYPE_IDS = Object.keys(PROBE_HP_BY_TYPE);
@@ -4176,6 +4133,7 @@ function remapLegacyTierIndex(index, savedOrderVersion) {
   const numericIndex = Number(index);
   const version3To4 = [0, 1, 3, 4, 6, 7, 5];
   if (savedOrderVersion === VEHICLE_TIER_ORDER_VERSION) return numericIndex;
+  if (savedOrderVersion === 4) return numericIndex;
   if (savedOrderVersion === 3) return version3To4[numericIndex] ?? numericIndex;
   const legacyToVersion3 = savedOrderVersion === 2
     ? [0, 2, 3, 4, 5]
@@ -5352,7 +5310,6 @@ let dom3DeploymentButton = null, dom3DeploymentArmor = null, dom3DeploymentBody 
 let dom1DeploymentState = 'retracted', dom1DeploymentProgress = 0;
 let dom1DeploymentArmor = null, dom1DeploymentBody = null, dom1ArmorPosedProgress = -1;
 let taDeploymentState = 'retracted', taDeploymentProgress = 0, taDeploymentBody = null;
-let titusDeploymentState = 'retracted', titusDeploymentProgress = 0, titusDeploymentArmor = null, titusArmorPosedProgress = -1;
 let devArmorPosedProgress = -1;
 const DEV_DEPLOY_LOWERING = 0.2;
 const DEV_DEPLOY_LOWER_DISTANCE = 0.15;
@@ -5405,8 +5362,6 @@ await buildLoadingVehicle('RaXPol', () => buildRax(vehicleStyleGroups[RAX_TIER_I
 await buildLoadingVehicle('TA', () => buildTA(vehicleStyleGroups[TA_TIER_INDEX], { ground: ROAD_SURFACE_Y }));
 taDeploymentBody = vehicleStyleGroups[TA_TIER_INDEX].userData.devDeploymentBody;
 vehicleStyleGroups[TA_TIER_INDEX].traverse(o => { if (o.userData.isVehicleWheel) suspensionWheels.push(o); }); // road bounce
-await buildLoadingVehicle('TITUS', () => buildTitus(vehicleStyleGroups[TITUS_TIER_INDEX], { ground: ROAD_SURFACE_Y }));
-titusDeploymentArmor = vehicleStyleGroups[TITUS_TIER_INDEX].userData.titusDeploymentArmor;
 vehicleStyleGroups.forEach(group => group.traverse(object => {
   if (object.userData.isVehicleWheel) vehicleWheels.push(object);
 }));
@@ -5458,7 +5413,6 @@ function isDeploymentBusyOrDeployed() {
   if (currentTierIndex === VEHICLE_TIER_INDEX.TIV) return tivDeploymentState !== 'retracted';
   if (currentTierIndex === VEHICLE_TIER_INDEX.AIV) return aivDeploymentState !== 'retracted';
   if (currentTierIndex === TA_TIER_INDEX) return taDeploymentState !== 'retracted';
-  if (currentTierIndex === TITUS_TIER_INDEX) return titusDeploymentState !== 'retracted';
   return false;
 }
 function updateEngineToggleButton() {
@@ -5507,7 +5461,6 @@ function pressDeployButton() {
   else if (currentTierIndex === VEHICLE_TIER_INDEX.DOM2) toggleDom2Deployment();
   else if (currentTierIndex === DOM3_TIER_INDEX) toggleDom3Deployment();
   else if (currentTierIndex === TA_TIER_INDEX) toggleTADeployment();
-  else if (currentTierIndex === TITUS_TIER_INDEX) toggleTitusDeployment();
 }
 function updateVehicleLightsButton() {
   if (!lightsToggleButton) return;
@@ -5679,7 +5632,6 @@ function updateTIVDeploymentButton() {
     [DEV_TIER_INDEX]: 'DIV',
     [VEHICLE_TIER_INDEX.DOW6]: 'DOW-6',
     [TA_TIER_INDEX]: 'TA',
-    [TITUS_TIER_INDEX]: 'TITUS',
   };
   const vehicleName = vehicleNameByTier[currentTierIndex];
   if (!vehicleName) { tivDeploymentButton.style.display = 'none'; return; }
@@ -5867,53 +5819,6 @@ function updateDevDeploymentButton() {
   else if (devDeploymentState === 'deployed') setDeploymentButtonState(devDeploymentButton, 'DIV ON', 'deployed', false);
   else if (devDeploymentState === 'retracting') setDeploymentButtonState(devDeploymentButton, `DIV DISARMING ${Math.ceil(devDeploymentProgress * DEV_DEPLOY_TIME)}s`, 'transitioning', true);
 }
-function toggleTitusDeployment() {
-  if (currentTierIndex !== TITUS_TIER_INDEX) return;
-  if (titusDeploymentState === 'deploying' || titusDeploymentState === 'retracting') return;
-  if (titusDeploymentState === 'retracted') {
-    if (!engineStarted || !canStartDeploy()) return;
-    vehicle.velocity = 0;
-    stopDrivingAudio();
-    titusDeploymentState = 'deploying';
-  } else if (titusDeploymentState === 'deployed') {
-    titusDeploymentState = 'retracting';
-  }
-}
-function updateTitusDeployment(dt) {
-  if (!titusDeploymentArmor) return;
-  if (currentTierIndex !== TITUS_TIER_INDEX) {
-    titusDeploymentState = 'retracted';
-    titusDeploymentProgress = 0;
-    if (titusArmorPosedProgress !== 0) {
-      deployTitusArmor(titusDeploymentArmor, 0);
-      vehicleCollisionBounds[TITUS_TIER_INDEX] = measureVehicleFootprint(vehicleGroup, vehicleStyleGroups[TITUS_TIER_INDEX]);
-      titusArmorPosedProgress = 0;
-    }
-    return;
-  }
-  if (titusDeploymentState === 'deploying') {
-    titusDeploymentProgress = THREE.MathUtils.clamp(titusDeploymentProgress + dt / DEV_DEPLOY_TIME, 0, 1);
-  } else if (titusDeploymentState === 'retracting') {
-    titusDeploymentProgress = THREE.MathUtils.clamp(titusDeploymentProgress - dt / DEV_DEPLOY_TIME, 0, 1);
-  }
-  if (titusArmorPosedProgress !== titusDeploymentProgress) {
-    deployTitusArmor(titusDeploymentArmor, titusDeploymentProgress);
-    vehicleCollisionBounds[TITUS_TIER_INDEX] = measureVehicleFootprint(vehicleGroup, vehicleStyleGroups[TITUS_TIER_INDEX]);
-    titusArmorPosedProgress = titusDeploymentProgress;
-  }
-  if (titusDeploymentState === 'deploying' && titusDeploymentProgress >= 1) {
-    titusDeploymentState = 'deployed';
-    titusDeploymentProgress = 1;
-    vehicle.velocity = 0;
-    vehicle.externalVelocity.set(0, 0, 0);
-  } else if (titusDeploymentState === 'retracting' && titusDeploymentProgress <= 0) {
-    titusDeploymentState = 'retracted';
-    titusDeploymentProgress = 0;
-    vehicle.velocity = 0;
-    vehicle.externalVelocity.set(0, 0, 0);
-  }
-  updateTIVDeploymentButton();
-}
 function stopDrivingAudio() {
   if (drivingSound) { drivingSound.pause(); drivingSound.currentTime = 0; }
 }
@@ -5933,7 +5838,6 @@ function getCurrentDeploymentState() {
     case VEHICLE_TIER_INDEX.TIV:  return tivDeploymentState;
     case VEHICLE_TIER_INDEX.AIV:  return aivDeploymentState;
     case TA_TIER_INDEX: return taDeploymentState;
-    case TITUS_TIER_INDEX: return titusDeploymentState;
     default:                      return 'retracted';
   }
 }
@@ -5948,7 +5852,6 @@ function getCurrentDeploymentProgress() {
     case VEHICLE_TIER_INDEX.TIV:  return tivDeploymentProgress;
     case VEHICLE_TIER_INDEX.AIV:  return aivDeploymentProgress;
     case TA_TIER_INDEX: return taDeploymentProgress;
-    case TITUS_TIER_INDEX: return titusDeploymentProgress;
     default:                      return 0;
   }
 }
@@ -6128,7 +6031,6 @@ const remotePlayerRenderer = createRemotePlayerRenderer(scene, {
       body.position.y = ROAD_SURFACE_Y - TA_DEPLOY_LOWER_DISTANCE * THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(Number(p) || 0, 0, 1), 0, 1);
     };
   },
-  [TITUS_TIER_INDEX]: (group, opts) => buildTitus(group, { ground: ROAD_SURFACE_Y, animate: true, ...opts }),
 });
 const remoteProbeRenderer = createRemoteProbeRenderer(scene);
 const tornadoByServerId = new Map();
@@ -6162,7 +6064,7 @@ function syncServerTornadoes(dt) {
     tornado.spinDirection = data.spinDirection;
     tornado.direction.set(data.dirX, data.dirZ);
     tornado.speed = data.speed;
-    tornado.appearanceType = data.appearanceType || tornado.appearanceType;
+    if (TORNADO_APPEARANCE_TYPES.includes(data.appearanceType)) tornado.appearanceType = data.appearanceType;
     tornado.state = data.state;
     tornado.touchdownProgress = data.touchdownProgress;
     tornado.liftProgress = data.liftProgress;
@@ -6391,13 +6293,6 @@ function applyVehicleTier(index) {
     taDeploymentState = 'retracted'; taDeploymentProgress = 0;
     if (taDeploymentBody) taDeploymentBody.position.y = ROAD_SURFACE_Y;
   }
-  if (index !== TITUS_TIER_INDEX) {
-    titusDeploymentState = 'retracted';
-    titusDeploymentProgress = 0;
-    if (titusDeploymentArmor) deployTitusArmor(titusDeploymentArmor, 0);
-    titusArmorPosedProgress = 0;
-    vehicleCollisionBounds[TITUS_TIER_INDEX] = measureVehicleFootprint(vehicleGroup, vehicleStyleGroups[TITUS_TIER_INDEX]);
-  }
   vehicleStyleGroups.forEach(group => group.position.set(0, 0, 0));
   vehicleTornadoPhysics?.reset();
   vehicleTornadoPhysicsTier = -1;
@@ -6570,8 +6465,8 @@ const TORNADO_DAMAGE_INTERVAL = 2;
 const TORNADO_TRAIL_SAMPLE_INTERVAL = 1.2;
 const TORNADO_TRAIL_MAX_AGE = 40;
 const TORNADO_TRAIL_MAX_POINTS = 40;
-const TORNADO_APPEARANCE_TYPES = ['cone', 'wedge', 'multiple-vortex', 'hp'];
-const TORNADO_APPEARANCE_GAMEPLAY_MULTIPLIER = Object.freeze({cone: 1, wedge: 1.2, 'multiple-vortex': 1.1, hp: 1.15});
+const TORNADO_APPEARANCE_TYPES = ['cone', 'wedge', 'multiple-vortex'];
+const TORNADO_APPEARANCE_GAMEPLAY_MULTIPLIER = Object.freeze({cone: 1, wedge: 1.2, 'multiple-vortex': 1.1});
 const TORNADO_PERIMETER_MARGIN = 100;
 const TORNADO_BOUNDS = Object.freeze({
   minX: WORLD_BOUNDS.minX,
@@ -6585,11 +6480,11 @@ const tornadoes = [];
 let tornadoPopulationTimer = 0;
 
 const TORNADO_CLASSES = [
-  { name:'EF1', chance:15, size:1.0, windMS:38, reward:200, repel:1, repelByTier:[1,0.5,0,0,0,0,0.5,0,0,0.5,0.5,0], coreDecelerationByTier:[1,0.5,0.35,0.25,0.25,0.25,0.375,0.1,0.25,0.3,0.35,0.2] },
-  { name:'EF2', chance:20, size:1.5, windMS:54, reward:800, repel:2, repelByTier:[12,8,3,3,2,2.5,7,0,5,8,5,2.4], coreDecelerationByTier:[2,1.5,1.25,1,0.75,0.875,1.25,0.25,0.9,1.1,1.15,0.8] },
-  { name:'EF3', chance:35, size:2.5, windMS:67, reward:1500, repel:10, repelByTier:[35,25,14,14,8,11,25,0,11,18,20,11.2], coreDecelerationByTier:[6,4,3.5,3,2,2.5,3.5,0.5,2.5,3.2,4,2.4], coreRepel:180 },
-  { name:'EF4', chance:25, size:4.0, windMS:83, reward:3000, repel:50, repelByTier:[100,80,55,55,35,45,80,0,40,65,50,44], coreDecelerationByTier:[12,8,7,6,4,5,7,0.75,5,7,7.5,4.8], coreRepel:300 },
-  { name:'EF5', chance:5, size:6.0, windMS:100, reward:5000, repel:100, repelByTier:[220,200,170,170,150,160,120,0,120,180,200,136], coreDecelerationByTier:[18,14,12,10,8,9,12,1,8,12,12.5,8], coreRepel:600 },
+  { name:'EF1', chance:15, size:1.0, windMS:38, reward:200, repel:1, repelByTier:[1,0.5,0,0,0,0,0.5,0,0,0.5,0.5], coreDecelerationByTier:[1,0.5,0.35,0.25,0.25,0.25,0.375,0.1,0.25,0.3,0.35] },
+  { name:'EF2', chance:20, size:1.5, windMS:54, reward:800, repel:2, repelByTier:[12,8,3,3,2,2.5,7,0,5,8,5], coreDecelerationByTier:[2,1.5,1.25,1,0.75,0.875,1.25,0.25,0.9,1.1,1.15] },
+  { name:'EF3', chance:35, size:2.5, windMS:67, reward:1500, repel:10, repelByTier:[35,25,14,14,8,11,25,0,11,18,20], coreDecelerationByTier:[6,4,3.5,3,2,2.5,3.5,0.5,2.5,3.2,4], coreRepel:180 },
+  { name:'EF4', chance:25, size:4.0, windMS:83, reward:3000, repel:50, repelByTier:[100,80,55,55,35,45,80,0,40,65,50], coreDecelerationByTier:[12,8,7,6,4,5,7,0.75,5,7,7.5], coreRepel:300 },
+  { name:'EF5', chance:5, size:6.0, windMS:100, reward:5000, repel:100, repelByTier:[220,200,170,170,150,160,120,0,120,180,200], coreDecelerationByTier:[18,14,12,10,8,9,12,1,8,12,12.5], coreRepel:600 },
 ];
 const VEHICLE_STORM_RATING_MPH = {
   0: 85,   // Sedan        EF0
@@ -6603,7 +6498,6 @@ const VEHICLE_STORM_RATING_MPH = {
   8: 170,  // DOM1         EF3-low EF4
   9: 90,   // RaXPol       EF0-low EF1
   10: 150, // TA           EF3
-  11: 170  // TITUS        170 lore (deployed) / ~140 real build (undeployed)
 };
 const STORM_CLASS_WIND_MS = { EF1: 38, EF2: 54, EF3: 67, EF4: 83, EF5: 100, EF6: 140 };
 const STORM_TICK_AT_THRESHOLD = 5;
@@ -6833,42 +6727,6 @@ function buildWallCloudMaterial(seed) {
     `
   });
 }
-function buildRainShroudMaterial(seed) {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 }, uSeed: { value: seed }, uOpacity: { value: 0 },
-      uColor: { value: new THREE.Color(0x8b949b) },
-      uFogColor: tornadoFog.uFogColor, uFogAmt: tornadoFog.uFogAmt,
-      uFogNear: tornadoFog.uFogNear, uFogFar: tornadoFog.uFogFar
-    },
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
-    vertexShader: `
-      varying vec2 vUv; varying float vDist;
-      void main(){
-        vUv = uv;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vDist = length(cameraPosition - wp.xyz);
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }`,
-    fragmentShader: `
-      uniform float uTime, uSeed, uOpacity, uFogAmt, uFogNear, uFogFar;
-      uniform vec3 uColor, uFogColor;
-      varying vec2 vUv; varying float vDist;
-      ${TORNADO_NOISE_GLSL}
-      void main(){
-        // vertical rain streaks curtaining around the funnel, with gaps so the funnel peeks through
-        float a = vUv.x * 6.2831;
-        float n = twFbm(vec3(cos(a)*3.0, vUv.y*1.2 + uTime*0.9, sin(a)*3.0) + uSeed, 4) * 0.5 + 0.5;
-        float streak = twFbm(vec3(vUv.x*40.0, vUv.y*0.6 + uTime*2.4, uSeed), 2) * 0.5 + 0.5;
-        float body = smoothstep(0.30, 0.65, n) * (0.6 + 0.4*streak);
-        float ends = smoothstep(0.0, 0.12, vUv.y) * (1.0 - smoothstep(0.85, 1.0, vUv.y));
-        float alpha = uOpacity * body * ends;
-        if (alpha < 0.01) discard;
-        vec3 col = mix(uColor, uFogColor, uFogAmt * smoothstep(uFogNear, uFogFar, vDist) * 0.9);
-        gl_FragColor = vec4(col, alpha);
-      }`
-  });
-}
 const TORNADO_DEBRIS_TYPES = [
   { geometry: new THREE.BoxGeometry(1, 0.6, 1), color: 0x4a4f55, massScale: 1.4, riseScale: 0.5 },
   { geometry: new THREE.BoxGeometry(1, 0.08, 0.35), color: 0x6b8f4d, massScale: 0.3, riseScale: 1.4 },
@@ -7005,20 +6863,6 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
     tornadoDust.scale.set(1.45, 1, 1.45);
     haze.scale.set(1.5, 1.5, 1.5);
   }
-  let hpShroud = null;
-  if (appearanceType === 'hp') {
-    funnel.scale.set(1.25, 1, 1.25);
-    tornadoDust.scale.set(1.8, 1, 1.8);
-    haze.scale.set(2, 2, 2);
-    // Keep the HP rain/fog wrap aligned with the funnel's 125 m source
-    // geometry. Its local center and height must match the funnel so the
-    // effect does not stop below or extend above the visible tornado.
-    hpShroud = new THREE.Mesh(new THREE.CylinderGeometry(72, 48, 125, 48, 12, true), buildRainShroudMaterial(seed + 5));
-    hpShroud.position.y = funnel.position.y;
-    hpShroud.renderOrder = 4;
-    group.add(hpShroud);
-  }
- 
   // The parent cloud (shelf, wall cloud, inflow tail, scud) now belongs to the storm cell, see cellcloudrig.js.
   // These stay null; every consumer (applyTornadoEvolution, updateTornadoVisuals) already null-checks them.
   const cloudCluster = null, cloudShells = null, wallCloud = null;
@@ -7041,15 +6885,18 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
  
   const formDuration = THREE.MathUtils.randFloat(10, 16) * (tornadoClass.size < 1 ? 0.6 : 1);
   const touchdownDuration = THREE.MathUtils.randFloat(12, 18);
-  const matureDuration = THREE.MathUtils.randFloat(300, 420);
   const weakenDuration = THREE.MathUtils.randFloat(3, 6);
   const liftDuration = THREE.MathUtils.randFloat(4, 7);
   const dissipateDuration = THREE.MathUtils.randFloat(2, 4);
+  const peakLevel = Math.min(5, Math.max(1, Math.round(tornadoClass.size)));
+  const totalDuration = THREE.MathUtils.randFloat((peakLevel + 1) * 60, (peakLevel + 2) * 60);
+  const matureDuration = totalDuration - formDuration - touchdownDuration
+    - weakenDuration - liftDuration - dissipateDuration;
  
   const tornado = {
     class: tornadoClass, group, baseScale: group.scale.clone(), funnel,
     baseFunnelOpacity: outerFunnelMaterial.uniforms.uOpacity.value,
-    tornadoDust, haze, debrisSystem, subVortices, hpShroud,
+    tornadoDust, haze, debrisSystem, subVortices,
     appearanceType,
     isDevEvent: !!overrides?.isDevEvent,
     debris: { rotation: { y: 0 }, position: { y: 0 } },
@@ -7070,7 +6917,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   };
  
   tornado.evolve = tornadoClass.size > 1;
-  tornado.peakLevel = Math.min(5, Math.max(1, Math.round(tornadoClass.size)));
+  tornado.peakLevel = peakLevel;
   tornado.classNum = tornado.evolve ? 1 : tornado.peakLevel;
   tornado.evolutionLevel = tornado.evolve ? 1 : tornado.peakLevel;
   tornado.evolutionSize = tornadoClass.size;
@@ -7983,7 +7830,6 @@ const GARAGE_FAMILIES = [
   { label: 'N-STORMS', vehicles: [
     { tier: VEHICLE_TIER_INDEX.SEDAN, label: 'Sedan' },
     { tier: VEHICLE_TIER_INDEX.PROBE_TRUCK, label: 'Probe Truck' },
-    { tier: TITUS_TIER_INDEX, label: 'TITUS', deploy: true }
   ] },
   { label: 'TA', vehicles: [{ tier: TA_TIER_INDEX, label: 'TA' }] },
 ];
@@ -8003,7 +7849,6 @@ function buildGaragePreview(tier) {
     case DOM1_TIER_INDEX: buildDominator1(group, addRotatingBeacon, { ground }); break;
     case TA_TIER_INDEX: buildTA(group, { ground }); break;
     case RAX_TIER_INDEX: buildRax(group, { ground, paintColor: RAX_VEHICLE_TIER.color, addRotatingBeacon }); break;
-    case TITUS_TIER_INDEX: buildTitus(group, { ground, animate: false }); break;
   }
   return group;
 }
@@ -8251,7 +8096,6 @@ function isCurrentVehicleDeployed() {
   if (currentTierIndex === DEV_TIER_INDEX) return devDeploymentState === 'deployed';
   if (currentTierIndex === DOM3_TIER_INDEX) return dom3DeploymentState === 'deployed';
   if (currentTierIndex === TA_TIER_INDEX) return taDeploymentState === 'deployed';
-  if (currentTierIndex === TITUS_TIER_INDEX) return titusDeploymentState === 'deployed';
   return false;
 }
 function updateDeployBlocked() {
@@ -8274,7 +8118,6 @@ function cancelDeployment() {
   if (dom3DeploymentState === 'deploying') dom3DeploymentState = 'retracting';
   if (dom2DeploymentState === 'deploying') dom2DeploymentState = 'retracting';
   if (taDeploymentState === 'deploying') taDeploymentState = 'retracting';
-  if (titusDeploymentState === 'deploying') titusDeploymentState = 'retracting';
 }
 function getEffectiveRepel(tornado) {
   const tier = VEHICLE_TIERS[currentTierIndex];
@@ -8506,7 +8349,6 @@ function updateVehicle(dt) {
     currentTierIndex === VEHICLE_TIER_INDEX.AIV && aivDeploymentState !== 'retracted' ||
     currentTierIndex === VEHICLE_TIER_INDEX.DOW6 && chaserDeploymentState !== 'retracted'||
     currentTierIndex === TA_TIER_INDEX && taDeploymentState !== 'retracted' ||
-    currentTierIndex === TITUS_TIER_INDEX && titusDeploymentState !== 'retracted' ||
     currentTierIndex === DOM3_TIER_INDEX && dom3DeploymentState !== 'retracted'
   );
   // canDrive: false when vehicle is not retracted (deploying, deployed, or retracting), same as TIV2
@@ -8519,7 +8361,6 @@ const isDeployedOrTransitioning = currentTierIndex === DOM1_TIER_INDEX ? dom1Dep
     : currentTierIndex === VEHICLE_TIER_INDEX.DOW6 ? chaserDeploymentState !== 'retracted'
     : currentTierIndex === DEV_TIER_INDEX ? devDeploymentState !== 'retracted'
     : currentTierIndex === TA_TIER_INDEX ? taDeploymentState !== 'retracted'
-    : currentTierIndex === TITUS_TIER_INDEX ? titusDeploymentState !== 'retracted'
     : false;
 const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning;
   const controlsLocked = locked || !canDrive;
@@ -8635,7 +8476,6 @@ const canDrive = vehicleTornadoPhysics?.canDrive() && !isDeployedOrTransitioning
     : currentTierIndex === VEHICLE_TIER_INDEX.TIV ? tivDeploymentProgress
     : currentTierIndex === VEHICLE_TIER_INDEX.AIV ? aivDeploymentProgress 
     : currentTierIndex === TA_TIER_INDEX ? taDeploymentProgress
-    : currentTierIndex === TITUS_TIER_INDEX ? titusDeploymentProgress
     : currentTierIndex === DOM3_TIER_INDEX ? dom3DeploymentProgress : 0;
   if (!vehicleTornadoPhysics) {
     vehicleTornadoPhysics = createTornadoVehiclePhysics({
@@ -8801,12 +8641,6 @@ function updateTornadoDebrisSystem(tornado, dt) {
 
 const _funSun = new THREE.Vector3();
 function updateTornadoVisuals(tornado, dt) {
-  if (tornado.hpShroud) {
-    const u = tornado.hpShroud.material.uniforms;
-    u.uTime.value = tornado.age;
-    u.uOpacity.value = 0.8 * tornado.touchdownProgress * Math.pow(1 - tornado.liftProgress, 0.7);
-    tornado.hpShroud.rotation.y += dt * 0.5 * tornado.spinDirection;
-  }
   // Reveal the funnel downward from the cloud during touchdown. Previously
   // only lifting clipped the lower section, so every tornado appeared
   // ground-connected as soon as its mesh was created.
@@ -8831,10 +8665,6 @@ function updateTornadoVisuals(tornado, dt) {
   const spawnScale = (tornado.state === 'forming' || tornado.state === 'touchdown') ? cloudStrength : 1;
   const bfs = tornado.baseFunnelScale ?? (tornado.baseFunnelScale = tornado.funnel.scale.clone());
   tornado.funnel.scale.set(bfs.x * spawnScale, bfs.y * spawnScale, bfs.z * spawnScale);
-  if (tornado.hpShroud) {
-    tornado.hpShroud.position.y = tornado.funnel.position.y;
-    tornado.hpShroud.scale.y = tornado.funnel.scale.y;
-  }
   if (tornado.cloudShells) {
     const spinScale = 0.3 + tornado.class.size * 0.15;
     const shellCount = tornado.cloudShells.length - 1;
@@ -8869,29 +8699,8 @@ function updateTornadoVisuals(tornado, dt) {
     tornado.tornadoDust.scale.set(dustRadiusScale, 1, dustRadiusScale);
   }
   if (tornado.haze) {
-    const isHP = tornado.appearanceType === 'hp';
-    const distanceToPlayer = isHP
-      ? Math.hypot(vehicle.position.x - tornado.group.position.x, vehicle.position.z - tornado.group.position.z)
-      : Infinity;
-    const hpCell = isHP ? localStorm.getCells().find(cell =>
-      cell.tornadoRef === tornado || (cell.tornadoId != null && tornado.serverId != null && String(cell.tornadoId) === String(tornado.serverId))
-    ) : null;
-    const fogRadius = Math.min(HP_TORNADO_FOG_RADIUS, (hpCell?.radius ?? HP_TORNADO_FOG_RADIUS) * 0.9);
-    const hpFogStrength = isHP
-      ? 1 - THREE.MathUtils.smoothstep(distanceToPlayer, fogRadius * 0.2, fogRadius)
-      : 0;
-    const hazeOpacity = isHP ? 0.08 + hpFogStrength * 0.2 : 0.08;
-    let hazeScale = THREE.MathUtils.lerp(0.5, 1, dustStrength) * (tornado.hazeFootprint ?? 1);
-    if (isHP) {
-      const geometryRadius = tornado.haze.geometry.parameters.radius;
-      const worldRadius = geometryRadius * Math.abs(tornado.group.scale.x) * hazeScale;
-      const expandedRadius = Math.min(fogRadius * 0.82, worldRadius * 7);
-      const localScale = expandedRadius / Math.max(geometryRadius * Math.abs(tornado.group.scale.x), 0.001);
-      hazeScale = THREE.MathUtils.lerp(hazeScale, localScale, hpFogStrength);
-    }
-    // Keep the HP fog in the camera overlay; the expanding ground haze reads
-    // as a flat white/grey disk on the terrain.
-    tornado.haze.material.opacity = isHP ? 0 : hazeOpacity * dustStrength;
+    const hazeScale = THREE.MathUtils.lerp(0.5, 1, dustStrength) * (tornado.hazeFootprint ?? 1);
+    tornado.haze.material.opacity = 0.08 * dustStrength;
     tornado.haze.scale.setScalar(hazeScale);
   }
 }
@@ -9798,7 +9607,6 @@ const cockpitOpts = {
   dropsCanvas: windowDrops.canvas,
   dustCanvas: windDust.canvas,
   crackCanvas,
-  getDustFogOpacity: windDust.getFogOpacity,
   isDustActive: windDust.isDustActive,
 };
 const cockpit = createCockpit(cockpitOpts);
@@ -10436,7 +10244,6 @@ function animate() {
   updateAIVDeployment(dt);
   updateChaserDeployment(dt);
   updateDevDeployment(dt);
-  updateTitusDeployment(dt);
   updateDom2Deployment(dt);
   updateDom1Deployment(dt);
   updateDom3Deployment(dt);
@@ -10452,7 +10259,6 @@ function animate() {
   updateDom3Rigs(dt);
   updateDom2Rigs(dt);
   updateDom1Rigs(dt);
-  updateTitus(dt);
 
   perf.mark('deployments');
   // ---- network / events / vehicle ----
@@ -10492,7 +10298,7 @@ function animate() {
   updateSplashes(dt);
   if (rainDropsEnabled) windowDrops.update(dt, getWindowRainIntensity());
   const ds = getTornadoDustState();
-  if (windDustEnabled) windDust.update(dt, ds.intensity, ds.wind, hpTornadoFog); else windDust.update(dt, 0, ds.wind, 0);
+  if (windDustEnabled) windDust.update(dt, ds.intensity, ds.wind); else windDust.update(dt, 0, ds.wind);
   updateDayNightCycle(dt);
   updateStarTwinkle(clock.elapsedTime);
   updateWeather(dt);

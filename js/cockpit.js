@@ -123,7 +123,7 @@ function makeKit(parent) {
   return k;
 }
 
-export function createCockpit({ minimapCanvas, isMobile = false, dropsCanvas = null, dustCanvas = null, crackCanvas = null, getDustFogOpacity = null, isDustActive = null } = {}) {
+export function createCockpit({ minimapCanvas, isMobile = false, dropsCanvas = null, dustCanvas = null, crackCanvas = null, isDustActive = null } = {}) {
   const group = new THREE.Group(); group.name = 'cockpit';
   const body = new THREE.Group(); group.add(body); body.visible = false;
   const rnd = seeded(7741);
@@ -424,9 +424,6 @@ export function createCockpit({ minimapCanvas, isMobile = false, dropsCanvas = n
   if (wsDustTex) wsDustTex.colorSpace = THREE.SRGBColorSpace;
   const wsDustMesh = wsDustTex ? new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: wsDustTex, transparent: true, depthWrite: false, side: THREE.DoubleSide })) : null;
   if (wsDustMesh) { wsDustMesh.renderOrder = 7; windshield.add(wsDustMesh); wsDustMesh.position.z = -0.003; }
-  const wsFogMat = new THREE.MeshBasicMaterial({ color: 0xdce5ea, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
-  const wsFogMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), wsFogMat);
-  wsFogMesh.renderOrder = 7; wsFogMesh.position.z = -0.004; windshield.add(wsFogMesh);
   const wsCrackTex = crackCanvas ? new THREE.CanvasTexture(crackCanvas) : null;
   if (wsCrackTex) wsCrackTex.colorSpace = THREE.SRGBColorSpace;
   const wsCrackMesh = wsCrackTex ? new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: wsCrackTex, transparent: true, depthWrite: false, side: THREE.DoubleSide })) : null;
@@ -1033,9 +1030,6 @@ export function createCockpit({ minimapCanvas, isMobile = false, dropsCanvas = n
       wsDustMesh.visible = dustOn;
       if (dustOn) wsDustTex.needsUpdate = true;
     }
-    const fogOp = getDustFogOpacity ? getDustFogOpacity() : 0;
-    wsFogMesh.visible = fogOp > 0.005;
-    wsFogMat.opacity = fogOp;
     if (wsCrackMesh && wsCrackTex) {
       const crackOn = !!s.crackActive;
       wsCrackMesh.visible = crackOn;

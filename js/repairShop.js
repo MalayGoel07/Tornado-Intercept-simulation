@@ -13,14 +13,14 @@ export const REPAIR_SHOP_DEFAULTS = {
   valueMultiplierDivisor: 40000,
 };
 
-// Indices: 0 Sedan, 1 Probe-Truck, 2 DOM2, 3 TIV-1, 4 TIV-2, 5 DOM3, 6 Dow-6, 7 DIV, 8 DOM1, 9 RaXPol, 10 TA, 11 TITUS
+// Indices: 0 Sedan, 1 Probe-Truck, 2 DOM2, 3 TIV-1, 4 TIV-2, 5 DOM3, 6 Dow-6, 7 DIV, 8 DOM1, 9 RaXPol, 10 TA
 export const CORE_DAMAGE_PER_SECOND_BY_CLASS = {
-  EF1: [1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1, 0],
-  EF2: [2, 2, 1, 0, 0, 0, 2, 0, 1, 2, 1, 0],
-  EF3: [4, 3, 1, 1, 0, 1, 3, 0, 2, 3, 2, 1],
-  EF4: [7, 5, 2, 1, 1, 1, 5, 0, 3, 6, 3, 2],
-  EF5: [11, 8, 4, 2, 1, 3, 8, 0, 5, 9, 5, 3],
-  EF6: [16, 12, 8, 5, 3, 6, 12, 0, 9, 13, 9, 6],
+  EF1: [1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1],
+  EF2: [2, 2, 1, 0, 0, 0, 2, 0, 1, 2, 1],
+  EF3: [4, 3, 1, 1, 0, 1, 3, 0, 2, 3, 2],
+  EF4: [7, 5, 2, 1, 1, 1, 5, 0, 3, 6, 3],
+  EF5: [11, 8, 4, 2, 1, 3, 8, 0, 5, 9, 5],
+  EF6: [16, 12, 8, 5, 3, 6, 12, 0, 9, 13, 9],
 };
 
 export const LIGHTNING_DAMAGE = { directRadius: 4, nearRadius: 11, directDamage: 14, nearDamage: 4 };

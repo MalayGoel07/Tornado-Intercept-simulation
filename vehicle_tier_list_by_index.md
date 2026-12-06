@@ -1,6 +1,6 @@
 # Vehicle Tier List - Index Order (as in VEHICLE_TIERS array)
 
-Based on the order vehicles are appended in `js/main.js`, here are all 12 vehicles indexed 0-11:
+Based on the order vehicles are appended in `js/main.js`, here are all 11 vehicles indexed 0-10:
 
 | Index | Vehicle | Cost | Speed | Acceleration | Resistance | Radar Range | Probe Capacity | Notes |
 |-------|---------|------|-------|--------------|------------|-------------|----------------|-------|
@@ -15,4 +15,3 @@ Based on the order vehicles are appended in `js/main.js`, here are all 12 vehicl
 | **8** | **DOM1** | 7,500 | 40 | 25 | 55 | 275m | 0 | Budget option with lower stats |
 | **9** | **RaXPol** | 100,000 | 50 | 18 | 20 | **1000m** (highest by fare) | 0 | Specialized for radar detection, poor acceleration |
 | **10** | **TA** | 10,000 | **80** (highest) | **60** (highest) | 75 | 150m | 0 | Best all-around performance - fastest & most acceleration |
-| **11** | **TITUS** | 27,500 | 50 | 30 | 80 | 300m | 0 | Armored interceptor with 4 deployable spikes; brake 40, weight 11 |

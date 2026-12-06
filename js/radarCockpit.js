@@ -542,7 +542,7 @@ function drawScope(g, D, w, h) {
 // =====================================================================================
 //  COCKPIT
 // =====================================================================================
-export function createRadarCockpit({ minimapCanvas = null, isMobile = false, dropsCanvas = null, dustCanvas = null, crackCanvas = null, getDustFogOpacity = null, isDustActive = null, radar = null } = {}) {
+export function createRadarCockpit({ minimapCanvas = null, isMobile = false, dropsCanvas = null, dustCanvas = null, crackCanvas = null, isDustActive = null, radar = null } = {}) {
   const getRadar = () => (typeof radar === 'function' ? radar() : radar);
   const group = new THREE.Group(); group.name = 'radarCockpit';
   const body = new THREE.Group(); group.add(body); body.visible = false;
@@ -839,9 +839,6 @@ export function createRadarCockpit({ minimapCanvas = null, isMobile = false, dro
   };
   const [wsDropsTex] = wsLayer(dropsCanvas, -0.002, 7);
   const [wsDustTex, wsDustMesh] = wsLayer(dustCanvas, -0.003, 7);
-  const wsFogMat = new THREE.MeshBasicMaterial({ color: 0xdce5ea, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
-  const wsFogMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), wsFogMat);
-  wsFogMesh.renderOrder = 7; wsFogMesh.position.z = -0.004; windshield.add(wsFogMesh);
   const [wsCrackTex, wsCrackMesh] = wsLayer(crackCanvas, -0.005, 8, false);
   const wsWiperPivot = new THREE.Group(); wsWiperPivot.position.set(0.46, -0.48, -0.012);
   box(0.76, 0.012, 0.012, M.black, [-0.38, 0, 0], [0, 0, 0], wsWiperPivot);
@@ -1407,8 +1404,6 @@ export function createRadarCockpit({ minimapCanvas = null, isMobile = false, dro
       const dustOn = isDustActive ? isDustActive() : false;
       wsDustMesh.visible = dustOn; if (dustOn) wsDustTex.needsUpdate = true;
     }
-    const fogOp = getDustFogOpacity ? getDustFogOpacity() : 0;
-    wsFogMesh.visible = fogOp > 0.005; wsFogMat.opacity = fogOp;
     if (wsCrackMesh && wsCrackTex) { const on = !!s.crackActive; wsCrackMesh.visible = on; if (on) wsCrackTex.needsUpdate = true; }
     lamp.intensity = 0.35 + 0.85 * s.night;
     if (monGlow) monGlow.intensity = 0.35 + 0.5 * s.night;

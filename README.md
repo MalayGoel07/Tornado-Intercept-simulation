@@ -6,7 +6,7 @@ Tornado Interceptor is a browser-based storm-chasing game. Drive through a gener
 
 - Drivable vehicles with keyboard and touch controls, an exterior camera, and an optional first-person view
 - A generated town and countryside with roads, buildings, farms, industrial areas, service locations, and destructible objects
-- Moving tornadoes that evolve in strength, with cone, wedge, multiple-vortex, and high-precipitation appearances
+- Moving tornadoes that evolve in strength, with cone, wedge, and multiple-vortex appearances
 - Radar, storm tracking, deployable probes, and coin-based rewards
 - Vehicle progression, a garage, probe shop, fuel stations, and repair shops
 - A shared multiplayer world with real-time player, tornado, probe, and weather updates
@@ -90,7 +90,7 @@ Tornado Interceptor is a browser-based storm-chasing game. Drive through a gener
         └── realtime/             # Socket.IO, game state, storms, probes, weather
 ```
 
-The `js/supercell/` directory contains `cellMerge.js`, `cellcloudrig.js`, `cloudNoise.js`, `stormLocal.js`, `tornadoEvolution.js`, `tornadoFunnel.js`, and `tornadoPhysics.js`. The `js/vehicles/` directory contains the vehicle implementations, including TIV-2, DOM1/2/3, DIV, Dow-6, RaXPol, TA, TITUS, and MIV3.
+The `js/supercell/` directory contains `cellMerge.js`, `cellcloudrig.js`, `cloudNoise.js`, `stormLocal.js`, `tornadoEvolution.js`, `tornadoFunnel.js`, and `tornadoPhysics.js`. The `js/vehicles/` directory contains the vehicle implementations, including TIV-2, DOM1/2/3, DIV, Dow-6, RaXPol, TA, and MIV3.
 
 ## Run the frontend
 

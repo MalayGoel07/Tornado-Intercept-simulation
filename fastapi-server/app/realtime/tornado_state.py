@@ -30,7 +30,6 @@ FADE_SPEED_FACTOR = 0.6         # tornadoes slow down while dying
 MAX_WANDER = math.radians(25)
 WANDER_STEP = math.radians(12)
 WANDER_DECAY_TIME = 30.0        # seconds for the wander to relax back to 0
-MATURE_DURATION_RANGE = (300.0, 420.0)
 FADING_STATES = ("weakening", "lifting", "dissipating")
 BOUNDARY_DECAY_DURATION = 36.0
 
@@ -53,8 +52,6 @@ TORNADO_GAP = 150.0         # clear space between red zones (m); raise for more
 
 def min_separation(size_a: float, size_b: float) -> float:
     return DANGER_PER_SIZE * (size_a + size_b) + TORNADO_GAP   # EF5+EF5 = 1012 m
-FIRST_LIFE_SCALE = (0.7, 1)
-LATER_LIFE_SCALE = (0.4, 0.7)
 OUTBREAK_CHANCE = 0.18
 OUTBREAK_CHECK = (600.0, 1500.0)
 PLAYER_SAFE_SPAWN_RADIUS = 200.0    # do not touch a tornado down on top of a player
@@ -66,7 +63,7 @@ TORNADO_CLASSES = [
     {"name": "EF4", "chance": 15, "size": 4.0},
     {"name": "EF5", "chance": 2, "size": 6.0},
 ]
-TORNADO_APPEARANCE_TYPES = ("cone", "wedge", "multiple-vortex", "hp")
+TORNADO_APPEARANCE_TYPES = ("cone", "wedge", "multiple-vortex")
 EVOLUTION_SIZES = (1.0, 1.5, 2.5, 4.0, 6.0)
 EVOLUTION_WINDS = (43.0, 54.0, 67.0, 83.0, 100.0)
 
@@ -342,7 +339,6 @@ class TornadoState:
     cell_id: Optional[str] = None
     appearance_type: str = "cone"
     sub_vortices: List[dict] = field(default_factory=list)
-    rain_wrap: float = 0.0
 
     def to_public_dict(self) -> dict:
         return {
@@ -365,28 +361,29 @@ class TornadoState:
             "evolutionClassNum": self.evolution_class_num,
             "evolutionTrend": self.evolution_trend,
             "appearanceType": self.appearance_type,
-            "subVortices": self.sub_vortices,
-            "rainWrap": self.rain_wrap,
+            "subVortices": [dict(vortex) for vortex in self.sub_vortices],
         }
 
 
 def build_tornado(tornado_class: dict, x: float, z: float,
                   route: Optional[Tuple[float, float, float, float]] = None,
-                  life_scale: float = 1.0,
                   appearance_type: Optional[str] = None) -> TornadoState:
     """route = (dir_x, dir_z, end_x, end_z). When given (tornado born from a storm cell) it inherits
     the cell's heading instead of planning a new random one."""
     size = tornado_class["size"]
+    peak_level = min(5, max(1, math.floor(size + 0.5)))
     form_scale = 0.6 if size < 1 else 1.0
     dir_x, dir_z, end_x, end_z = route or plan_route(x, z)
 
+    form = random.uniform(10, 16) * form_scale
+    touchdown = random.uniform(12, 18)
     weaken = random.uniform(12, 18)
     lift = random.uniform(12, 18)
     dissipate = random.uniform(8, 12)
-
-    peak_level = min(5, max(1, round(size)))
+    total_lifetime = random.uniform(60.0 * (peak_level + 1), 60.0 * (peak_level + 2))
+    mature = total_lifetime - form - touchdown - weaken - lift - dissipate
     evolve = size > 1
-    appearance = appearance_type if appearance_type in TORNADO_APPEARANCE_TYPES else random.choices(TORNADO_APPEARANCE_TYPES, weights=(40, 13, 27, 20))[0]
+    appearance = appearance_type if appearance_type in TORNADO_APPEARANCE_TYPES else random.choices(TORNADO_APPEARANCE_TYPES, weights=(40, 13, 27))[0]
     sub_vortices = []
     if appearance == "multiple-vortex":
         for _ in range(random.randint(2, 5)):
@@ -409,9 +406,9 @@ def build_tornado(tornado_class: dict, x: float, z: float,
         dir_z=dir_z,
         speed=random.uniform(TORNADO_SPEED_MIN, TORNADO_SPEED_MAX),
         spin_direction=random.choice([-1, 1]),
-        form_duration=random.uniform(10, 16) * form_scale,
-        touchdown_duration=random.uniform(12, 18),
-        mature_duration=random.uniform(*MATURE_DURATION_RANGE) * life_scale,
+        form_duration=form,
+        touchdown_duration=touchdown,
+        mature_duration=mature,
         weaken_duration=weaken,
         lift_duration=lift,
         dissipate_duration=dissipate,
@@ -734,20 +731,15 @@ class TornadoRoom:
         x, z = point
 
         if first:
-            cls_num = idx + 1
             producer = cell.force_producer or random.random() < PRODUCER_CHANCE
             lo, hi = FAMILY_EXTRA
             cell.budget = 1 + (random.randint(lo, hi) if producer else 0)
             cell.first_class_idx = idx
             cell.family_rolled = True
-            life = random.uniform(*FIRST_LIFE_SCALE) if producer else 1.0
-        else:
-            life = random.uniform(*LATER_LIFE_SCALE)
 
         tornado = build_tornado(
             tornado_class, x, z,
             route=(cell.dir_x, cell.dir_z, cell.end_x, cell.end_z),
-            life_scale=life,
         )
         if live:
             tornado.speed = live[0].speed
@@ -840,7 +832,6 @@ class TornadoRoom:
             lead = self.tornadoes.get(cell.tornado_id) if cell.tornado_id else None
             for tornado in live:
                 tornado.cell_id = cell.id
-                tornado.rain_wrap = 0.0
                 tornado.target_x = cell.end_x
                 tornado.target_z = cell.end_z
                 tornado.dir_x, tornado.dir_z = rotate_toward(

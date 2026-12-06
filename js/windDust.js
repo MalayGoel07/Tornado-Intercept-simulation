@@ -7,11 +7,6 @@ export function createWindDust(parent){
   const cv=document.createElement('canvas');
   Object.assign(cv.style,{position:'fixed',inset:0,width:'100%',height:'100%',pointerEvents:'none',zIndex:4,display:'none'});
   parent.appendChild(blur);parent.appendChild(cv);
-  const fog=document.createElement('div');
-  Object.assign(fog.style,{position:'fixed',inset:0,pointerEvents:'none',zIndex:4,display:'none',opacity:'0',
-    background:'radial-gradient(ellipse at center, rgba(244,247,249,0.82), rgba(218,227,232,0.76))',
-    willChange:'opacity, backdrop-filter'});
-  parent.appendChild(fog);
   const g=cv.getContext('2d');
   let W=0,H=0;
   function resize(){const d=1;W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);}
@@ -28,34 +23,19 @@ export function createWindDust(parent){
   const streaks=Array.from({length:90},()=>({x:rnd(0,1),y:rnd(0,1),len:rnd(60,260),v:rnd(0.6,1.5),a:rnd(0.15,0.5),w:rnd(0.6,1.8)}));
   const specks=Array.from({length:28},()=>({x:rnd(0,1),y:rnd(0,1),v:rnd(1.2,2.4),r:rnd(1,3.2),vy:rnd(-0.15,0.25)}));
 
-  let I=0,F=0,t=0,lastBlur=-1,lastFogOpacity=-1,lastFogBlur=-1,shown=false,domVisible=true;
+  let I=0,t=0,lastBlur=-1,shown=false,domVisible=true;
 
   function setDomVisible(on){
     domVisible=on;
     if(!on){
-      blur.style.display=cv.style.display=fog.style.display='none';
+      blur.style.display=cv.style.display='none';
     }else{
       if(shown)blur.style.display=cv.style.display='block';
-      if(F>0.01)fog.style.display='block';
     }
   }
 
-  function update(dt,target,wind=1,fogTarget=0){
+  function update(dt,target,wind=1){
     I+=(target-I)*(1-Math.exp(-(target>I?3:1.2)*dt));   // builds fast, clears slowly
-    F+=(fogTarget-F)*(1-Math.exp(-(fogTarget>F?0.8:0.35)*dt));
-    if(F>0.01){
-      if(domVisible&&fog.style.display==='none')fog.style.display='block';
-      const opacity=Math.round(F*20)/20;
-      if(opacity!==lastFogOpacity){fog.style.opacity=String(opacity*0.34);lastFogOpacity=opacity;}
-      const fogBlur=Math.round(F*8);
-      if(fogBlur!==lastFogBlur){
-        const filter=fogBlur?`blur(${fogBlur}px)`:'none';
-        fog.style.backdropFilter=fog.style.webkitBackdropFilter=filter;
-        lastFogBlur=fogBlur;
-      }
-    }else if(fog.style.display!=='none'){
-      fog.style.display='none';lastFogOpacity=-1;lastFogBlur=-1;
-    }
     if(I<0.01){
       if(shown){blur.style.display=cv.style.display='none';shown=false;lastBlur=-1;}
       g.clearRect(0,0,W,H);
@@ -115,5 +95,5 @@ export function createWindDust(parent){
       g.beginPath();g.moveTo(x,y);g.lineTo(x-Math.sign(dir)*p.r*14*k,y-p.vy*40);g.stroke();
     }
   }
-  return {update,resize,canvas:cv,setDomVisible,getFogOpacity:()=>F*0.34,isDustActive:()=>shown};
+  return {update,resize,canvas:cv,setDomVisible,isDustActive:()=>shown};
 }
