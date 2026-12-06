@@ -3486,12 +3486,7 @@ function updateStructures(dt) {
 }
 const cloudLayer = new THREE.Group();
 scene.add(cloudLayer);
-const lightningLight = new THREE.PointLight(0xdceeff, 0, 90, 2);
-scene.add(lightningLight);
-const lightningStrikes = [];
 const groundDebris = [];
-let lightningFlash = 0;
-let hemiFlash = 0;
 let thunderTimer = THREE.MathUtils.randFloat(10, 40) / 1.2;
 
 const rainGroup = new THREE.Group();
@@ -3677,21 +3672,6 @@ function getTornadoDustState() {
   }
   return _dustState;
 }
-function createLightningBolt(origin, size) {
-  const points = [];
-  const segments = 7;
-  const boltHeight = size * 5;
-  let current = origin.clone();
-  points.push(current.clone());
-  for (let i = 1; i <= segments; i++) {
-    current = current.clone().add(new THREE.Vector3(THREE.MathUtils.randFloatSpread(size * 0.7), -boltHeight / segments, THREE.MathUtils.randFloatSpread(size * 0.7)));
-    points.push(current);
-  }
-  const bolt = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 32, Math.max(0.07, size * 0.018), 5, false), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthTest: false }));
-  bolt.renderOrder = 10;
-  scene.add(bolt);
-  lightningStrikes.push({ bolt, life: 0.65, maxLife: 0.65, origin: points[points.length - 1].clone() });
-}
 function createGroundDebris(position, size) {
   const count = THREE.MathUtils.clamp(Math.round(size * 3), 3, 12);
   for (let i = 0; i < count; i++) {
@@ -3706,14 +3686,6 @@ function createGroundDebris(position, size) {
 }
 function spawnLightning(gx,gz,size){
   const dist=Math.hypot(gx-vehicle.position.x,gz-vehicle.position.z);
-  const near=THREE.MathUtils.clamp(1-dist/1800,0,1);
-  if(dist<1600){
-    const s=size*THREE.MathUtils.clamp(dist/60,1,16);
-    createLightningBolt(new THREE.Vector3(gx,s*5,gz),s);
-  }
-  const flash=0.04+0.96*near*near;                 // far strikes: faint flicker, near: full flash
-  lightningFlash=Math.max(lightningFlash,flash);
-  setTimeout(()=>{lightningFlash=Math.max(lightningFlash,0.7*flash);},90);
   if(audioUnlocked){
     setTimeout(()=>{
       playTornadoAlertAudio(
@@ -4072,32 +4044,14 @@ function updateWeather(dt) {
   updateWetGround(dt);
   roofMaterial.roughness = THREE.MathUtils.lerp(1, 0.55, rainAmount);
   bodyMat.roughness = THREE.MathUtils.lerp(0.34, 0.16, rainAmount);
-  lightningLight.intensity = Math.max(0, lightningLight.intensity - dt * 38);
-  lightningFlash = Math.max(0, lightningFlash - dt * 4.5);
-  rainStormUniforms.uFlash.value=lightningFlash; 
-  sunsetSkyUniforms.uFlash.value=lightningFlash;
-  hemiFlash = Math.max(0, hemiFlash - dt * 8);
-  if (hemiFlash <= 0) {
-    hemiLight.color.copy(hemiSkyColor);
-    hemiLight.groundColor.copy(hemiGroundColor);
-  }
+  hemiLight.color.copy(hemiSkyColor);
+  hemiLight.groundColor.copy(hemiGroundColor);
   hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, hemiTargetIntensity, Math.min(1, dt * 8));
   const targetExposure = THREE.MathUtils.lerp(1.3, 1.15, THREE.MathUtils.clamp(Math.sin(((dayTimeHours - 6) / 24) * Math.PI * 2), 0, 1))
     * (1 - supFog * 0.12);
   adaptedExposure += (targetExposure - adaptedExposure) * (1 - Math.exp(-1.2 * dt));
-  renderer.toneMappingExposure = adaptedExposure + lightningFlash * 2.5;
+  renderer.toneMappingExposure = adaptedExposure;
   sun.shadow.radius = THREE.MathUtils.lerp(3, 7, Math.max(supCover, rainStormAmount));
-  for (let i = lightningStrikes.length - 1; i >= 0; i--) {
-    const strike = lightningStrikes[i];
-    strike.life -= dt;
-    strike.bolt.material.opacity = THREE.MathUtils.clamp(strike.life / strike.maxLife, 0, 1);
-    if (strike.life <= 0) {
-      scene.remove(strike.bolt);
-      strike.bolt.geometry.dispose();
-      strike.bolt.material.dispose();
-      lightningStrikes.splice(i, 1);
-    }
-  }
   for (let i = groundDebris.length - 1; i >= 0; i--) {
     const piece = groundDebris[i];
     piece.life -= dt;
@@ -8869,7 +8823,7 @@ function updateTornadoVisuals(tornado, dt) {
     Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
   outerU.uOpacity.value = tornado.baseFunnelOpacity * cloudStrength * (0.4 + tornado.lifecycleStrength * 0.6);
   _funSun.copy(sun.position).sub(sun.target.position).normalize();
-  driveFunnel(tornado, dt, THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8, _funSun, sun.color);
+  driveFunnel(tornado, dt, THREE.MathUtils.lerp(1, 0.12, nightFactor), _funSun, sun.color);
   const dustStrength = THREE.MathUtils.smoothstep(tornado.touchdownProgress, 0.45, 1) * Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
   const rotationSpeed = 0.6 + tornado.lifecycleStrength * 1.9 + tornado.class.size * 0.15;
   tornado.funnel.rotation.y += dt * rotationSpeed * tornado.spinDirection;
@@ -10559,7 +10513,7 @@ function animate() {
   cellCloudRig.update(
     dt,
     _cloudCells,
-    THREE.MathUtils.lerp(1, 0.12, nightFactor) + lightningFlash * 0.8
+    THREE.MathUtils.lerp(1, 0.12, nightFactor)
   );
   remotePlayerRenderer.update(networkSystem.remotePlayers);
   remoteProbeRenderer.update(networkSystem.remoteProbes);

@@ -264,73 +264,9 @@ export function createStreetFurniture(deps) {
   //  runtime records, destruction, respawn
   // =====================================================================================
   const all = [], colliders = [], wires = [];
-  const poleSparks = [];
-  // Keep the scene's point-light count fixed. Tornado damage can break many
-  // poles at once; creating a light for every spark makes Three.js compile a
-  // new shader variant for each changing point-light count.
-  const SPARK_LIGHT_POOL_SIZE = 8;
-  const sparkLightPool = Array.from({ length: SPARK_LIGHT_POOL_SIZE }, () => {
-    const light = new THREE.PointLight(0x9be6ff, 0, 10, 1.8);
-    scene.add(light);
-    return light;
-  });
   let time = 0;
 
   const refreshWire = (rec) => { if (rec && rec.wire) rec.wire.visible = !!rec.next && !rec.dead && !rec.next.dead; };
-  function spawnSpark(position, size = 1) {
-    const geometry = new THREE.BufferGeometry();
-    const positions = new Float32Array(6 * 2 * 3);
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
-    const arcs = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
-      color: 0xc9f3ff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending,
-      depthWrite: false, toneMapped: false
-    }));
-    arcs.frustumCulled = false;
-    const group = new THREE.Group();
-    group.position.copy(position);
-    group.add(arcs);
-    const flash = sparkLightPool.find(light => !light.userData.sparkActive) || null;
-    if (flash) {
-      flash.userData.sparkActive = true;
-      flash.position.copy(position);
-      flash.distance = 10 * size;
-    }
-    scene.add(group);
-    poleSparks.push({ group, geometry, arcs, flash, life: 0.65, age: 0, size });
-  }
-
-  function updatePoleSparks(dt) {
-    for (let i = poleSparks.length - 1; i >= 0; i--) {
-      const effect = poleSparks[i];
-      effect.age += dt;
-      effect.life -= dt;
-      if (effect.life <= 0) {
-        scene.remove(effect.group);
-        if (effect.flash) {
-          effect.flash.intensity = 0;
-          effect.flash.userData.sparkActive = false;
-        }
-        effect.geometry.dispose();
-        effect.arcs.material.dispose();
-        poleSparks.splice(i, 1);
-        continue;
-      }
-      const positions = effect.geometry.attributes.position.array;
-      for (let branch = 0; branch < 6; branch++) {
-        const angle = branch * Math.PI / 3 + Math.sin(effect.age * 39 + branch) * 0.28;
-        const length = effect.size * THREE.MathUtils.randFloat(0.35, 1.15);
-        const offset = branch * 6;
-        positions[offset] = positions[offset + 1] = positions[offset + 2] = 0;
-        positions[offset + 3] = Math.cos(angle) * length;
-        positions[offset + 4] = THREE.MathUtils.randFloat(-0.65, 0.45) * length;
-        positions[offset + 5] = Math.sin(angle) * length;
-      }
-      effect.geometry.attributes.position.needsUpdate = true;
-      effect.arcs.visible = Math.sin(effect.age * 51) > -0.35;
-      effect.arcs.material.opacity = THREE.MathUtils.clamp(effect.life * 2.4, 0, 1);
-      if (effect.flash) effect.flash.intensity = effect.arcs.visible ? 8 * Math.min(1, effect.life * 3) : 0;
-    }
-  }
 
   // Keep enough apparent thickness to avoid subpixel aliasing at distance;
   // finer tessellation smooths the cable profile without making it look bulky.
@@ -444,20 +380,7 @@ export function createStreetFurniture(deps) {
     link.geometry.attributes.normal.needsUpdate = true;
   }
 
-  function snapWireSpark(owner) {
-    if (!owner?.wireData || !owner.next) return;
-    const spec = POLE_WIRES[0];
-    const a = owner.group.localToWorld(V(spec.x, spec.y, 0));
-    const b = owner.next.group.localToWorld(V(spec.x, spec.y, 0));
-    spawnSpark(a.lerp(b, 0.5), 1.4);
-  }
-
   function setDead(rec, dead) {
-    if (dead && !rec.dead && rec.kind === 'pole') {
-      spawnSpark(rec.group.localToWorld(V(0, POLE_H - 0.35, 0)), 1.15);
-      if (rec.prev?.wireData && !rec.prev.dead) snapWireSpark(rec.prev);
-      if (rec.wireData && !rec.wireData.next.dead) snapWireSpark(rec);
-    }
     rec.dead = dead;
     refreshWire(rec);
     refreshWire(rec.prev);
@@ -656,7 +579,6 @@ export function createStreetFurniture(deps) {
   // =====================================================================================
   function update(dt) {
     time += dt;
-    updatePoleSparks(dt);
     const pp = getPlayerPosition(), tornadoes = getTornadoes(), storm = getStorm();
     updateLights(getNight());
     if (pp) {
