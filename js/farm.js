@@ -1191,12 +1191,6 @@ export function createFarmKit(deps) {
       }
       generateFarmRow(new THREE.Vector2(x, 520), new THREE.Vector2(x, 1740), { across: 100, along: 138, gap: 54, tankEvery: 3 });
     }
-    for (const spot of [
-      new THREE.Vector2(-1450, 700), new THREE.Vector2(-1450, 1430),
-      new THREE.Vector2(1450, 1510), new THREE.Vector2(-500, 1180), new THREE.Vector2(500, 1180)
-    ]) {
-      if (!farmPlotBlocked(spot.x, spot.y, 34, 34, 'x')) addFarmstead(spot, 0.9);
-    }
   }
 
   return { addFarmPlot, addFarmstead, addFarmWaterTank, addDirtTrack, generateFarmRows };

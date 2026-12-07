@@ -83,14 +83,14 @@ export function createFarmDestruction(deps) {
   const dust = (p, k) => { if (clock - lastDust > 0.03) { lastDust = clock; spawnDust(p, clamp(k, 0, 1)); } };
 
   // ================================================================= debris pool (rigid bodies)
-  const BOX_CAP = deps.boxCap ?? 900;
+  const BOX_CAP = deps.boxCap ?? 600;
   // one InstancedMesh per debris shape (box, plank, shingle, siding, metal, chunk, cyl): same rigid-body pool, real silhouettes
   const SHAPES = createDebrisShapes(), bank = {};
   for (const name of Object.keys(SHAPES)) {
     const cap = Math.max(12, Math.round(BOX_CAP * (SHAPE_SHARE[name] ?? 0.1)));
     const mesh = new THREE.InstancedMesh(SHAPES[name].geo, SHAPES[name].mat, cap);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.frustumCulled = false; mesh.castShadow = !deps.isMobile; mesh.receiveShadow = !deps.isMobile; mesh.count = 0;
+    mesh.frustumCulled = false; mesh.castShadow = !deps.isMobile && (name === 'box' || name === 'chunk' || name === 'cyl'); mesh.receiveShadow = !deps.isMobile; mesh.count = 0;
     const w = new THREE.Color(1, 1, 1); for (let i = 0; i < cap; i++) mesh.setColorAt(i, w);
     scene.add(mesh);
     bank[name] = { mesh, cap, high: 0, free: [], matDirty: false, colorDirty: false };
@@ -139,13 +139,13 @@ export function createFarmDestruction(deps) {
       b.mesh.setColorAt(slot, o.color); b.colorDirty = true;
     }
     const h = o.h; h.x = Math.max(h.x, 0.03); h.y = Math.max(h.y, 0.012); h.z = Math.max(h.z, 0.03);
-    const P = Object.assign({ w: V3(), cd: 1.05, cn: 1.28, plate: false, mu: 0.6, e: 0.2, vBreak: 30,
+    const P = Object.assign({ w: V3(), wc: V3(), wt: 0, cd: 1.05, cn: 1.28, plate: false, mu: 0.6, e: 0.2, vBreak: 30,
       sleep: false, sleepT: 0, wakeTick: 0, age: 0, life: 45, hitT: 0, gen: 0 }, o);
     P.shape = shape; P.slot = slot;
     P.S = 8 * (h.x * h.y + h.y * h.z + h.z * h.x); P.A = P.S / 4; P.Ap = 4 * h.x * h.z;
     P.Aedge = 4 * (h.x + h.z) * h.y;
     P.I = P.m * (h.x * h.x + h.y * h.y + h.z * h.z) * 2 / 9;
-    P.rc = Math.max(h.x, h.y, h.z);
+    P.rc = Math.max(h.x, h.y, h.z); P.hr = h.length();
     const k = P.plate ? 0.5 : 0.2;                       // centre-of-pressure offset → tumbling torque
     P.rcp = V3((rnd() - 0.5) * h.x * k, (rnd() - 0.5) * h.y * k, (rnd() - 0.5) * h.z * k);
     pieces.push(P); return P;
@@ -213,7 +213,8 @@ export function createFarmDestruction(deps) {
       }
       return false;
     }
-    if (any) windAt(P.p, wind); else wind.set(0, 0, 0);
+    if (!any) wind.set(0, 0, 0);
+    else if (++P.wt & 1) { windAt(P.p, wind); P.wc.copy(wind); } else wind.copy(P.wc);
     t1.copy(wind).sub(P.v);                                    // relative air velocity
     const s = t1.length(); t2.set(0, 0, 0);                    // aerodynamic force
     if (s > 1e-3) {
@@ -238,11 +239,16 @@ export function createFarmDestruction(deps) {
     if (ang > 1e-6) { t3.copy(P.w).normalize(); _q.setFromAxisAngle(t3, ang); P.q.premultiply(_q).normalize(); }
 
     // ---- ground: deepest corner, impulse with restitution + Coulomb friction
+    const gy = terrainHeightAt(P.p.x, P.p.z);
+    let depth = -1;
+    if (P.p.y - P.hr > gy + 0.04) P.grounded = false;     // clearly airborne: skip corner math
+    else {
     axX.set(1, 0, 0).applyQuaternion(P.q); axY.set(0, 1, 0).applyQuaternion(P.q); axZ.set(0, 0, 1).applyQuaternion(P.q);
     rr.set(0, 0, 0).addScaledVector(axX, -(axX.y >= 0 ? 1 : -1) * P.h.x)
       .addScaledVector(axY, -(axY.y >= 0 ? 1 : -1) * P.h.y).addScaledVector(axZ, -(axZ.y >= 0 ? 1 : -1) * P.h.z);
-    const depth = terrainHeightAt(P.p.x, P.p.z) - (P.p.y + rr.y);
-    P.grounded = depth > -0.04;
+      depth = gy - (P.p.y + rr.y);
+      P.grounded = depth > -0.04;
+    }
     let impact = 0;
     if (depth > 0) {
       P.p.y += depth;
@@ -336,7 +342,7 @@ export function createFarmDestruction(deps) {
     const veh = getVehicle(); let vm = 3000;
     if (veh) { vehC.copy(veh.position); vehC.y += 1; getVehicleVelocity(vehV); vm = getVehicleMass(); }
     VB.on = !!(veh && getVehicleBox && getVehicleBox(VB));
-    const sub = dt > 0.025 ? 2 : 1, h = dt / sub;
+    const sub = dt > 0.05 ? 2 : 1, h = dt / sub;
     for (let i = pieces.length - 1; i >= 0; i--) {
       const P = pieces[i]; let dead = false;
       if (P.sleep) {
@@ -386,7 +392,7 @@ export function createFarmDestruction(deps) {
     const mesh = plot.cropMesh; if (!mesh || !mesh.isInstancedMesh) return;
     const c = CROP[plot.crop] ?? CROP.fallow, full = plot.crop === 'meadow';
     const sx = full ? plot.width : plot.width - 6, sz = full ? plot.depth : plot.depth - 2.4;   // HEAD_X*2, HEAD_Z*2 from farm.js
-    const N = 32, data = new Uint8Array(N * N * 2);
+    const N = 24, data = new Uint8Array(N * N * 2);
     const tex = new THREE.DataTexture(data, N, N, THREE.RGFormat, THREE.UnsignedByteType);
     tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.unpackAlignment = 1; tex.needsUpdate = true;
     const mat = mesh.material.clone();
@@ -505,7 +511,7 @@ export function createFarmDestruction(deps) {
       elig += cells.reduce((a, c) => a + (c.spawn ? 1 : 0), 0);
       rig.meshes.push({ mesh: o, src, cat, color, mpa, plate, cells, failed: 0, uFail });
     });
-    const stride = Math.max(1, Math.ceil(elig / 160));                   // cap pieces/building, conserve mass
+    const stride = Math.max(1, Math.ceil(elig / 100));                   // cap pieces/building, conserve mass
     for (const m of rig.meshes) { let k = 0; for (const c of m.cells) if (c.spawn) { if (k++ % stride === 0) c.mult = stride; else c.spawn = false; } }
     if (kind === 'silo' && g.userData.farmDims) {
       const d = g.userData.farmDims;
@@ -549,7 +555,7 @@ export function createFarmDestruction(deps) {
   function collapse(rig) {
     rig.collapsed = true; rig.rec.destroyed = true;
     for (const m of rig.meshes) { for (let i = m.failed; i < m.cells.length; i++) if (m.cells[i].spawn) rig.pend.push([m, m.cells[i]]); m.failed = m.cells.length; m.uFail.value = 1.1; }
-    dust(rig.pos, 1); flushPend(rig, 400);
+    dust(rig.pos, 1); flushPend(rig, 60);
   }
 
   function tickBuilding(rig, dt) {
@@ -679,12 +685,13 @@ export function createFarmDestruction(deps) {
     clock += dt;
     const any = getTornadoes().length > 0;
     if (any) {
-      accB += dt; if (accB >= 0.05) { for (const r of rigs) tickBuilding(r, accB); accB = 0; }
-      accP += dt; if (accP >= 0.08) { tickProps(accP); accP = 0; }
-      accC += dt; if (accC >= 0.04 && plots.length) { for (let n = 0; n < 3; n++) plotTick(plots[plotIdx++ % plots.length]); accC = 0; }
+      accB += dt; if (accB >= 0.08) { for (const r of rigs) tickBuilding(r, accB); accB = 0; }
+      accP += dt; if (accP >= 0.12) { tickProps(accP); accP = 0; }
+      accC += dt; if (accC >= 0.06 && plots.length) { for (let n = 0; n < 2; n++) plotTick(plots[plotIdx++ % plots.length]); accC = 0; }
     }
     for (const r of rigs) for (const m of r.meshes)                         // keep day/night emissive sync with the shared source material
       if (m.src.emissive && m.mesh.material.emissiveIntensity !== m.src.emissiveIntensity) m.mesh.material.emissiveIntensity = m.src.emissiveIntensity;
+    for (const r of rigs) if (r.pend.length) flushPend(r, 30);
     stepAll(dt, any);
   }
   function adopt(structures) {

@@ -9,13 +9,13 @@ const qd = (v) => 0.5 * RHO * v * v;
 
 // v = wind speed (m/s) at which |Cp|=1 loading equals the nominal panel capacity; cell = panel size (m)
 const SPEC = {
-  roof:    { v: 70, cell: 1.8 },
-  wall:    { v: 66, cell: 1.3 },
-  glass:   { v: 42, cell: 0.9 },
+  roof:    { v: 70, cell: 2.4 },
+  wall:    { v: 66, cell: 1.9 },
+  glass:   { v: 42, cell: 1.3 },
   door:    { v: 44, cell: 1.1 },
-  trim:    { v: 60, cell: 1.6 },
+  trim:    { v: 60, cell: 2.2 },
   chimney: { v: 72, cell: 1.5 },
-  deck:    { v: 55, cell: 1.2 }
+  deck:    { v: 55, cell: 1.6 }
 };
 const DENSITY = { trim: 450, chimney: 1800, deck: 500 };
 const FRAME_V = 74;   // m/s: lateral frame capacity of an average house (EF3/EF4 boundary)
@@ -34,7 +34,7 @@ function subdivide(geo, maxEdge) {
     stack.push([readV(3 * t), readV(3 * t + 1), readV(3 * t + 2)]);
     while (stack.length) {
       const [a, b, c] = stack.pop(), ab = d2(a, b), bc = d2(b, c), ca = d2(c, a), mx = Math.max(ab, bc, ca);
-      if (mx <= lim || out.length > 180000) { out.push(a, b, c); continue; }
+      if (mx <= lim || out.length > 90000) { out.push(a, b, c); continue; }
       if (mx === ab) { const m = mid(a, b); stack.push([a, m, c], [m, b, c]); }
       else if (mx === bc) { const m = mid(b, c); stack.push([a, b, m], [a, m, c]); }
       else { const m = mid(c, a); stack.push([a, b, m], [b, c, m]); }
@@ -153,11 +153,11 @@ export function createHouseDestruction({ scene, engine, getTornadoes }) {
         c.nw.copy(c.nrm).applyAxisAngle(UP, g.rotation.y);                  // world-space normal for wind loading
       }
       rig.area[hp.cat] += area;
-      rig.meshes.push({ mesh: o, src, mat, hp, cells, live: cells.filter(c => !c.slave), attr, capPa: qd(SPEC[hp.cat].v) });
+      rig.meshes.push({ mesh: o, src, mat, hp, cells, live: cells.filter(c => !c.slave), minCap: cells.reduce((a, c) => c.slave ? a : Math.min(a, c.cap), 9), attr, capPa: qd(SPEC[hp.cat].v) });
     }
     let elig = 0;                                                           // cap pieces per house, conserve mass
     for (const m of rig.meshes) for (const c of m.cells) if (c.spawn && !c.slave) elig++;
-    const stride = Math.max(1, Math.ceil(elig / 200));
+    const stride = Math.max(1, Math.ceil(elig / 120));
     for (const m of rig.meshes) { let k = 0; for (const c of m.cells) if (c.spawn && !c.slave) { if (k++ % stride === 0) c.mult = stride; else c.spawn = false; } }
     rig.reg = true;
   }
@@ -381,6 +381,8 @@ export function createHouseDestruction({ scene, engine, getTornadoes }) {
       const cat = m.hp.cat;
       const mult = (1 - rig.fat) * (cat === 'wall' || cat === 'glass' || cat === 'door' ? 1 - 0.35 * roofF : cat === 'roof' ? 1 - 0.15 * wallF : 1);
       const capPa = m.capPa * mult, live = m.live;
+      const ub = cat === 'roof' ? S.qT * 3.1 + S.dp * 0.5 : cat === 'chimney' ? S.qH * 1.3 : cat === 'deck' ? S.qT * 0.5 : S.qH * 2.0;
+      if (!live.length || ub < m.minCap * capPa) continue;
       for (let i = live.length - 1; i >= 0; i--) {
         const c = live[i];
         if (c.failed) { live[i] = live[live.length - 1]; live.pop(); continue; }
@@ -427,14 +429,14 @@ export function createHouseDestruction({ scene, engine, getTornadoes }) {
   function update(dt) {
     regBudget = 1;
     acc += dt;
-    if (acc >= 0.05) {
+    if (acc >= 0.08) {
       const tors = getTornadoes();
       if (tors.length) for (const r of houses) tickHouse(r, acc, tors);
       acc = 0;
     }
     for (let i = falling.length - 1; i >= 0; i--) stepFall(falling[i], dt);
     for (const r of houses) {
-      if (r.pend.length) flushPend(r, 80);
+      if (r.pend.length) flushPend(r, 40);
       for (const m of r.meshes)            // keep lit-window / lantern day-night emissive in sync with the shared source
         if (m.src.emissive && m.mat.emissiveIntensity !== m.src.emissiveIntensity) m.mat.emissiveIntensity = m.src.emissiveIntensity;
     }

@@ -217,9 +217,7 @@ export function createStreetFurniture(deps) {
   // wire attachment points in the pole's local frame (+z runs along the line)
   const POLE_WIRES = [
     { x: -1.0, y: H - 0.19, r: 0.022, sag: 1 }, { x: 1.0, y: H - 0.19, r: 0.022, sag: 1 },
-    { x: 0, y: H + 0.5, r: 0.022, sag: 1 },
-    { x: -0.55, y: H - 1.9, r: 0.016, sag: 0.9 },       // neutral
-    { x: 0.26, y: H - 3.2, r: 0.04, sag: 1.6 }          // telephone / cable bundle
+    { x: 0, y: H + 0.5, r: 0.022, sag: 1 }
   ];
   const poleTemplates = new Map();
   function getPoleTemplate(xfmr, lampDir) {
@@ -236,10 +234,6 @@ export function createStreetFurniture(deps) {
     A(new THREE.CylinderGeometry(0.025, 0.025, 0.5, 6), MAT.galv, 0, H - 0.55, 0, PI / 2, 0, 0);        // through-bolt
     for (const s of [-1, 1]) for (const z of [-0.1, 0.1]) bar(S, [s * 1.0, H - 0.6, z], [s * 0.08, H - 1.6, z], 0.03, MAT.galv, 5);
     insulator(S, -1.0, H - 0.485); insulator(S, 1.0, H - 0.485); insulator(S, 0, H + 0.2);
-    A(new THREE.BoxGeometry(0.5, 0.07, 0.09), MAT.galv, -0.3, H - 2.0, 0);                  // neutral bracket + spool
-    A(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 8), MAT.ceramic, -0.55, H - 1.96, 0);
-    A(new THREE.BoxGeometry(0.1, 0.1, 0.12), MAT.dark, 0.2, H - 3.2, 0);                    // cable clamp
-
     if (xfmr) {
       A(new THREE.BoxGeometry(0.7, 0.12, 0.12), MAT.galv, 0.35, H - 1.4, 0);
       A(new THREE.CylinderGeometry(0.3, 0.3, 0.78, 14), MAT.transformer, 0.55, H - 1.75, 0);

@@ -1,16 +1,13 @@
-// tornadoFunnel.js - realistic condensation funnel + debris cloud (v2, styled after cellcloudrig.js).
+// tornadoFunnel.js - condensation funnel + debris cloud (v2-lite: same look, much cheaper shaders).
 //
 // Same public API as before: tornadoFog, createFunnelGeometry, buildFunnelMaterial, driveFunnel,
 // buildDebrisMaterial, createDebrisCloud. No changes needed in main.js.
 //
-// Funnel:
-//   * trumpet lathe (unchanged dimensions, so applyTornadoEvolution() scaling still works)
-//   * vertex: ground-pinned rope sway, slight storm-shear lean, climbing spiral ripples, turbulent silhouette
-//   * fragment: domain-warped 3-octave spiral striations, tattered edges (noise-eroded alpha at grazing angles),
-//     dark thick core vs bright forward-scattered rim, sky ambient + sun diffuse, dirt-laden base with swirling patches
-// Debris cloud:
-//   * lumpy displaced bowl (vertex fbm) with soft silhouette, spiral ejecta arms, dense dark base,
-//     lighter wispy dust thinning upward.
+// What changed vs v2 (perf):
+//   * funnel fragment: 4 fbm -> 2 fbm, alpha computed first and discarded BEFORE any lighting math
+//   * funnel vertex: 2 fbm -> 1 fbm (+ cheap sin detail), no atan(), no inverse() (was per-vertex matrix inverse)
+//   * debris fragment: 3 fbm -> 2 fbm; debris vertex: 2 fbm -> 1 fbm
+//   * fewer pow() calls, lower default mesh density (rings 96->64, segments 72->48)
 
 import * as THREE from 'three';
 import { CLOUD_NOISE_GLSL, cloudNoiseUniform } from './cloudNoise.js';
@@ -24,7 +21,7 @@ export const tornadoFog = {
   uFogFar:   { value: 1500 }
 };
 
-export function createFunnelGeometry({ top = 35, bottom = 10, height = 125, flare = 0.22, rings = 96, segments = 72 } = {}) {
+export function createFunnelGeometry({ top = 35, bottom = 10, height = 125, flare = 0.22, rings = 64, segments = 48 } = {}) {
   const pts = [];
   for (let i = 0; i <= rings; i++) {
     const t = i / rings;
@@ -49,12 +46,14 @@ void main(){
   vec2 dr = vec2(dir.x * ca - dir.y * sa, dir.x * sa + dir.y * ca);
   vDir = dr;
 
+  // one fbm for the big lumps, cheap sin products for the medium detail
   float large = cnFbm(dr * 1.3 + vec2(h * 2.5, uTime * 0.18) + uSeed) - 0.5;
-  float med   = cnFbm(dr * 3.2 + vec2(h * 7.0, -uTime * 0.35) + uSeed * 1.7) - 0.5;
+  float med   = sin(dr.x * 5.0 + h * 9.0 - uTime * 0.6) * sin(dr.y * 4.0 + h * 7.0 + uSeed) * 0.18;
   float turb = large * 0.7 + med * 0.35;
 
-  // spiral ripples climbing the column (integer angular order -> no seam)
-  float ripple = sin(h * 26.0 + atan(dr.y, dr.x) * 2.0 * uSpinDir - uTime * 1.4 * uSpinDir);
+  // spiral ripples climbing the column: sin(A + 2*theta) expanded so no atan() is needed
+  float A = h * 26.0 - uTime * 1.4 * uSpinDir;
+  float ripple = sin(A) * (dr.x * dr.x - dr.y * dr.y) + cos(A) * (2.0 * dr.x * dr.y * uSpinDir);
   float ripAmt = 0.04 * (1.0 - uRope) * smoothstep(0.08, 0.5, h);
 
   float newR = max(radius * (1.0 + turb * uTurbulence * (1.0 + uRope * 0.8) + ripple * ripAmt), 0.05);
@@ -67,7 +66,7 @@ void main(){
   vec3 displaced = vec3(dir.x * newR + off.x, position.y + large * 1.0, dir.y * newR + off.y);
   vec4 wp = modelMatrix * vec4(displaced, 1.0);
   vDist = length(cameraPosition - wp.xyz);
-  vNW = normalize(transpose(inverse(mat3(modelMatrix))) * normal);
+  vNW = normalize(mat3(modelMatrix) * normal);                           // no inverse(): fine for uniform-ish scaling
   vVW = normalize(cameraPosition - wp.xyz);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
@@ -81,46 +80,45 @@ void main(){
   float h = vH;
   vec2 q = vDir;
 
-  // domain-warped spiral striations: broad bands, fine lanes, wispy hair
-  float warp = cnFbm(q * 1.6 + vec2(h * 2.0, uTime * 0.12) + uSeed);
-  float n1 = cnFbm(q * 2.0  + vec2(0.0, h * 5.0 - uTime * 0.5) + warp * 0.9 + uSeed);
-  float n2 = cnFbm(q * 5.5  + vec2(uTime * 0.8 * uSpinDir, h * 16.0) + warp * 1.8);
-  float n3 = cnFbm(q * 11.0 + vec2(-uTime * 1.3 * uSpinDir, h * 30.0));
-  float dens = n1 * 0.50 + n2 * 0.33 + n3 * 0.17;
+  // two noise samples: broad spiral bands, then fine lanes warped by the first
+  float n1 = cnFbm(q * 2.0 + vec2(0.0, h * 5.0 - uTime * 0.5) + uSeed);
+  float n2 = cnFbm(q * 6.0 + vec2(uTime * 0.8 * uSpinDir, h * 16.0) + n1 * 1.2);
+  float dens = n1 * 0.6 + n2 * 0.4;
 
   vec3 N = normalize(vNW), V = normalize(vVW);
   float ndv = abs(dot(N, V));
-  float core = pow(ndv, 0.7);
+  float core = sqrt(ndv);
 
-  // tattered edges: noise erodes the silhouette where the surface turns away from the camera
-  float tatter = ((n2 - 0.5) * 0.24 + (n3 - 0.5) * 0.14) * (1.0 - core);
+  // alpha first, so culled pixels skip all the lighting below
+  float tatter = (n2 - 0.5) * 0.30 * (1.0 - core);
   float body = smoothstep(0.20, 0.62, dens * 0.85 + core * 0.38 + tatter);
   float a = uOpaque > 0.5 ? 1.0 : min(body * 2.2, 1.0) * mix(0.8, 1.0, core) * uOpacity;
-  a *= smoothstep(uBottomFrac, uBottomFrac + 0.10, h);                                  // condensation retreats upward as it lifts
+  a *= smoothstep(uBottomFrac, uBottomFrac + 0.10, h);                   // condensation retreats upward as it lifts
   a *= mix(0.6, 1.0, uDensity);
-  a *= mix(1.0, 0.78 + 0.22 * smoothstep(0.0, 0.06, h), 1.0);                           // base melts into the debris cloud
-  a *= mix(1.0, 0.82 + 0.18 * n1, uRope);                                               // ropes are patchier, more wispy
+  a *= 0.78 + 0.22 * smoothstep(0.0, 0.06, h);                           // base melts into the debris cloud
+  a *= mix(1.0, 0.82 + 0.18 * n1, uRope);                                // ropes are patchier
+  if (a < 0.01) discard;
 
-  // lighting: sun diffuse + sky ambient, thick dark core, bright forward-scattered rim
-  vec3 base = mix(uColorBottom, uColorTop, smoothstep(0.0, 1.0, h));
-  float diff = max(dot(N, normalize(uSunDir)), 0.0);
+  // lighting: sun diffuse + sky ambient, darker thick centre, forward-scattered rim
+  vec3 L = normalize(uSunDir);
+  vec3 base = mix(uColorBottom, uColorTop, h);
+  float diff = max(dot(N, L), 0.0);
   vec3 amb = mix(vec3(0.40, 0.44, 0.48), vec3(0.74, 0.79, 0.86), N.y * 0.5 + 0.5);
   vec3 col = base * (uSunColor * (0.30 + 0.55 * diff) + amb * 0.38);
-  col *= mix(0.74, 1.0, pow(1.0 - ndv, 1.4));                                           // thick centre reads darker
-  float back = pow(max(dot(-V, normalize(uSunDir)), 0.0), 3.0);
-  col += uSunColor * base * back * (1.0 - core * 0.5) * 0.55;                           // glow when sun is behind it
-  col *= mix(0.62, 1.08, n2) * mix(0.9, 1.05, n3);                                      // dark lanes between striations
+  col *= mix(0.74, 1.0, 1.0 - ndv);
+  float back = max(dot(-V, L), 0.0); back = back * back * back;
+  col += uSunColor * base * back * (1.0 - core * 0.5) * 0.55;
+  col *= mix(0.62, 1.08, n2);                                            // dark lanes between striations
 
-  // lofted dirt darkens the lower funnel, in swirling patches rather than a flat gradient
+  // lofted dirt darkens the lower funnel in swirling patches
   float debH = 1.0 - smoothstep(0.0, 0.46, h + (n1 - 0.5) * 0.18);
   float deb = debH * uDebris * smoothstep(0.15, 0.65, n1 + 0.30);
-  vec3 dirt = mix(vec3(0.20, 0.16, 0.12), vec3(0.40, 0.34, 0.27), n3) * (0.7 + 0.6 * n2);
+  vec3 dirt = mix(vec3(0.20, 0.16, 0.12), vec3(0.40, 0.34, 0.27), n2) * (0.7 + 0.6 * n2);
   col = mix(col, dirt, clamp(deb * 0.85 + debH * uDebris * 0.15, 0.0, 0.92));
 
   col *= uLight;
   float fogF = uFogAmt * smoothstep(uFogNear, uFogFar, vDist);
   col = mix(col, uFogColor, fogF * 0.9);
-  if (a < 0.01) discard;
   gl_FragColor = linearToOutputTexel(vec4(col, a));
 }`;
 
@@ -143,7 +141,7 @@ export function buildFunnelMaterial(opts) {
       uDensity: { value: 1 },
       uSpinDir: { value: 1 },
       uRope: { value: 0 },
-      uLean: { value: opts.lean ?? 1 },            // new, optional: 0 = perfectly vertical
+      uLean: { value: opts.lean ?? 1 },            // optional: 0 = perfectly vertical
       uDebris: { value: 0.7 },
       uLight: { value: 1 },
       uFogColor: tornadoFog.uFogColor, uFogAmt: tornadoFog.uFogAmt,
@@ -190,10 +188,10 @@ void main(){
   vec2 d = normalize(p.xz + vec2(1e-4));
   float lump = cnFbm(p.xz * 0.09 + vec2(uTime * 0.25 * uSpinDir, h * 3.0) + uSeed) - 0.5;
   p.xz += d * lump * 10.0 * (0.35 + h);                                  // billowing, lumpy silhouette
-  p.y  += (cnFbm(p.xz * 0.15 + uSeed * 2.0) - 0.5) * 3.5 * h;
+  p.y  += lump * 3.5 * h;                                                // reuse the same sample for vertical wobble
   vLocal = p;
   vec4 wp = modelMatrix * vec4(p, 1.0);
-  vNW = normalize(transpose(inverse(mat3(modelMatrix))) * normal);
+  vNW = normalize(mat3(modelMatrix) * normal);
   vVW = normalize(cameraPosition - wp.xyz);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
@@ -205,16 +203,16 @@ ${CLOUD_NOISE_GLSL}
 void main(){
   float r = length(vLocal.xz);
   float h = clamp(vLocal.y / ${DEBRIS_H.toFixed(1)}, 0.0, 1.0);
-  vec3 N = normalize(vNW); if (dot(N, normalize(vVW)) < 0.0) N = -N;
-  float ndv = clamp(dot(N, normalize(vVW)), 0.0, 1.0);
+  vec3 N = normalize(vNW); vec3 V = normalize(vVW);
+  if (dot(N, V) < 0.0) N = -N;
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
 
   float th = r * 0.12 - uTime * 1.5 * uSpinDir;                          // spiralling ejecta arms
   float c = cos(th), s = sin(th);
   vec2 p = mat2(c, -s, s, c) * vLocal.xz;
   float arms  = cnFbm(vec2(p.x * 0.11, p.y * 0.35) + vec2(0.0, h * 2.0 - uTime * 0.4) + uSeed);
   float lumps = cnFbm(vLocal.xz * 0.24 + vec2(uTime * 0.3 * uSpinDir, h * 4.0));
-  float fine  = cnFbm(vLocal.xz * 0.6 + vec2(-uTime * 0.6 * uSpinDir, h * 9.0) + uSeed * 1.3);
-  float dens = arms * 0.55 + lumps * 0.30 + fine * 0.15;
+  float dens = arms * 0.65 + lumps * 0.35;
 
   float a = uOpacity * smoothstep(0.30, 0.66, dens + 0.28 * (1.0 - h)) * (1.0 - smoothstep(0.50, 1.0, h));
   a *= mix(0.45, 1.0, ndv);                                              // soft silhouette
@@ -237,8 +235,8 @@ export function buildDebrisMaterial(seed = 0) {
 }
 
 // bowl of churned dirt: wide skirt at the ground, bulging slightly, narrowing upward. Sits at y = 0.
-export function createDebrisCloud(seed = 0, segments = 64) {
-  const pts = [], n = 28;
+export function createDebrisCloud(seed = 0, segments = 40) {
+  const pts = [], n = 20;
   for (let i = 0; i <= n; i++) {
     const t = i / n;
     pts.push(new THREE.Vector2(

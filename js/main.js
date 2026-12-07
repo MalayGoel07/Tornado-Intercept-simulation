@@ -2067,7 +2067,18 @@ function resolveRiverBarrierCollision() {
     resolveVehicleCircle(vehicle,cx,cz,0.15,bumpVehicle);
   }
 }
-function isPointOnRuralRoad(x,z,r=12){
+function isPointOnRuralRoad(x, z, r = 12) {
+  if (!roadQueryCacheOn) return isPointOnRuralRoadRaw(x, z, r);
+  const key = roadQueryKey('u', x, z, r);
+  let v = roadQueryCache.get(key);
+  if (v === undefined) {
+    if (roadQueryCache.size > 6000) roadQueryCache.clear();
+    v = isPointOnRuralRoadRaw(x, z, r);
+    roadQueryCache.set(key, v);
+  }
+  return v;
+}
+function isPointOnRuralRoadRaw(x,z,r=12){
   if(typeof BYPASS_CURVE_SEGMENTS!=='undefined')for(const s of BYPASS_CURVE_SEGMENTS){
     const dx=s.bx-s.ax,dz=s.bz-s.az,t=THREE.MathUtils.clamp(((x-s.ax)*dx+(z-s.az)*dz)/(dx*dx+dz*dz||1),0,1);
     if(Math.hypot(x-(s.ax+dx*t),z-(s.az+dz*t))<=r+s.halfWidth)return true;
@@ -2839,7 +2850,23 @@ function addPerimeterBranches(radius, depth = 240, width = 7) {
   }
 }
 
+// ---- memoised road queries: the road network never changes after load, but the vehicle code asks the same
+// question dozens of times per frame (surface height, tyre trails, dust, camera, suspension...).
+// var (not let/const) on purpose: hoisted, so calls made during world generation, before this line runs, still work.
+var roadQueryCacheOn = false, roadQueryCache = new Map();
+function roadQueryKey(tag, x, z, m) { return tag + Math.round(x * 8) + ',' + Math.round(z * 8) + ',' + m; }
 function isPointOnRoad(x, z, safetyMargin = 0) {
+  if (!roadQueryCacheOn) return isPointOnRoadRaw(x, z, safetyMargin);
+  const key = roadQueryKey('r', x, z, safetyMargin);
+  let v = roadQueryCache.get(key);
+  if (v === undefined) {
+    if (roadQueryCache.size > 6000) roadQueryCache.clear();
+    v = isPointOnRoadRaw(x, z, safetyMargin);
+    roadQueryCache.set(key, v);
+  }
+  return v;
+}
+function isPointOnRoadRaw(x, z, safetyMargin = 0) {
   const halfWidth = ROAD_LAYOUT.halfWidth + ROAD_SIDEWALK_WIDTH + safetyMargin;
   for (const region of CITY_ROAD_REGIONS) {
     for (let i = -ROAD_LAYOUT.count; i <= ROAD_LAYOUT.count; i++) {
@@ -2916,7 +2943,7 @@ addRoadsideStructures();
 Math.random = _originalMathRandom;
 const farmDestruction = createFarmDestruction({
   scene, terrainHeightAt,
-  boxCap: IS_MOBILE ? 220 : 900,
+  boxCap: IS_MOBILE ? 220 : 600,
   isMobile: IS_MOBILE,
   getTornadoes: () => tornadoes,
   getTornadoWind,
@@ -5393,6 +5420,7 @@ function createDeployButton(id, text, background, onClick) {
 }
 tivDeploymentButton = createDeployButton('tivDeploymentButton', 'DEPLOY', 'linear-gradient(135deg, #252a2e, #111417)', () => pressDeployButton());
 function setDeploymentButtonState(button, label, state, disabled) {
+  if (button) { const k = label + '|' + state + '|' + disabled; if (button._dk === k) return; button._dk = k; }
   if (!button) return;
   const labelEl = button.querySelector('.deployment-label');
   if (labelEl) labelEl.textContent = label;
@@ -5415,6 +5443,9 @@ function updateEngineToggleButton() {
   if (!engineToggleButton) return;
   const isMoving = Math.abs(vehicle.velocity) > 0.5 || Math.hypot(vehicle.externalVelocity.x, vehicle.externalVelocity.z) > 0.5;
   const deploymentLocked = isDeploymentBusyOrDeployed();
+  const ek = engineStarted + '|' + isMoving + '|' + deploymentLocked;
+  if (engineToggleButton._ek === ek) return;
+  engineToggleButton._ek = ek;
   engineToggleButton.textContent = engineStarted ? 'ENGINE ON' : 'ENGINE OFF';
   engineToggleButton.classList.toggle('is-on', engineStarted);
   engineToggleButton.setAttribute('aria-pressed', String(engineStarted));
@@ -7150,14 +7181,24 @@ const groundCover = createGroundCover({
     !serviceLayout.isInLot(x, z, 6) && !isInPlayerParkingLot(x, z, m + 3) &&
     Math.hypot(x - LAB_POSITION.x, z - LAB_POSITION.z) > 70 &&
     Math.hypot(x - INDUSTRIAL_CENTER.x, z - INDUSTRIAL_CENTER.z) > 125,
-  getObstacles: () => [
+  getObstacles: (() => {
+    let cache = null, at = -1e9;
+    return () => {
+      const now = performance.now();
+      if (!cache || now - at > 1500) {
+        at = now;
+        cache = [
     ...structures.filter(s => (s.type === 'building' || s.type === 'laboratory' || s.type === 'tower') && !s.destroyed).map(s => {
       const u = s.object.userData, p = s.object.position;
       return { x: p.x + (u.collisionCenterOffsetX || 0), z: p.z + (u.collisionCenterOffsetZ || 0), r: Math.max(u.collisionHalfWidth || 4, u.collisionHalfDepth || 4) + 2 };
     }),
     ...FARM_PLOTS.map(f => ({ x: f.center.x, z: f.center.y, r: Math.hypot(f.width, f.depth) / 2 + 2 })),
     ...FARMSTEADS.map(f => ({ x: f.x, z: f.z, r: f.radius }))
-  ],
+        ];
+      }
+      return cache;
+    };
+  })(),
   resolveCircle: (x, z, r) => resolveVehicleCircle(vehicle, x, z, r + 0.12, bumpVehicle),
   onStumble: (k, side) => {
     bodyPitchV += k * 2.2; bodyRollV += side * k * 3;
@@ -7965,6 +8006,7 @@ function resolveBuildingCollision(){
     if((s.type!=='building'&&s.type!=='laboratory'&&!s.collisionOnly)||s.destroyed||s.collapsing)continue;
     const b=s.object;
     if(b.userData.useStaticColliders)continue;
+    {const bu=b.userData,ox=b.position.x+(bu.collisionCenterOffsetX||0)-vehicle.position.x,oz=b.position.z+(bu.collisionCenterOffsetZ||0)-vehicle.position.z,rr=Math.hypot(bu.collisionHalfWidth||0,bu.collisionHalfDepth||0)+16;if(ox*ox+oz*oz>rr*rr)continue;}
     resolveVehicleBox(
       vehicle,
       b.position.x + (b.userData.collisionCenterOffsetX || 0),
@@ -7980,7 +8022,7 @@ function resolveTreeCollision() {
   vegetation.forEachNear(vehicle.position.x, vehicle.position.z, 8, t =>
     resolveVehicleCircle(vehicle, t.position.x, t.position.z, (t.userData.trunkRadius || 0.35) + 0.12, bumpVehicle));
 }
-function resolveStreetLampCollision(){for(const l of streetLamps){if(!l.userData.active||!l.visible)continue;const lp=l.getWorldPosition(scratchLampWorldPos);resolveVehicleCircle(vehicle,lp.x,lp.z,l.userData.collisionRadius+0.12,bumpVehicle);}}
+function resolveStreetLampCollision(){const px=vehicle.position.x,pz=vehicle.position.z;for(const l of streetLamps){const ud=l.userData;if(!ud.active||!l.visible)continue;const dx=ud.wx-px,dz=ud.wz-pz;if(dx*dx+dz*dz>400)continue;resolveVehicleCircle(vehicle,ud.wx,ud.wz,ud.collisionRadius+0.12,bumpVehicle);}}
 function resolveBypassCurveWall(p){
   const c=nearestBypassCurve(p.x,p.z);
   if(!c)return false;
@@ -8881,6 +8923,7 @@ function updateTornadoLifecycle(tornado, dt) {
   tornado.lifecycleStrength = THREE.MathUtils.clamp(tornado.touchdownProgress * (1 - tornado.liftProgress), 0, 1);
 }
 let vehicleStateSaveTimer = 0;
+var probeInvTimer = 0;
 function updateProbes(dt){
   if(probeCooldown>0)probeCooldown=Math.max(0,probeCooldown-dt);
   for(let i=probeMarkers.length-1;i>=0;i--){
@@ -8910,7 +8953,7 @@ function updateProbes(dt){
     if(p.mesh.userData.scanner)p.mesh.userData.scanner.rotation.y+=dt*3;
   }
   probeResearch.updateUI(dt);
-  renderProbeInventory();
+  if ((probeInvTimer += dt) > 0.25) { probeInvTimer = 0; renderProbeInventory(); }
   if(playerSaveLoaded){
     vehicleStateSaveTimer+=dt;
     if(vehicleStateSaveTimer>=8){
@@ -9394,7 +9437,7 @@ function updateMinimap() {
   trees.forEach((tree) => {
     if (!IS_MOBILE) {
       if (!tree || tree.userData?.flight) return;
-      if (Math.hypot(tree.position.x - vehicle.position.x, tree.position.z - vehicle.position.z) > MINIMAP_RANGE) return;
+      { const tdx = tree.position.x - vehicle.position.x, tdz = tree.position.z - vehicle.position.z; if (tdx * tdx + tdz * tdz > MINIMAP_RANGE * MINIMAP_RANGE) return; }
       const p = worldToLocal(tree.position.x, tree.position.z);
       minimapCtx.beginPath();
       minimapCtx.arc(p.x, p.y, 1.5, 0, Math.PI * 2);
@@ -10152,6 +10195,7 @@ function updatePoolLightGate() {
 function animate() {
   const now = performance.now();
   requestAnimationFrame(animate);
+  roadQueryCacheOn = true;
   if (frameInterval) {
     const elapsed = now - lastFrameTime;
     if (elapsed < frameInterval - 1) return;
@@ -10275,7 +10319,7 @@ function animate() {
   farmDestruction.update(dt);
   houseDestruction.update(dt);
   lodTimer += dt;
-  if (lodTimer >= (IS_MOBILE ? 0.35 : 0.1)) { lodTimer = 0; updateBuildingLOD(); updateRoadLOD(); updateFarmLOD(); updateWindmillLOD(); }
+  if (lodTimer >= (IS_MOBILE ? 0.35 : 0.2)) { lodTimer = 0; updateBuildingLOD(); updateRoadLOD(); updateFarmLOD(); updateWindmillLOD(); }
   furniture.update(dt);
   updateStreetLamps(dt);
   updateStreetLampGroundLighting(dt);
@@ -10293,7 +10337,7 @@ function animate() {
   updateStarTwinkle(clock.elapsedTime);
   updateWeather(dt);
   skyEnvTimer += dt;
-  if (wetEnvTarget && skyEnvTimer > (IS_MOBILE ? 15 : 2)) { skyEnvTimer = 0; refreshSkyEnvironment(); }
+  if (wetEnvTarget && skyEnvTimer > (IS_MOBILE ? 15 : 8)) { skyEnvTimer = 0; refreshSkyEnvironment(); }
   updateWindAudio(dt);
   vegetation.update(dt);
   updateProbes(dt);

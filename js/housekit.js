@@ -45,7 +45,7 @@ const mtx = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) =>
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 const unitIco = new THREE.IcosahedronGeometry(1, 1);
-const unitBin = new RoundedBoxGeometry(1, 1, 1, 2, 0.14);
+const unitBin = new RoundedBoxGeometry(1, 1, 1, 1, 0.14);
 const cylCache = new Map();
 const unitCyl = (seg) => { let g = cylCache.get(seg); if (!g) cylCache.set(seg, g = new THREE.CylinderGeometry(1, 1, 1, seg, 1)); return g; };
 
@@ -60,7 +60,7 @@ function tiledBox(w, h, d, tile) {
 }
 const scaleUV = (g, s) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * s, uv.getY(i) * s); return g; };
 
-function makeBatcher(target, shadow = true) {
+function makeBatcher(target, shadow = true, receive = shadow) {
   const buckets = new Map();
   return {
     add(geometry, material, matrix, color = 0xffffff) {
@@ -85,7 +85,7 @@ function makeBatcher(target, shadow = true) {
         if (!merged) { console.warn('houseKit: batch merge failed', material.name || material.type); continue; }
         const mesh = new THREE.Mesh(merged, material);
         mesh.castShadow = shadow;
-        mesh.receiveShadow = true;
+        mesh.receiveShadow = receive;
         target.add(mesh);
         out.push(mesh);
       }
@@ -163,7 +163,7 @@ function ctex(w, h, draw, repeat = true) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
+  t.anisotropy = 4;
   return t;
 }
 
@@ -299,9 +299,9 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     const rnd = mulberry32(hashPos(position.x, position.z, materialIndex));
     const pick = (arr) => arr[Math.floor(rnd() * arr.length) % arr.length];
     const wi = materialIndex % wallMats.length, wallMat = wallMats[wi], brick = wi === 0, wallTile = brick ? 1.5 : 2;
-    const bC = makeBatcher(building, true), bR = makeBatcher(building, true), bW = makeBatcher(building, false);
-    const bM = makeBatcher(building, true), bN = makeBatcher(building, false), bL = makeBatcher(building, false);
-    const bG = makeBatcher(building, true);   // doors (own mesh so they can fail on their own)
+    const bC = makeBatcher(building, true), bR = makeBatcher(building, true), bW = makeBatcher(building, false, false);
+    const bM = makeBatcher(building, false, true), bN = makeBatcher(building, false, false), bL = makeBatcher(building, false, true);
+    const bG = makeBatcher(building, false, true);   // doors (own mesh so they can fail on their own)
 
     // ------------------------------------------------------------- massing & style
     const floors = H < 8 ? 1 : 2;
@@ -356,7 +356,6 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
       if (o.shut) for (const sx of [-1, 1]) {
         const x = sx * (ww / 2 + t + ww * 0.23 + 0.02);
         L(bN, paint, shutCol, ww * 0.46, wh + 0.15, 0.07, x, 0, 0.05);
-        for (const y of [-0.28, 0, 0.28]) L(bN, paint, 0x000000, ww * 0.38, 0.03, 0.09, x, y * wh, 0.05);   // louvre shadow lines
       }
       if (o.box) {
         L(bN, paint, 0x6b4a2e, ww + 0.2, 0.28, 0.32, 0, -wh / 2 - 0.34, 0.2);
@@ -404,6 +403,7 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     pbar(bM, metal, 0xdfe1e2, [-gx, gy, -gz], [gx, gy, -gz], 0.1);
     if (hip) for (const sx of [-1, 1]) pbar(bM, metal, 0xdfe1e2, [sx * (W2 + oh - 0.04), gy, -gz], [sx * (W2 + oh - 0.04), gy, gz], 0.1);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      if (sz < 0) continue;                                   // rear downspouts dropped
       const x = sx * (W2 + 0.08), z = sz * (D2 + 0.08);
       pbar(bM, metal, 0xdfe1e2, [sx * gx, gy, sz * gz], [x, gy - 0.45, z], 0.05);
       pbar(bM, metal, 0xdfe1e2, [x, gy - 0.45, z], [x, 0.12, z], 0.06);
@@ -456,20 +456,12 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
       }
     }
 
-    // plumbing vents + box vents on the rear slope
-    for (const [x, zf] of [[-W * 0.28, 0.35], [W * 0.18, 0.55]]) {
-      const z = -D2 * zf, y = H + rise * (1 - zf);
-      pc(bN, metal, 0x2a2b2d, 0.07, 0.7, x, y + 0.3, z, 8);
-      pc(bN, metal, 0x2a2b2d, 0.11, 0.06, x, y + 0.66, z, 8);
-    }
-    pb(bN, paint, 0x38393b, 0.6, 0.26, 0.5, W * 0.3, H + rise * 0.6 + 0.04, -D2 * 0.4);
 
     // ------------------------------------------------------------- wall trim
     for (let f = 1; f < floors; f++) pb(bM, paint, brick ? 0xa39b8d : trim, W + 0.1, 0.22, D + 0.1, 0, P0 + f * FH, 0);
     if (!brick) for (const sx of [-1, 1]) for (const sz of [-1, 1]) pb(bM, paint, trim, 0.2, H - P0, 0.2, sx * (W2 + 0.02), P0 + (H - P0) / 2, sz * (D2 + 0.02));
-    else for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (let y = P0 + 0.6; y < H - 0.5; y += 1.35)       // brick quoins
+    else for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (let y = P0 + 0.6; y < H - 0.5; y += 2.7)       // brick quoins
       pb(bM, paint, 0xb8ae9e, 0.34, 0.5, 0.34, sx * (W2 + 0.01), y, sz * (D2 + 0.01));
-    for (let i = 0; i < Math.max(2, Math.round(W / 5)); i++) pb(bN, paint, 0x1c1e20, 0.4, 0.16, 0.03, ((i + 0.5) / Math.max(2, Math.round(W / 5)) - 0.5) * W * 0.85, 0.32, D2 + 0.09);   // foundation vents
 
     // ------------------------------------------------------------- windows
     const nF = Math.max(2, Math.round(W / (big ? 3.8 : 3.2)));
@@ -486,7 +478,7 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     const sI = Math.floor(rnd() * nF), bdX = fxs[sI];
     for (let f = 0; f < floors; f++) for (let i = 0; i < nF; i++) {
       if (f === 0 && i === sI) continue;
-      win(mtx(fxs[i], winY(f), -D2, 0, PI, 0), winW, winH, { grid: big, shut: false });
+      win(mtx(fxs[i], winY(f), -D2, 0, PI, 0), winW, winH, { grid: false, shut: false });
     }
     // sides
     const nS = Math.max(1, Math.round(D / 4.6));
@@ -494,7 +486,7 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
       const z = -D2 + (i + 0.5) * D / nS;
       for (const sx of [-1, 1]) {
         if (!hip && sx === chSide && Math.abs(z - chZ) < 2.1) continue;
-        sideWin(sx, z, f, { grid: big, shut: useShutters && z > 0 });
+        sideWin(sx, z, f, { grid: false, shut: useShutters && z > 0 });
       }
     }
     // gable-end attic windows / louvres
@@ -591,7 +583,7 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
       for (const [x, z] of [[-2.2, -2.9], [2.2, -2.9], [-2.2, -0.2], [2.2, -0.2]]) pb(bM, paint, 0x5b4a38, 0.16, P0, 0.16, bdX + x, P0 / 2 - 0.07, -D2 + z);
       for (const sx of [-1, 1]) { pb(bN, paint, trim, 0.08, 0.08, 2.8, bdX + sx * 2.25, P0 + 0.95, -D2 - 1.5); pb(bN, paint, trim, 0.08, 0.08, 2.8, bdX + sx * 2.25, P0 + 0.3, -D2 - 1.5); }
       pb(bN, paint, trim, 4.6, 0.08, 0.08, bdX, P0 + 0.95, -D2 - 3.0); pb(bN, paint, trim, 4.6, 0.08, 0.08, bdX, P0 + 0.3, -D2 - 3.0);
-      for (let j = 0; j < 8; j++) pb(bN, paint, trim, 0.04, 0.7, 0.04, bdX - 2.1 + j * 0.6, P0 + 0.6, -D2 - 3.0);
+      for (let j = 0; j < 8; j += 2) pb(bN, paint, trim, 0.04, 0.7, 0.04, bdX - 2.1 + j * 0.6, P0 + 0.6, -D2 - 3.0);
       for (let i = 0; i < 2; i++) { const top = P0 * (2 - i) / 3; tb(bM, driveMat, 1.4, top, 0.4, bdX, top / 2, -D2 - 3.2 - i * 0.4, 1); }
       pb(bN, metal, 0x1f2022, 0.2, 0.3, 0.12, bdX + 1.7, P0 + 2.4, -D2 - 0.07);
       pb(bN, lampGlowMaterial, 0xffffff, 0.12, 0.2, 0.1, bdX + 1.7, P0 + 2.4, -D2 - 0.12);
@@ -662,7 +654,7 @@ export function createHouseKit({ scene, structures, lampGlowMaterial, litWindowM
     building.userData.lodFarDetails = mW.concat(mM, mG);
     building.userData.lodDetails = mN;
     building.userData.lodGroundDetails = mL;
-    building.userData.lodCullDistance = 2000;
+    building.userData.lodCullDistance = 1400;
     building.userData.isHouse = true;
     scene.add(building);
     building.updateMatrixWorld(true);
