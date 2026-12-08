@@ -1,3 +1,4 @@
+import { OUTER_SPREAD } from './supercell/cellcloudrig.js';
 // radarMap.js — Advanced Storm Radar for the tornado game
 //
 // Replaces the old full map. Also feeds a weather layer + radar contacts into the minimap.
@@ -413,7 +414,7 @@ export function createRadarMap(cfg) {
     fld.active.length = 0; fld.tws.length = 0;
     for (const c of cells) {
       if (c.level < 0.01) continue;
-      fld.active.push({ x:c.x,z:c.z,fx:c.fx,fz:c.fz,ia:1/(c.radius*(c.cloudOnly?1:1.3)),ib:1/(c.radius*(c.cloudOnly?1:0.85)),R:c.radius,level:c.level,spin:c.tornado?spinOf(c.tornado):1,ambient:c.ambient,cloudOnly:c.cloudOnly });    
+      fld.active.push({ x:c.x,z:c.z,fx:c.fx,fz:c.fz,ia:1/(c.radius*(c.cloudOnly?1:1.3)),ib:1/(c.radius*(c.cloudOnly?1:0.85)),R:c.radius,level:c.level,spin:c.tornado?spinOf(c.tornado):1,ambient:c.ambient,cloudOnly:c.cloudOnly,wide:!!c.tornado });    
     }
     for (const t of tornadoes) if (t.state !== 'removed') fld.tws.push(tornadoWind(t));
     noiseRefresh = time - lastNoise > CFG.noiseRefresh;
@@ -442,8 +443,10 @@ export function createRadarMap(cfg) {
           const dx = x - a.x, dz = z - a.z;
           const along = (dx * a.fx + dz * a.fz) * a.ia, across = (-dx * a.fz + dz * a.fx) * a.ib;
           const r2 = along * along + across * across;
-          if (r2 > 6) continue;
-          const v = a.level * Math.exp(-2.2 * r2);
+          const s2 = a.wide ? OUTER_SPREAD * OUTER_SPREAD : 1;
+          if (r2 > 6 * s2) continue;
+          let v = a.level * Math.exp(-2.2 * r2);
+          if (a.wide) v = Math.max(v, 0.6 * a.level * Math.exp(-2.2 * r2 / s2));   // outer cloud deck
           c = c + v - c * v;
         }
         for (let k = 0; k < hookBlobs.length; k++) {

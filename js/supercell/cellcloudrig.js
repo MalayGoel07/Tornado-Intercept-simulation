@@ -15,6 +15,8 @@
 import * as THREE from 'three';
 import { CLOUD_NOISE_GLSL, cloudNoiseUniform } from './cloudNoise.js';
 
+export const OUTER_SPREAD = 1.9;        // extra cloud deck on tornado cells, in shelf radii (radar uses this too)
+
 const TUNE = {
   funnelHeight: 156, minBase: 145, shelfClear: 125,
   shelfBottomOffset: 115, funnelClearance: 12,        // lowest rotating shelf surface relative to its deck anchor
@@ -214,6 +216,9 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
       deck.add(o);
       return o;
     });
+    const outer = mesh(GEO.lens, mk('lens', 0x66747d, 0.95, 2));   // wide spread, drawn behind the shelf
+    outer.position.y = 8; outer.scale.set(OUTER_SPREAD, 30, OUTER_SPREAD);
+    deck.add(outer);
     const tower = mesh(GEO.tower, mk('tower', 0xffffff, 1.0, 3, {}, TOWER_VERT));
     deck.add(tower);
 
@@ -225,7 +230,7 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
     wallGroup.add(mesh(GEO.wall, mk('wall', 0x4f5a5f, 1.0, 7)));
 
     scene.add(frame); scene.add(wallGroup);
-    return { u, mats, frame, deck, tiers, tower, shaft, wallGroup, base: 0, R: 0, fresh: true, merge: null, lastCell: null };
+    return { u, mats, frame, deck, outer, spread: 0, tiers, tower, shaft, wallGroup, base: 0, R: 0, fresh: true, merge: null, lastCell: null };
   }
 
   function dispose(rig) {
@@ -297,6 +302,10 @@ export function createCellCloudRig({ scene, getTornadoSize, getTornadoHeight }) 
       for (const e of rig.mats) if (e.wallDep) e.m.uniforms.uSpin.value = TUNE.spin * 2.5 * spinDir;
 
       setOpacities(rig, c.intensity * growth, wall);
+      rig.spread += ((c.hasTornado ? 1 : 0) - rig.spread) * (1 - Math.exp(-dt * 0.6));
+      rig.outer.visible = rig.spread > 0.01;
+      rig.outer.material.uniforms.uOpacity.value *= rig.spread;
+      rig.outer.material.uniforms.uSpin.value = TIERS[0].spin * 0.7 * spinDir;
 
       rig.lastCell = { x: c.x, z: c.z, radius: c.radius, intensity: c.intensity, ax: c.ax ?? c.x, az: c.az ?? c.z };
     }

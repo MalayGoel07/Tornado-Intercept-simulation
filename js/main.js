@@ -58,6 +58,8 @@ import { createWindDust } from './windDust.js';
 import { rollEvolutionParams, stepEvolution, sizeAtLevel, heightAtLevel, widthAtLevel, windAtSize } from './supercell/tornadoEvolution.js';
 import { createTornadoVehiclePhysics } from './supercell/tornadoPhysics.js';
 import { buildFunnelMaterial, createFunnelGeometry, createDebrisCloud, driveFunnel } from './supercell/tornadoFunnel.js';
+import { updateTornadoMenace } from './supercell/tornadoMenace.js';
+import { createStormShadows } from './supercell/stormShadow.js';
 import {buildDow6} from './vehicles/Dow6.js';
 import { createTerrain } from './terrain_slight.js';
 import { createVegetation } from './vegetation.js';
@@ -4023,10 +4025,11 @@ function updateWeather(dt) {
   const stormDarkness = Math.max(supFog, supCover * 0.85, rainStormAmount * 0.55);
   sunsetSkyUniforms.uSup.value = supFog;
 
-  sun.intensity *= 1 - stormDarkness * 0.45;
-  hemiTargetIntensity *= 1 - stormDarkness * 0.35;
+  sun.intensity *= (1 - stormDarkness * 0.45) * (1 - supCover * 0.9);   // the cloud deck blocks direct sun
+  rimLight.intensity *= 1 - supCover * 0.85;
+  hemiTargetIntensity *= 1 - stormDarkness * 0.5;
   ambientLight.intensity = ambientBaseIntensity * (1 - stormDarkness * 0.55);
-  scene.environmentIntensity *= 1 - stormDarkness * 0.25;
+  scene.environmentIntensity *= 1 - stormDarkness * 0.45;
 
   updateWetGround(dt);
   roofMaterial.roughness = THREE.MathUtils.lerp(1, 0.55, rainAmount);
@@ -4035,7 +4038,7 @@ function updateWeather(dt) {
   hemiLight.groundColor.copy(hemiGroundColor);
   hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, hemiTargetIntensity, Math.min(1, dt * 8));
   const targetExposure = THREE.MathUtils.lerp(1.3, 1.15, THREE.MathUtils.clamp(Math.sin(((dayTimeHours - 6) / 24) * Math.PI * 2), 0, 1))
-    * (1 - stormDarkness * 0.18);
+    * (1 - stormDarkness * 0.22);
   adaptedExposure += (targetExposure - adaptedExposure) * (1 - Math.exp(-1.2 * dt));
   renderer.toneMappingExposure = adaptedExposure;
   sun.shadow.radius = THREE.MathUtils.lerp(3, 7, Math.max(supCover, rainStormAmount));
@@ -6126,6 +6129,7 @@ const repairSystem = createRepairSystem({
   respawnVehicle,
   onVehicleDestroyed: () => {}, onVehicleRecovered: () => {}
 });
+const stormShadows = createStormShadows(scene);
 const localStorm = createLocalStorm({
   getServerCells: () => networkSystem.getStormCells(),   // added in Part 2
   getTornadoes: () => tornadoes
@@ -6864,7 +6868,7 @@ function createTornado(nearPosition = vehicle.position, forcedClass = null, pare
   const spinDirection = Math.random() < 0.5 ? 1 : -1;
  
   // ---- funnel: trumpet lathe + translucent striated shader (85 m tall, 10 -> 35 radius, so applyTornadoEvolution still fits) ----
-  const outerFunnelMaterial = buildFunnelMaterial({ colorTop: 0x62707a, colorBottom: 0x4f5d63, turbulence: 0.42, twist: 3.2, seed, opacity: 1, opaque: true });
+  const outerFunnelMaterial = buildFunnelMaterial({ colorTop: 0x49535c, colorBottom: 0x2d3233, turbulence: 0.6, twist: 4.2, seed, opacity: 1, opaque: true });
   const funnel = new THREE.Mesh(createFunnelGeometry({ bottom: overrides?.isDevEvent ? 26.25 : 10 }), outerFunnelMaterial);
   funnel.position.y = 42.5;
   funnel.castShadow = false;
@@ -8690,6 +8694,7 @@ function updateTornadoVisuals(tornado, dt) {
   _funSun.copy(sun.position).sub(sun.target.position).normalize();
   driveFunnel(tornado, dt, THREE.MathUtils.lerp(1, 0.12, nightFactor), _funSun, sun.color);
   const dustStrength = THREE.MathUtils.smoothstep(tornado.touchdownProgress, 0.45, 1) * Math.pow(THREE.MathUtils.clamp(1 - tornado.liftProgress, 0, 1), 0.7);
+  updateTornadoMenace(tornado, dt, { cloud: cloudStrength, ground: dustStrength, light: THREE.MathUtils.lerp(1, 0.12, nightFactor), mobile: IS_MOBILE });
   const rotationSpeed = 0.6 + tornado.lifecycleStrength * 1.9 + tornado.class.size * 0.15;
   tornado.funnel.rotation.y += dt * rotationSpeed * tornado.spinDirection;
   if (tornado.tornadoDust) tornado.tornadoDust.rotation.y += dt * rotationSpeed * 0.8 * tornado.spinDirection;
@@ -10336,6 +10341,7 @@ function animate() {
   updateDayNightCycle(dt);
   updateStarTwinkle(clock.elapsedTime);
   updateWeather(dt);
+  stormShadows.update(localStorm.getCells(), supCover, nightFactor);
   skyEnvTimer += dt;
   if (wetEnvTarget && skyEnvTimer > (IS_MOBILE ? 15 : 8)) { skyEnvTimer = 0; refreshSkyEnvironment(); }
   updateWindAudio(dt);
